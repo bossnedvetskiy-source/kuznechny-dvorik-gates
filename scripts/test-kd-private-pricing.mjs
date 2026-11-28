@@ -135,7 +135,7 @@ const ctx={principal:{role:'surveyor',id:'test-user'},tariffs:{serialFrames:sr,f
 const unified=await calculatePrivateEstimate({items:allItems,tariffs:ctx.tariffs,canIssue:true},ctx);
 assert.equal(unified.estimate.rows.length,8);
 assert.equal(unified.estimate.rows.filter(x=>x.status==='calculated').length,7);
-assert.equal(unified.estimate.rows.find(x=>x.id==='sliding').reason,'pricing_not_connected');
+assert.equal(unified.estimate.rows.find(x=>x.id==='sliding').reason,'tariff_not_approved');
 assert.equal(unified.estimate.rows.find(x=>x.id==='profile').quote.prices.installation,0);
 assert.equal(unified.estimate.rows.find(x=>x.id==='canopy').quote.engineeringPending,true);
 assert.equal(unified.estimate.rows.find(x=>x.id==='serial').quote.model,'serialFrames');
@@ -152,3 +152,38 @@ await assert.rejects(()=>calculatePrivateEstimate({items:allItems},{...ctx,princ
 await assert.rejects(()=>calculatePrivateEstimate({items:[allItems[0],allItems[0]]},ctx));
 await assert.rejects(()=>calculatePrivateEstimate({items:[{id:'bad',kind:'unknown',draft:{}}]},ctx));
 console.log('Unified estimate: seven priced test lines, sliding unavailable, scopes and permissions enforced; no final total');
+
+const {privateSlidingQuote}=await import('./kd-private-sliding.mjs');
+const {SLIDING_REFERENCE_RATES,validateSlidingRates,calculateSlidingQuote}=await import('../surveyor-app/sliding-gates/pricing.js');
+const {slidingQuoteMm}=await import('../surveyor-app/v2-product-editor.js');
+const slRates=Object.fromEntries(Object.keys(SLIDING_REFERENCE_RATES).map(k=>[k,100]));
+Object.assign(slRates,{wicketStandardRetail:13000,rail6:1000,rail7:1200,installation:500});
+const sb={kind:'sliding',approved:true,policy:'sliding-retail-v1',revision:'synthetic-sliding',rates:slRates};
+for(const frame of ['prof','vertical','horizontal','jalousie'])for(const tail of ['square','triangle'])for(const widthMm of [3600,4500,5000])for(const paint of [false,true]){
+ const input={frame,tail,widthMm,paint,fill:frame!=='jalousie'};
+ const a=slidingQuoteMm(input),b=slidingQuoteMm(input,SLIDING_REFERENCE_RATES);
+ assert.deepEqual(a,b);
+ const q=privateSlidingQuote(input,sb);
+ assert(q.prices.total>0);assert.equal(q.prices.installation,500);
+ assert.equal(q.prices.product+q.prices.installation,q.prices.total);
+ assert.equal(q.canIssue,false);
+}
+const built={heightMm:1800,builtInWicket:true,builtInWidthMm:1000};
+for(const frame of ['prof','vertical','horizontal']){
+ const q=slidingQuoteMm({...built,frame},slRates);
+ assert.equal(q.rows[0][1],13000);
+ assert(privateSlidingQuote({...built,frame},sb).prices.total>0);
+}
+assert.equal(privateSlidingQuote({install:false},sb).prices.installation,0);
+for(const patch of [{distance:1},{discount:1},{frame:'jalousie',fill:true},{builtInWicket:true,auto:true},{widthMm:6000}])assert.throws(()=>privateSlidingQuote(patch,sb));
+assert.throws(()=>validateSlidingRates({...slRates,rail6:undefined}));
+assert.throws(()=>validateSlidingRates({...slRates,rail6:null}));
+assert.throws(()=>privateSlidingQuote({}, {...sb,approved:false}));
+assert.throws(()=>privateSlidingQuote({}, {...sb,rates:{}}));
+assert(!JSON.stringify(privateSlidingQuote({},sb)).match(/"rates"|"profit"|"wage"/));
+const allConnected=await calculatePrivateEstimate({items:allItems},{...ctx,tariffs:{...ctx.tariffs,sliding:sb}});
+assert.equal(allConnected.estimate.rows.filter(x=>x.status==='calculated').length,8);
+assert.equal(allConnected.estimate.rows.find(x=>x.id==='sliding').quote.model,'sliding');
+assert.equal(allConnected.estimate.totalRub,null);
+assert.equal(allConnected.estimate.canReleaseProduction,false);
+console.log('Sliding: 48 legacy parity scenarios, strict rate inputs and complete seven-category dispatcher passed');
