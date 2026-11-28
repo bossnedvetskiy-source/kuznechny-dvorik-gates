@@ -119,3 +119,36 @@ for(const x of [pf,aq]){
  assert(!JSON.stringify(x).match(/"rates"|"profit"|"costs"/));
 }
 console.log('Private fences: explicit technical policy, purchased material, exact SKU and support approval passed');
+
+const {calculatePrivateEstimate}=await import('./kd-private-estimate.mjs');
+const allItems=[
+ {id:'serial',kind:'frames',draft:{product:'gate',gapMode:'excel',privateCost:1}},
+ {id:'kit',kind:'frames',draft:{...draft,profile:'60x40x2'}},
+ {id:'pickets',kind:'pickets',draft:fence},
+ {id:'profile',kind:'profileFence',draft:{installationScope:'excluded'}},
+ {id:'artFence',kind:'artFences',draft:art},
+ {id:'canopy',kind:'canopy',draft:{installationScope:'included'}},
+ {id:'artGate',kind:'artGates',draft:{article:'Арт.6',options:{installation:true,posts:true}}},
+ {id:'sliding',kind:'sliding',draft:{}}
+];
+const ctx={principal:{role:'surveyor',id:'test-user'},tariffs:{serialFrames:sr,frames:bundle,pickets:pb,profileFence:fp,artFences:af,canopy:cb},artProvider:async req=>({importedAt:'2026-11-20T00:00:00Z',quote:{version:1,kind:'artGate',article:req.article,configuration:Object.fromEntries(Object.entries(req).filter(([key])=>key!=='article')),prices:{product:50000,installation:8000,posts:25000,total:83000},deliveryPending:true,tariffRevision:'a'.repeat(64),calculatedAt:'2026-11-28T00:00:00Z'}})};
+const unified=await calculatePrivateEstimate({items:allItems,tariffs:ctx.tariffs,canIssue:true},ctx);
+assert.equal(unified.estimate.rows.length,8);
+assert.equal(unified.estimate.rows.filter(x=>x.status==='calculated').length,7);
+assert.equal(unified.estimate.rows.find(x=>x.id==='sliding').reason,'pricing_not_connected');
+assert.equal(unified.estimate.rows.find(x=>x.id==='profile').quote.prices.installation,0);
+assert.equal(unified.estimate.rows.find(x=>x.id==='canopy').quote.engineeringPending,true);
+assert.equal(unified.estimate.rows.find(x=>x.id==='serial').quote.model,'serialFrames');
+assert.equal(unified.estimate.rows.find(x=>x.id==='kit').quote.model,'simpleSwing');
+assert.equal(unified.estimate.totalRub,null);
+assert.equal(unified.estimate.canIssue,false);
+assert.equal(unified.estimate.canReleaseProduction,false);
+assert(!JSON.stringify(unified).match(/privateCost|"rates"|"owner"|"profit"|"wage"/));
+const unavailable=await calculatePrivateEstimate({items:allItems,tariffs:ctx.tariffs},{principal:ctx.principal});
+assert(unavailable.estimate.rows.every(x=>x.status==='unavailable'&&x.quote===null));
+const pending=await calculatePrivateEstimate({items:[{id:'x',kind:'canopy',draft:{}},{id:'y',kind:'profileFence',draft:{}},{id:'z',kind:'canopy',draft:{installationScope:'excluded'}}]},ctx);
+assert.deepEqual(pending.estimate.rows.map(x=>x.reason),['scope_not_confirmed','scope_not_confirmed','configuration_not_priced']);
+await assert.rejects(()=>calculatePrivateEstimate({items:allItems},{...ctx,principal:{role:'installer',id:'test'}}));
+await assert.rejects(()=>calculatePrivateEstimate({items:[allItems[0],allItems[0]]},ctx));
+await assert.rejects(()=>calculatePrivateEstimate({items:[{id:'bad',kind:'unknown',draft:{}}]},ctx));
+console.log('Unified estimate: seven priced test lines, sliding unavailable, scopes and permissions enforced; no final total');
