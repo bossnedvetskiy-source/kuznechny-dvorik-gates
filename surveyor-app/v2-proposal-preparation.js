@@ -62,7 +62,7 @@ export function mountProposalPreparation(root,items,{quoteProvider}={}){
    for(const line of q.lines){
     const el=prices.get(line.id);
     if(!el)continue;
-    el.textContent=line.status==='calculated'?'Расчёт по импортированным тарифам: '+money(line.priceRub)+' (без доставки; требуется утверждение) · импорт '+line.importedAt.slice(0,10):line.message;
+    el.textContent=line.status==='calculated'?'Расчёт по импортированным тарифам: '+money(line.priceRub)+' (без доставки; требуется утверждение)'+(line.importedAt?' · импорт '+line.importedAt.slice(0,10):'')+(line.engineeringPending?' · требуется инженерная проверка':''):line.message;
    }
    message.textContent='Рассчитано '+q.calculatedCount+' из '+q.lines.length+'. '+(q.calculatedSubtotalRub===null?'Нет рассчитанных цен.':'Сумма рассчитанных позиций: '+money(q.calculatedSubtotalRub)+'. ')+'Общий итог не утверждён.';
   }catch(e){if(button.isConnected)message.textContent=e.message||'Расчёт недоступен'}
