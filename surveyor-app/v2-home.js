@@ -78,6 +78,7 @@ export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTarg
   function addBasket(){
     const status=body.querySelector('[data-basket-add-status]');
     try{
+      if(basketSaving)throw Error('Сначала завершите сохранение черновика');
       const kind=activeKind(),{draft}=basketLine(kind,currentDraft());
       if(editId){if(!basket.some(row=>row.id===editId))throw Error('Позиция не найдена');basket=basket.map(row=>row.id===editId?{id:row.id,kind,draft}:row)}
       else{if(basket.length>=BASKET_LIMIT)throw Error('Максимум '+BASKET_LIMIT+' изделий');basket.push({id:crypto.randomUUID(),kind,draft})}
@@ -270,9 +271,9 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f1f5f9;--kd-card:#fff;--kd-soft:#
     if(basketStorageError){const note=document.createElement('p');note.className='kd-v2-note';note.textContent='Локальное сохранение недоступно: черновик может исчезнуть при обновлении.';body.children[0].after(note)}
     if(basketOpen){
       mountBasket(body.querySelector('[data-basket-root]'),basket,{
-        onBack:()=>{basketOpen=false;catalogOpen=true;render()},
-        onEdit:id=>{const row=basket.find(r=>r.id===id);if(!row)return;editId=id;editDraft=structuredClone(row.draft);basketOpen=false;catalogOpen=false;productOpen=row.kind==='sliding'?true:row.kind;render()},
-        onRemove:id=>{if(!basketSaving&&window.confirm('Удалить изделие из черновика?')){basket=basket.filter(row=>row.id!==id);persistBasket();render()}}
+        onBack:()=>{if(basketSaving)return;basketOpen=false;catalogOpen=true;render()},
+        onEdit:id=>{if(basketSaving)return;const row=basket.find(r=>r.id===id);if(!row)return;editId=id;editDraft=structuredClone(row.draft);basketOpen=false;catalogOpen=false;productOpen=row.kind==='sliding'?true:row.kind;render()},
+        onRemove:id=>{if(!basketSaving&&window.confirm('Удалить изделие из черновика?')){basket=basket.filter(row=>row.id!==id);if(!basket.length){basketId=crypto.randomUUID();basketClientId=''}persistBasket();render()}}
       });
       if(saveBasket&&basket.length){
         const panel=document.createElement('div');panel.className='kd-v2-card kd-product-editor';
