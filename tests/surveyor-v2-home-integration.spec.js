@@ -1306,3 +1306,31 @@ test('all seven editors save configured products into one local survey',async({p
  await home.locator('[data-basket-save]').click();
  await expect(dialog.locator('[data-saved-basket-line]').nth(5)).toContainText('13000');
 });
+
+test('removing the last line of a restored basket starts a new survey identity',async({page})=>{
+ await login(page,'zamer');
+ const home=page.locator('#v2HomeScreen');
+ await home.locator('[data-v2-action="catalog"]').click();
+ await home.locator('[data-v2-action="frames"]').click();
+ await home.locator('[data-basket-add]').click();
+ await home.locator('[data-basket-save]').click();
+ const dialog=page.locator('#surveyDetailsDialog');
+ await expect(dialog.locator('[data-saved-basket-line]')).toHaveCount(1);
+ await dialog.locator('[data-restore-basket]').click();
+ page.once('dialog',d=>d.accept());
+ await home.locator('[data-basket-remove]').click();
+ await expect(home.locator('[data-basket-line]')).toHaveCount(0);
+ await home.locator('[data-basket-back]').click();
+ await home.locator('[data-v2-action="frames"]').click();
+ await home.locator('[data-swing-field="gateWidthMm"]').fill('3900');
+ await home.locator('[data-basket-add]').click();
+ await home.locator('[data-basket-save]').click();
+ await expect(dialog.locator('[data-saved-basket-line]')).toContainText('3900');
+ const surveys=await page.evaluate(async()=>{
+  const db=await new Promise((resolve,reject)=>{const q=indexedDB.open('kd-surveyor-stage1');q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});
+  const rows=await new Promise((resolve,reject)=>{const q=db.transaction('surveys').objectStore('surveys').getAll();q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});db.close();return rows;
+ });
+ expect(surveys).toHaveLength(2);
+ expect(new Set(surveys.map(s=>s.id)).size).toBe(2);
+ expect(surveys.map(s=>Number(s.configuration.basketDraft.items[0].draft.gateWidthMm)).sort()).toEqual([3400,3900]);
+});
