@@ -1244,3 +1244,27 @@ test('estimate reply validates every line, rejects changed configuration and nev
  expect(JSON.stringify(result.q)).not.toContain('privateCost');
  expect(result.request.items.every(x=>Object.keys(x).sort().join(',')==='draft,id,kind')).toBe(true);
 });
+
+test('unified response accepts matching serial and canopy only, and requires explicit mounting scope',async({page})=>{
+ await login(page,'zamer');
+ const result=await page.evaluate(async()=>{
+  const {basketLine}=await import('./v2-basket.js');
+  const {estimateRequest,validateEstimateReply}=await import('./v2-estimate-quote.js');
+  const rows=[{id:'frame',...basketLine('frames',{product:'gate'})},{id:'canopy',...basketLine('canopy',{installationScope:'included'})},{id:'profile',...basketLine('profileFence',{})}];
+  const items=estimateRequest(rows).items;
+  const q=(item,model,prices,extra={})=>({id:item.id,kind:item.kind,status:'calculated',reason:null,quote:{version:1,kind:'estimateLine',model,configuration:item.draft,tariffRevision:'test-rev',deliveryPending:true,prices,...extra}});
+  const response={estimate:{version:1,totalRub:null,deliveryPending:true,canIssue:false,canReleaseProduction:false,rows:[q(items[0],'serialFrames',{product:10000,posts:0,installation:0,link:0,total:10000}),q(items[1],'canopy',{product:20000,posts:0,installation:5000,link:0,total:25000},{engineeringPending:true}),{id:'profile',kind:'profileFence',status:'unavailable',reason:'scope_not_confirmed',quote:null}]}};
+  const result=validateEstimateReply(rows,response);
+  let rejected=0;
+  for(const change of [x=>x.estimate.rows[0].quote.configuration.gateWidthMm=5000,x=>x.estimate.rows[0].quote.model='canopy',x=>x.estimate.rows[1].quote.engineeringPending=false,x=>x.estimate.rows[0].quote.prices.total=1,x=>x.estimate.rows[2]=q(items[2],'profileFence',{product:1,posts:0,installation:0,link:0,total:1})]){
+    const copy=structuredClone(response);change(copy);try{validateEstimateReply(rows,copy)}catch{rejected++}
+  }
+  return {result,rejected};
+ });
+ expect(result.result.calculatedCount).toBe(2);
+ expect(result.result.calculatedSubtotalRub).toBe(35000);
+ expect(result.result.totalRub).toBeNull();
+ expect(result.result.canReleaseProduction).toBe(false);
+ expect(result.result.lines[2].message).toContain('монтаж');
+ expect(result.rejected).toBe(5);
+});
