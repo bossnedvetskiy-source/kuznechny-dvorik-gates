@@ -1,3 +1,4 @@
+import {privateSlidingQuote} from './kd-private-sliding.mjs';
 // Private Node orchestration, not an HTTP endpoint. The caller must establish
 // server-side authorization and supply a trusted approved revision snapshot.
 // The public app must never send or receive the rate bundles.
@@ -44,7 +45,6 @@ export async function calculatePrivateEstimate(body,{principal,tariffs,artProvid
  const bundles=structuredClone(tariffs??{});
  for(const item of items){
   const d=item.draft;
-  if(item.kind==='sliding'){rows.push(unavailable(item,'pricing_not_connected'));continue}
   if(['canopy','profileFence'].includes(item.kind)&&!d.installationScope){rows.push(unavailable(item,'scope_not_confirmed'));continue}
   if(item.kind==='artGates'){
    if(typeof artProvider!=='function'){rows.push(unavailable(item,'pricing_not_connected'));continue}
@@ -64,6 +64,7 @@ export async function calculatePrivateEstimate(body,{principal,tariffs,artProvid
   try{
    let q,model;
    switch(item.kind){
+    case 'sliding':q=privateSlidingQuote(d,bundle);model='sliding';break;
     case 'frames':q=serial?serialFramePrivateQuote(d,bundle):calculatePrivateSwing(d,bundle).quote;model=serial?'serialFrames':'simpleSwing';break;
     case 'pickets':q=calculatePrivatePickets(d,bundle).quote;model='picketSite';break;
     case 'profileFence':q=privateProfileFenceQuote(d,bundle,{installationScope:d.installationScope});model='profileFence';break;
