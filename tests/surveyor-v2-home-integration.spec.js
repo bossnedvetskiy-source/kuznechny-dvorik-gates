@@ -1268,3 +1268,41 @@ test('unified response accepts matching serial and canopy only, and requires exp
  expect(result.result.lines[2].message).toContain('монтаж');
  expect(result.rejected).toBe(5);
 });
+
+test('all seven editors save configured products into one local survey',async({page})=>{
+ test.setTimeout(120000);
+ await login(page,'zamer');
+ const home=page.locator('#v2HomeScreen');
+ await home.locator('[data-v2-action="catalog"]').click();
+ const items=[
+  ['frames',async()=>{await home.locator('[data-swing-field="gateWidthMm"]').fill('3500')}],
+  ['sliding',async()=>{}],
+  ['artGates',async()=>{await home.locator('[data-art-article="Арт.6"]').click();await home.locator('[data-art-option="installation"]').check()}],
+  ['artFences',async()=>{await home.locator('[data-art-fence-field="count"]').fill('3')}],
+  ['pickets',async()=>{await home.locator('[data-picket-fit]').click()}],
+  ['profileFence',async()=>{await home.locator('[data-profile-field="sheetMode"]').selectOption('continuous');await home.locator('[data-profile-field="installationScope"]').selectOption('excluded')}],
+  ['canopy',async()=>{await home.locator('[data-canopy-field="coverage"]').selectOption('Профнастил')}]
+ ];
+ for(const [i,[kind,configure]] of items.entries()){
+  await home.locator('[data-v2-action="'+kind+'"]').click();
+  await configure();
+  await home.locator('[data-basket-add]').click();
+  await expect(home.locator('[data-basket-line]')).toHaveCount(i+1);
+  if(i<items.length-1)await home.locator('[data-basket-back]').click();
+ }
+ await home.locator('[data-basket-save]').click();
+ const dialog=page.locator('#surveyDetailsDialog');
+ await expect(dialog.locator('[data-saved-basket-line]')).toHaveCount(7);
+ await dialog.getByText('Подготовка комплектации для предложения',{exact:true}).click();
+ await expect(dialog.locator('[data-proposal-line]')).toHaveCount(7);
+ await expect(dialog.locator('[data-proposal-status]')).toContainText('Выпуск КП и ТЗ заблокирован');
+ await dialog.locator('[data-restore-basket]').click();
+ await expect(home.locator('[data-basket-line]')).toHaveCount(7);
+ await home.locator('[data-basket-edit]').nth(5).click();
+ await expect(home.locator('[data-profile-field="sheetMode"]')).toHaveValue('continuous');
+ await expect(home.locator('[data-profile-field="installationScope"]')).toHaveValue('excluded');
+ await home.locator('[data-profile-field="lengthMm"]').fill('13000');
+ await home.locator('[data-basket-add]').click();
+ await home.locator('[data-basket-save]').click();
+ await expect(dialog.locator('[data-saved-basket-line]').nth(5)).toContainText('13000');
+});
