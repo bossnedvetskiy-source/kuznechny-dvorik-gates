@@ -23,7 +23,7 @@ const bools=['fill','paint','auto','install','stand','bolts','builtInWicket'];
 const mmFields=['widthMm','heightMm','builtInWidthMm','builtInOffsetMm'];
 const numberFields=['distance','discount'];
 const finiteNumber=v=>v!==''&&v!==null&&typeof v!=='boolean'&&Number.isFinite(Number(v));
-export function slidingQuoteMm(input={}){
+export function slidingQuoteMm(input={},explicitRates){
   const state={...SLIDING_DEFAULTS,...input},errors=[];
   for(const key of mmFields){
     if(!finiteNumber(state[key])||!Number.isSafeInteger(Number(state[key]))||Number(state[key])<0)errors.push('Размеры указываются целыми миллиметрами.');
@@ -41,7 +41,7 @@ export function slidingQuoteMm(input={}){
     builtInWidth:Number(state.builtInWidthMm)/1000,builtInMode:state.builtInMode,builtInOffset:Number(state.builtInOffsetMm)/1000
   };
   // Geometry and retail pricing stay in the existing verified engine.
-  const quote=calculateSlidingQuote(config);
+  const quote=calculateSlidingQuote(config,explicitRates);
   return {...quote,configuration:config,rows:quote.rows||[]};
 }
 // Rebuild a customer-only snapshot from validated inputs, never trust a displayed total.
