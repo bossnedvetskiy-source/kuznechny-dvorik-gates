@@ -6,12 +6,45 @@ const reasons={
  pricing_not_connected:'Расчёт этой категории ещё не подключён',
  excel_not_verified:'Нет проверенного импорта Excel',
  service_rate_missing:'Не задан тариф выбранной услуги',
- calculation_unavailable:'Расчёт временно недоступен'
+ calculation_unavailable:'Расчёт временно недоступен',
+ scope_not_confirmed:'Уточните, входит ли монтаж',
+ tariff_not_approved:'Нет утверждённого тарифа',
+ configuration_not_priced:'Комплектация пока не поддерживается расчётом'
 };
 export function estimateRequest(items){
  const rows=readBasket(items);
  if(!Array.isArray(items)||!rows.length||rows.length!==items.length)throw Error('Проверьте все позиции сметы');
  return {items:rows};
+}
+const models={frames:['serialFrames','simpleSwing'],pickets:['picketSite'],profileFence:['profileFence'],artFences:['artSection'],canopy:['canopy']};
+function same(a,b){
+ if(a===b)return true;
+ if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)||Array.isArray(b))return false;
+ const keys=Object.keys(a);
+ return keys.length===Object.keys(b).length&&keys.every(k=>Object.hasOwn(b,k)&&same(a[k],b[k]));
+}
+function validateLine(item,row){
+ const q=row.quote;
+ if(q?.version!==1||q.kind!=='estimateLine'||!models[item.kind]?.includes(q.model)||q.deliveryPending!==true||!same(q.configuration,item.draft)||typeof q.tariffRevision!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(q.tariffRevision))throw Error('Некорректная модель или комплектация');
+ const total=q.prices?.total;
+ if(!Number.isSafeInteger(total)||total<=0)throw Error('Некорректная цена');
+ const prices={total};
+ if(q.model!=='picketSite'){
+  for(const k of ['product','posts','installation','link']){
+   const v=q.prices?.[k];if(!Number.isSafeInteger(v)||v<0)throw Error('Некорректная сумма');prices[k]=v;
+  }
+  if(prices.product+prices.posts+prices.installation+prices.link!==total)throw Error('Не сходится цена');
+  if(item.kind==='profileFence'&&item.draft.installationScope==='excluded'&&prices.installation!==0)throw Error('Монтаж не входит в комплектацию');
+  if(item.kind==='artFences'&&!item.draft.install&&prices.installation!==0)throw Error('Монтаж не входит в комплектацию');
+ }
+ if(['profileFence','canopy'].includes(item.kind)&&!item.draft.installationScope)throw Error('Монтаж не согласован');
+ if(item.kind==='canopy'&&(item.draft.installationScope!=='included'||q.engineeringPending!==true))throw Error('Навес требует инженерной проверки');
+ const out={id:item.id,kind:item.kind,status:'calculated',model:q.model,priceRub:total,prices,tariffRevision:q.tariffRevision,engineeringPending:item.kind==='canopy'};
+ if(item.kind==='artFences'){
+  if(typeof q.designRevision!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(q.designRevision))throw Error('Нет версии дизайна');
+  out.designRevision=q.designRevision;
+ }
+ return out;
 }
 export function validateEstimateReply(items,reply){
  const request=estimateRequest(items),data=reply?.estimate;
@@ -29,7 +62,8 @@ export function validateEstimateReply(items,reply){
    if(row.quote!==null||!Object.hasOwn(reasons,row.reason))throw Error('Некорректное состояние цены');
    return {id:item.id,kind:item.kind,status:'unavailable',message:reasons[row.reason],priceRub:null};
   }
-  if(row.status!=='calculated'||item.kind!=='artGates'||row.reason!==null)throw Error('Неизвестный расчётный модуль');
+  if(row.status!=='calculated'||row.reason!==null)throw Error('Неизвестный расчётный модуль');
+  if(item.kind!=='artGates')return validateLine(item,row);
   const request=artGateRequest(item.draft.article,item.draft.dimensions,item.draft.options);
   const q=artGateVerifiedQuote(request,{quote:row.quote});
   if(typeof row.importedAt!=='string'||!Number.isFinite(Date.parse(row.importedAt)))throw Error('Нет даты импорта');
