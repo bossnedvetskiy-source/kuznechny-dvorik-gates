@@ -16,7 +16,7 @@ export function estimateRequest(items){
  if(!Array.isArray(items)||!rows.length||rows.length!==items.length)throw Error('Проверьте все позиции сметы');
  return {items:rows};
 }
-const models={frames:['serialFrames','simpleSwing'],pickets:['picketSite'],profileFence:['profileFence'],artFences:['artSection'],canopy:['canopy']};
+const models={sliding:['sliding'],frames:['serialFrames','simpleSwing'],pickets:['picketSite'],profileFence:['profileFence'],artFences:['artSection'],canopy:['canopy']};
 function same(a,b){
  if(a===b)return true;
  if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)||Array.isArray(b))return false;
@@ -34,6 +34,7 @@ function validateLine(item,row){
    const v=q.prices?.[k];if(!Number.isSafeInteger(v)||v<0)throw Error('Некорректная сумма');prices[k]=v;
   }
   if(prices.product+prices.posts+prices.installation+prices.link!==total)throw Error('Не сходится цена');
+  if(item.kind==='sliding'&&(Number(item.draft.distance)!==0||Number(item.draft.discount)!==0||!item.draft.install&&prices.installation!==0||prices.posts!==0||prices.link!==0))throw Error('Проверьте услуги откатных ворот');
   if(item.kind==='profileFence'&&item.draft.installationScope==='excluded'&&prices.installation!==0)throw Error('Монтаж не входит в комплектацию');
   if(item.kind==='artFences'&&!item.draft.install&&prices.installation!==0)throw Error('Монтаж не входит в комплектацию');
  }
