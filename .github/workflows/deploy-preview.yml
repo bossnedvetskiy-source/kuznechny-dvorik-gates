@@ -242,7 +242,7 @@ jobs:
       - name: Build and test isolated KD 2.0 phone preview
         shell: bash
         env:
-          KD_V2_SOURCE_SHA: '3a6487ed0dbfd064cca29cb7deeafbadd7175594'
+          KD_V2_SOURCE_SHA: '628905417df02568a3c8ce443e888321bf38e8eb'
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = refs/heads/dev
