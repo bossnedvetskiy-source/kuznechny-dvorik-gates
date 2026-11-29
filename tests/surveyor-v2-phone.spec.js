@@ -401,3 +401,31 @@ test('contextual lead creation across two browser tabs commits exactly one recor
   expect(rows.owner).toHaveLength(1);expect(rows.owner[0].id).toBe(results.find(x=>x.ok).id);expect(rows.owner[0].revision).toBe(1);expect(rows.foreign).toHaveLength(0);
  }finally{await other.close();await page.evaluate(name=>new Promise((resolve,reject)=>{const req=indexedDB.deleteDatabase(name);req.onsuccess=resolve;req.onerror=()=>reject(req.error)}),name)}
 });
+
+
+test('identical survey resave preserves order payment plan and warns before losing edited number',async({page})=>{
+ test.setTimeout(120000);
+ await page.goto('/kuznechny-dvorik-gates/kd-v2/');
+ await expect(page.locator('#loginForm button[type=submit]')).toBeEnabled({timeout:20000});
+ await page.locator('#loginInput').fill('admin');await page.locator('#passwordInput').fill('1234');await page.locator('#loginForm button[type=submit]').click();
+ const home=page.locator('#v2HomeScreen');await expect(home).toBeVisible({timeout:20000});await home.locator('[data-v2-action="ruler"]').click();
+ await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="frames"]').click();await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+ const detail=page.locator('#surveyDetailsDialog');await expect(detail).toBeVisible();await detail.locator('[data-survey-sales]').click();
+ const sales=page.locator('[data-sales-board]');await expect(sales.locator('[data-sales-save]')).toBeVisible();
+ const surveyId=await sales.locator('[data-sales-field="surveyId"]').inputValue();expect(surveyId).not.toBe('');
+ await sales.locator('[data-sales-field="description"]').fill('QA unchanged survey');await sales.locator('[data-sales-save]').click();await sales.locator('[data-sales-create-order]').click();
+ const order=page.locator('[data-order-board]');await expect(order.locator('[data-order-identity]')).toBeVisible();
+ await order.locator('[data-order-add-payment]').click();await order.locator('[data-order-field="label"]').fill('Аванс');await order.locator('[data-order-field="amountKop"]').fill('50000');await order.locator('[data-order-save-payments]').click();await expect(order.locator('[data-order-status]')).toHaveText('Сохранено');
+ const read=()=>page.evaluate(async id=>{
+  const db=await new Promise((resolve,reject)=>{const req=indexedDB.open('kd-v2-phone-demo-v1');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)});
+  try{return await new Promise((resolve,reject)=>{const req=db.transaction('surveys').objectStore('surveys').get(id);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})}finally{db.close()}
+ },surveyId);
+ const before=await read();
+ await order.locator('[data-order-close]').click();await home.locator('[data-v2-action="sales"]').click();await sales.locator('[data-sales-record] [data-sales-edit]').click();await sales.locator('[data-sales-open-survey]').click();
+ await expect(detail).toBeVisible();await detail.locator('[data-restore-basket]').click();await home.locator('[data-basket-save]').click();await expect(detail).toBeVisible();
+ expect(await read()).toEqual(before);
+ await detail.locator('[data-survey-sales]').click();await sales.locator('[data-sales-create-order]').click();await expect(order.locator('[data-order-field="amountKop"]')).toHaveValue('50000');
+ page.once('dialog',d=>d.accept());await order.locator('[data-order-refresh]').click();await expect(order.locator('[data-order-status]')).toHaveText('Сохранено');await expect(order.locator('[data-order-field="amountKop"]')).toHaveValue('50000');await expect(order.locator('[data-order-identity]')).toContainText('версия 1');
+ await order.locator('[data-order-close]').click();await home.locator('[data-v2-action="workspace"]').click();await home.locator('.kd-v2-tile[data-v2-action="orders"]').click();await order.locator('[data-order-record] [data-order-edit]').click();
+ await order.locator('[data-order-contract-number]').fill('№005-КД26');let warning='';page.once('dialog',d=>{warning=d.message();return d.dismiss()});await order.locator('[data-order-refresh]').click();expect(warning).toContain('номер договора');await expect(order.locator('[data-order-contract-number]')).toHaveValue('№005-КД26');await expect(order.locator('[data-order-field="amountKop"]')).toHaveValue('50000');
+});

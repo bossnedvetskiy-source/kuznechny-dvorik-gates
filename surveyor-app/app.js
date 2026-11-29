@@ -720,8 +720,25 @@ async function saveV2Basket(items,basketId,clientId,sitePlacements=[]){
       updatedAt:now,status:'draft',syncState:'local',workTypes:[],
       configuration:{basketDraft:{version:1,items:rows,sitePlacements:placements}}};
     if(currentUser!==user||API_ENABLED)throw Error('Войдите повторно');
-    // Wait for commit, not just the request's success event, before clearing the draft.
-    await new Promise((resolve,reject)=>{const transaction=db.transaction('surveys','readwrite');transaction.oncomplete=()=>resolve();transaction.onabort=()=>reject(transaction.error||Error('Сохранение прервано'));transaction.onerror=()=>reject(transaction.error||Error('Ошибка сохранения'));transaction.objectStore('surveys').put(survey)});
+    // Compare all persisted fields except the edit timestamp. An identical save
+    // must not invalidate a linked order's payment/fulfillment plans. Keep the
+    // conservative order-version guard for every actual change (including address).
+    const canonical=value=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(k=>[k,canonical(value[k])])):value;
+    const equivalent=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
+    const withoutTimestamp=({updatedAt,...rest})=>rest;
+    // Recheck the row observed during this save inside the write transaction.
+    // This guards the read/write gap, not a draft restored earlier in another tab.
+    await new Promise((resolve,reject)=>{
+      const transaction=db.transaction('surveys','readwrite'),store=transaction.objectStore('surveys');let problem=null;
+      transaction.oncomplete=()=>resolve();transaction.onabort=()=>reject(problem||transaction.error||Error('Сохранение прервано'));transaction.onerror=()=>{problem=problem||transaction.error||Error('Ошибка сохранения')};
+      const req=store.get(id);req.onsuccess=()=>{try{
+        if(currentUser!==user||API_ENABLED)throw Error('Войдите повторно');
+        const latest=req.result||null;
+        if(!equivalent(latest,existing))throw Error('Замер изменился. Откройте сохранённую версию перед повторным сохранением.');
+        if(latest&&equivalent(withoutTimestamp(latest),withoutTimestamp(survey)))return;
+        store.put(survey);
+      }catch(e){problem=e;transaction.abort()}};
+    });
     return id;
   }finally{v2QuoteSaving=false}
 }

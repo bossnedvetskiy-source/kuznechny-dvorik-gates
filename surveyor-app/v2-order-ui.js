@@ -59,7 +59,12 @@ export function mountOrderBoard(dialog,{store,actor,initialId=null}){
    catch(e){status.textContent=e.message}
    finally{busy=false;controls.forEach((c,i)=>c.disabled=oldDisabled[i])}
   }
-  button(body,'Обновить из замера','orderRefresh',()=>{if(!busy&&confirm('Обновить комплектацию? При изменении текущий график будет сброшен, прежняя версия останется в истории.'))save('refresh')});
+  button(body,'Обновить из замера','orderRefresh',()=>{
+   if(busy)return;
+   const unsaved=[...(numberingDirty?['номер договора']:[]),...(paymentDirty?['график платежей']:[])];
+   const warning=unsaved.length?' Несохранённые изменения ('+unsaved.join(', ')+') будут отброшены.':'';
+   if(confirm('Обновить комплектацию? При изменении сохранённый график будет сброшен, прежняя версия останется в истории.'+warning))save('refresh');
+  });
   add(body,'h3','План платежей');
   add(body,'small','Условные суммы и даты. Не подтверждают оплату и стоимость заказа.');
   const list=add(body,'div');let rows=structuredClone(order.finance.plannedPayments);
