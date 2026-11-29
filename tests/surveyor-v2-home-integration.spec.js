@@ -2605,3 +2605,30 @@ test('CRM creates one order, owner reopens register and saves draft payment offl
  const orders=page.locator('[data-order-board]');await expect(orders).toContainText('Производство: заблокировано');await orders.locator('[data-order-add-payment]').click();await orders.locator('[data-order-field="label"]').fill('Аванс');await orders.locator('[data-order-field="amountKop"]').fill('123,45');
  await context.setOffline(true);try{await orders.locator('[data-order-save-payments]').click();await expect(orders.locator('[data-order-status]')).toHaveText('Сохранено');await expect(orders.locator('[data-order-field="amountKop"]')).toHaveValue('123.45');await orders.locator('[data-order-close]').click();await home.locator('[data-v2-action="workspace"]').click();await home.getByRole('button',{name:'Заказы',exact:true}).click();await expect(orders.locator('[data-order-record]')).toHaveCount(1);await orders.locator('[data-order-edit]').click();await expect(orders.locator('[data-order-field="amountKop"]')).toHaveValue('123.45');await expect(orders).toContainText('Фактически оплачено: нет данных');}finally{await context.setOffline(false)}
 });
+
+
+test('training production route enforces scope, assignment, dependencies and independent quality acceptance',async({page})=>{
+ await login(page,'admin');
+ const result=await page.evaluate(async()=>{
+  const {TRAINING_ACTORS:a,newTrainingRoute,transitionTrainingRoute,visibleTrainingTasks,blockedOrderQueue,restoreTrainingRoute}=await import('./v2-production-training.js');
+  const now='2026-11-29T10:00:00.000Z';
+  let s=newTrainingRoute('complete',a.owner,now),rejected=0;
+  const w=s.tasks[0].id,p=s.tasks[1].id,i=s.tasks[2].id;
+  const step=(actor,taskId,action,extra={})=>{s=transitionTrainingRoute(s,{actor,taskId,action,expectedRevision:s.revision,now,...extra})};
+  const fail=f=>{try{f()}catch{rejected++}};
+  for(const [id,role] of [[w,'welder'],[p,'painter'],[i,'installer']])step(a.owner,id,'assign',{assignee:a[role].id,dueDate:null});
+  fail(()=>step(a.painter,p,'start'));fail(()=>step(a.painter,w,'start'));
+  step(a.welder,w,'start');step(a.welder,w,'block',{reason:'Учебная остановка'});step(a.owner,w,'resume');step(a.welder,w,'complete');
+  fail(()=>step(a.welder,w,'accept'));fail(()=>step(a.painter,p,'start'));
+  step(a.owner,w,'return',{reason:'Учебная доработка'});step(a.welder,w,'start');step(a.welder,w,'complete');step(a.owner,w,'accept');
+  step(a.painter,p,'start');step(a.painter,p,'complete');fail(()=>step(a.installer,i,'start'));step(a.owner,p,'accept');step(a.installer,i,'start');
+  fail(()=>step(a.owner,i,'complete',{expectedRevision:0}));
+  fail(()=>newTrainingRoute('complete',a.welder,now));
+  const restored=restoreTrainingRoute({...s,tasks:[{status:'accepted'}]});
+  const queue=blockedOrderQueue([{id:'draft1',configurationRevision:1,contractStatus:'signed',canReleaseProduction:true,finance:{profit:999},source:{items:[{}],clientId:'private'}}],{id:'admin',role:'owner'});
+  return {rejected,states:restored.tasks.map(t=>t.status),roles:['bare','painted','installed'].map(x=>newTrainingRoute(x,a.owner,now).tasks.map(t=>t.role)),welder:visibleTrainingTasks(s,a.welder),queue,foreign:blockedOrderQueue([{id:'x'}],a.welder),release:s.canReleaseProduction};
+ });
+ expect(result).toMatchObject({rejected:7,states:['accepted','accepted','working'],roles:[['welder'],['welder','painter'],['welder','installer']],release:false,foreign:[]});
+ expect(result.welder).toHaveLength(1);expect(result.welder[0]).toMatchObject({role:'welder',status:'accepted',trainingOnly:true});
+ expect(result.queue).toEqual([{orderId:'draft1',configurationRevision:1,itemCount:1,status:'blocked',canReleaseProduction:false,reason:'Нет проверенного допуска по договору и техническим данным'}]);
+});
