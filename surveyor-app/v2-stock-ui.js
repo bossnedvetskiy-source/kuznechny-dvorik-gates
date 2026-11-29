@@ -1,0 +1,98 @@
+import {preliminaryOrderDemand,trainingStockSummary,TRAINING_MATERIALS} from './v2-stock-training.js';
+import {PRODUCT_TYPES} from './v2-product-editor.js';
+const actions={count:'Инвентаризация',plan:'Запланировать закупку',receive:'Принять поставку',reserve:'Создать резерв',release:'Снять резерв',issue:'Выдать в цех',return:'Вернуть на склад'};
+const quantity=(n,unit)=>n===null?'Не определено':new Intl.NumberFormat('ru-RU',{maximumFractionDigits:6}).format(n)+' '+unit;
+export function mountStockBoard(dialog,{store,orderStore,actor,openOrder}){
+ if(actor?.role!=='owner')throw Error('Склад недоступен');
+ const add=(p,t,s)=>{const e=document.createElement(t);if(s!==undefined)e.textContent=s;p.append(e);return e};
+ const button=(p,s,key,fn)=>{const e=add(p,'button',s);e.type='button';e.className='kd-v2-action';e.dataset[key]='';e.onclick=fn;return e};
+ const root=add(dialog,'div');root.className='sheet kd-v2-sales';root.dataset.stockBoard='';
+ const head=add(root,'header');head.className='sheet-head';add(head,'h2','Склад и закупки');
+ let state=null,demand=[],busy=false,epoch=0,materialId=TRAINING_MATERIALS[0].id,tab='demand';
+ const close=()=>{if(!busy)dialog.close()};
+ button(head,'Закрыть','stockClose',close);dialog.addEventListener('cancel',e=>{e.preventDefault();close()});
+ add(root,'p','DEV · предварительная потребность и отдельный учебный склад. Реальные остатки и движения не подтверждены.').className='kd-v2-note';
+ const status=add(root,'p');status.dataset.stockStatus='';status.setAttribute('role','status');
+ const body=add(root,'div');
+ const current=t=>dialog.isConnected&&t===epoch;
+ async function load(){
+  const t=++epoch;busy=true;body.replaceChildren();status.textContent='Загрузка…';
+  try{const [saved,orders]=await Promise.all([store.load(),orderStore.list()]);if(!current(t))return;state=saved;demand=preliminaryOrderDemand(orders,actor);busy=false;render();status.textContent=''}
+  catch(e){if(current(t)){busy=false;status.textContent=e.message;button(body,'Повторить','stockRetry',load)}}
+ }
+ async function commit(fn){
+  if(busy)return;busy=true;status.textContent='Сохранение…';
+  const controls=[...body.querySelectorAll('button,input,select')],disabled=controls.map(e=>e.disabled);controls.forEach(e=>e.disabled=true);
+  try{const saved=await fn();if(!dialog.isConnected)return;state=saved;busy=false;render();status.textContent='Сохранено'}
+  catch(e){if(!dialog.isConnected)return;busy=false;status.textContent=e.message;controls.forEach((el,i)=>el.disabled=disabled[i]);if(!body.querySelector('[data-stock-retry]'))button(body,'Обновить данные','stockRetry',load)}
+  finally{busy=false}
+ }
+ function select(p,label,key,options,value){
+  const l=add(p,'label');l.className='field';add(l,'span',label);const e=add(l,'select');e.dataset[key]='';
+  for(const [id,name] of options)e.add(new Option(name,id));if(value!==undefined)e.value=value;return e;
+ }
+ function render(){
+  body.replaceChildren();
+  const tabs=add(body,'div');tabs.className='kd-v2-grid two';
+  for(const [key,label] of [['demand','Потребность'],['training','Учебный склад']]){
+   const b=button(tabs,label,'stockTab',()=>{if(!busy){tab=key;status.textContent='';render()}});b.dataset.stockTab=key;b.setAttribute('aria-pressed',String(tab===key));if(tab===key)b.classList.add('primary');
+  }
+  if(tab==='demand'){
+   add(body,'h3','Потребность по заказам');
+   add(body,'p','Расход и закупочное количество — предварительные. Номенклатура не сопоставлена, резерв и закупка заблокированы.');
+   if(!demand.length)add(body,'p','Нет сохранённых заказов. Создайте черновик в CRM.');
+   for(const order of demand){
+    const c=add(body,'details');c.className='kd-v2-card';c.dataset.stockDemandOrder=order.orderId;
+    add(c,'summary','Заказ · версия '+order.configurationRevision+' · '+order.lines.length+' изделий');
+    if(order.error)add(c,'p',order.error);
+    for(const line of order.lines){
+     const item=add(c,'section');item.dataset.stockDemandLine=line.itemId;
+     add(item,'h4',PRODUCT_TYPES.find(x=>x.id===line.kind)?.label||'Изделие');
+     if(!line.rows.length)add(item,'p','Спецификация не определена.');
+     for(const r of line.rows){const row=add(item,'div');row.dataset.stockDemandRow=r.rowKey;add(row,'b',r.label);add(row,'p','Чистый расход: '+quantity(r.used,r.unit));add(row,'p','Закупка: '+quantity(r.buy,r.unit))}
+     for(const missing of line.missing)add(item,'small',missing);
+    }
+    if(typeof openOrder==='function')button(c,'Открыть заказ','stockOpenOrder',()=>{if(!busy)openOrder(order.orderId)});
+   }
+   return;
+  }
+  add(body,'h3','Учебные остатки');
+  add(body,'p','Только условные материалы. Хлысты учитываются целиком, отрезки не заменяют хлыст.');
+  if(!state){button(body,'Создать учебный склад','stockCreate',()=>commit(()=>store.create(new Date().toISOString()))).classList.add('primary');return}
+  const material=select(body,'Материал','stockMaterial',TRAINING_MATERIALS.map(m=>[m.id,m.label]),materialId);
+  material.onchange=()=>{materialId=material.value;render()};
+  const m=state.materials.find(x=>x.id===materialId),s=trainingStockSummary(state).find(x=>x.id===materialId);
+  const counts=add(body,'div');counts.className='kd-v2-grid two';
+  for(const [key,label,n] of [['onHand','В наличии',s.onHand],['reserved','В резерве',s.reserved],['free','Свободно',s.free],['incoming','Ожидается',s.incoming],['forecast','Прогноз свободного остатка',s.forecast]]){
+   const c=add(counts,'div');c.className='kd-v2-card';add(c,'small',label);const value=add(c,'strong',quantity(n,s.unit));value.dataset.stockMetric=key;
+  }
+  const form=add(body,'section');form.className='kd-v2-card';
+  const action=select(form,'Операция','stockAction',Object.entries(actions),'count');
+  const fields=add(form,'div');
+  function renderFields(){
+   fields.replaceChildren();
+   const a=action.value,l=add(fields,'label');l.className='field';add(l,'span',a==='count'?'Фактическое количество · шт.':'Количество · шт.');
+   const q=add(l,'input');q.type='text';q.inputMode='numeric';q.dataset.stockQuantity='';
+   let ref=null,reason=null;
+   if(a==='count'){
+    const l=add(fields,'label');l.className='field';add(l,'span','Причина пересчёта');reason=add(l,'input');reason.maxLength=250;reason.dataset.stockReason='';
+   }else if(['receive','release','issue','return'].includes(a)){
+    const options=a==='receive'?m.purchases.filter(p=>p.planned>p.received).map(p=>[p.id,'Поставка '+p.id.slice(0,8)+' · ожидается '+(p.planned-p.received)+' шт.']):m.reservations.filter(r=>a==='return'?r.issued>r.returned:r.held>0).map(r=>[r.id,'Резерв '+r.id.slice(0,8)+' · '+(a==='return'?r.issued-r.returned:r.held)+' шт.']);
+    ref=select(fields,a==='receive'?'Учебная закупка':'Учебный резерв','stockReference',options.length?options:[['','Нет доступного основания']]);
+   }else add(fields,'small','Будет создано новое учебное основание.');
+   const submit=button(fields,'Сохранить операцию','stockSubmit',()=>{
+    if(!/^\d+$/.test(q.value.trim())||!Number.isSafeInteger(Number(q.value.trim()))){status.textContent='Введите целое количество';return}
+    const event={id:crypto.randomUUID(),materialId,action:a,quantity:Number(q.value.trim()),at:new Date().toISOString()};
+    if(a==='count')event.reason=reason.value;
+    else event.reference=ref?ref.value:crypto.randomUUID();
+    commit(()=>store.move({instanceId:state.instanceId,expectedRevision:state.revision,event}));
+   });
+   submit.classList.add('primary');if(ref&&!ref.value)submit.disabled=true;
+  }
+  action.onchange=renderFields;renderFields();
+  const history=add(body,'details');history.dataset.stockHistory='';add(history,'summary','Журнал движений · '+state.events.filter(e=>e.materialId===materialId).length);
+  for(const e of state.events.filter(e=>e.materialId===materialId).slice().reverse())add(history,'p',actions[e.action]+' · '+e.quantity+' шт. · '+e.at.slice(0,10)+(e.reason?' · '+e.reason:''));
+  button(body,'Сбросить только учебный склад','stockReset',()=>{if(confirm('Удалить учебные движения? Реальные данные не затрагиваются.'))commit(()=>store.reset(state.instanceId,state.revision,new Date().toISOString()))});
+ }
+ dialog.addEventListener('close',()=>{++epoch;dialog.remove()},{once:true});load();
+}

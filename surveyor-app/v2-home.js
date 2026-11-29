@@ -1,4 +1,5 @@
 import {basketLine,readBasket,mountBasket,BASKET_LIMIT} from './v2-basket.js';
+import {mountStockBoard} from './v2-stock-ui.js';
 import {mountProductionBoard} from './v2-production-ui.js';
 import {mountOrderBoard} from './v2-order-ui.js';
 import {mountSalesBoard} from './v2-sales-ui.js';
@@ -17,7 +18,7 @@ import {mountSwingFrameEditor,SWING_DEFAULTS} from './v2-swing-frame.js';
 import {mountProductEditor,SLIDING_DEFAULTS} from './v2-product-editor.js';
 // Experimental shell. Only mounted by app.js on an explicitly opted-in local
 // preview with the existing real session. No data fetching or role mutation.
-export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTargets,saveQuote,saveBasket,listBasketClients,quoteSwing,saveSwing,quoteArtGate,openSavedQuote,salesContext,orderContext,productionContext}) {
+export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTargets,saveQuote,saveBasket,listBasketClients,quoteSwing,saveSwing,quoteArtGate,openSavedQuote,salesContext,orderContext,productionContext,stockContext}) {
   const owner=role==='owner';
   const tariffStore=owner?createScenarioTariffStore():null;
   let workspace=owner?'owner':'surveyor';
@@ -461,7 +462,7 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
   const icon=id=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+(paths[id]||paths.file)+'"/></svg>';
   const ownerItems=[['tasks','Задачи'],['clients','Клиенты'],['orders','Заказы'],['factory','Цех'],['calendar','Календарь'],['truck','Доставка'],['stock','Склад'],['wallet','Финансы'],['ads','Реклама'],['star','Отзывы'],['ruler','Замерщик'],['chart','Аналитика']];
   const surveyItems=[['catalog','Каталог'],['calc','Мои расчёты'],['clients','Клиенты'],['calendar','Календарь'],['file','Предложения'],['check','Договоры']];
-  const upcoming=new Set(['tasks',...(orderContext?[]:['orders']),...(productionContext?[]:['factory']),'calendar','truck','stock','ads','star','chart','file','check']);
+  const upcoming=new Set(['tasks',...(orderContext?[]:['orders']),...(productionContext?[]:['factory']),'calendar','truck',...(stockContext?[]:['stock']),'ads','star','chart','file','check']);
   const tile=([id,label])=>'<button class="kd-v2-tile" type="button" data-v2-action="'+id+'">'+icon(id)+'<span>'+label+'</span>'+(upcoming.has(id)?'<small class="kd-v2-soon">Скоро</small>':'')+'</button>';
   const btn=(id,label,desc,primary=false)=>'<button class="kd-v2-action'+(primary?' primary':'')+'" type="button" data-v2-action="'+id+'">'+icon(id)+'<span><b>'+label+'</b>'+(desc?'<small>'+desc+'</small>':'')+'</span></button>';
   const catalogItems=[
@@ -593,6 +594,7 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
   }
   function openOrders(id=null){if(!orderContext||host.querySelector('[data-order-dialog]'))return;const dialog=document.createElement('dialog');dialog.dataset.orderDialog='';dialog.className='kd-v2-sales-dialog';host.append(dialog);mountOrderBoard(dialog,{...orderContext(workspace),initialId:id});dialog.showModal()}
   function openProduction(){if(!owner||workspace!=='owner'||!productionContext||host.querySelector('[data-production-dialog]'))return;const dialog=document.createElement('dialog');dialog.dataset.productionDialog='';dialog.className='kd-v2-sales-dialog';host.append(dialog);mountProductionBoard(dialog,{...productionContext(),openOrder:id=>{dialog.close();openOrders(id)}});dialog.showModal()}
+  function openStock(){if(!owner||workspace!=='owner'||!stockContext||host.querySelector('[data-stock-dialog]'))return;const dialog=document.createElement('dialog');dialog.dataset.stockDialog='';dialog.className='kd-v2-sales-dialog';host.append(dialog);mountStockBoard(dialog,{...stockContext(),openOrder:id=>{dialog.close();openOrders(id)}});dialog.showModal()}
   function pending(label){const detail=body.querySelector('.kd-v2-detail');detail.textContent=label;detail.hidden=false;detail.scrollIntoView({block:'nearest'});}
   body.addEventListener('click',e=>{
     const action=e.target.closest('[data-v2-action]')?.dataset.v2Action;if(!action)return;
@@ -614,6 +616,7 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
     if(action==='sales'&&salesContext){if(host.querySelector('[data-sales-dialog]'))return;const dialog=document.createElement('dialog');dialog.dataset.salesDialog='';dialog.className='kd-v2-sales-dialog';host.append(dialog);mountSalesBoard(dialog,{...salesContext(workspace),createOrder:orderContext?async id=>{const order=await orderContext(workspace).store.save({id,expectedRevision:0,now:new Date().toISOString()});dialog.close();openOrders(order.id)}:null});dialog.showModal();return}
     if(action==='clients'){navigate('clients');return}
     if(action==='calc'){navigate('surveys');return}
+    if(action==='stock'&&owner&&stockContext){openStock();return}
     if(action==='factory'&&owner&&productionContext){openProduction();return}
     if(action==='orders'&&owner){if(orderContext){openOrders();return}pending('Реестр заказов появится на этапе 6. Замеры доступны в пространстве замерщика.');return}
     if(action==='wallet'&&owner){

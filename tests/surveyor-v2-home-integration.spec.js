@@ -2782,3 +2782,24 @@ test('training stock store commits one concurrent movement, restores history and
  });
  expect(result).toMatchObject({committed:1,rejected:7,other:null,history:['e1','e2'],restored:{onHand:10,reserved:4,free:6},reset:{onHand:null,free:null},newInstance:true});
 });
+
+
+test('owner stock shows order demand without movements and saves isolated stock operations offline',async({page,context})=>{
+ await login(page,'admin');const home=page.locator('#v2HomeScreen');
+ await home.locator('[data-v2-action="ruler"]').click();await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="frames"]').click();await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+ const detail=page.locator('#surveyDetailsDialog');await expect(detail).toBeVisible();await detail.evaluate(d=>d.close());await page.locator('.nav-btn[data-screen="v2Home"]:visible').click();
+ await home.locator('[data-v2-action="sales"]').click();const sales=page.locator('[data-sales-board]');await sales.locator('[data-sales-new]').click();await sales.locator('[data-sales-field="description"]').fill('Учебная потребность');
+ const select=sales.locator('[data-sales-field="surveyId"]');await expect(select.locator('option')).toHaveCount(2);await select.selectOption({index:1});await sales.locator('[data-sales-save]').click();await sales.locator('[data-sales-edit]').click();await sales.locator('[data-sales-create-order]').click();
+ const order=page.locator('[data-order-board]');await expect(order).toContainText('Производство: заблокировано');await order.locator('[data-order-close]').click();await home.locator('[data-v2-action="workspace"]').click();
+ const open=()=>home.locator('.kd-v2-tile[data-v2-action="stock"]').click();await open();const board=page.locator('[data-stock-board]');
+ const demand=board.locator('[data-stock-demand-order]');await expect(demand).toHaveCount(1);await demand.locator('summary').click();await expect(demand.locator('[data-stock-demand-row]').first()).toBeVisible();await expect(demand).toContainText('Чистый расход');
+ await board.locator('[data-stock-tab="training"]').click();await board.locator('[data-stock-create]').click();
+ const metric=k=>board.locator('[data-stock-metric="'+k+'"]');await expect(metric('onHand')).toHaveText('Не определено');
+ const move=async(a,q,reason)=>{await board.locator('[data-stock-action]').selectOption(a);await board.locator('[data-stock-quantity]').fill(String(q));if(reason)await board.locator('[data-stock-reason]').fill(reason);await board.locator('[data-stock-submit]').click();await expect(board.locator('[data-stock-status]')).toHaveText('Сохранено')};
+ await move('count',10,'Учебная инвентаризация');await expect(metric('onHand')).toHaveText('10 шт.');
+ await context.setOffline(true);try{
+  await move('plan',5);await expect(metric('incoming')).toHaveText('5 шт.');await expect(metric('onHand')).toHaveText('10 шт.');
+  await move('reserve',4);await expect(metric('free')).toHaveText('6 шт.');await move('issue',3);await expect(metric('onHand')).toHaveText('7 шт.');await expect(metric('reserved')).toHaveText('1 шт.');
+  await board.locator('[data-stock-close]').click();await open();await board.locator('[data-stock-tab="training"]').click();await expect(metric('onHand')).toHaveText('7 шт.');await expect(metric('reserved')).toHaveText('1 шт.');await expect(board.locator('[data-stock-history] summary')).toHaveText('Журнал движений · 4');
+ }finally{await context.setOffline(false)}
+});
