@@ -1674,6 +1674,7 @@ function canopyProductionState(survey,item) {
 }
 function canopyProductionActions(survey,item,included) {
   if(item.type!=='canopy'||currentUser?.role!=='owner')return '';
+  if(v2LocalPreviewEnabled())return '<div class="canopy-production-actions"><span class="canopy-production-state">КД 2.0 · выпуск ТЗ заблокирован до проверенного договора</span></div>';
   const state=canopyProductionState(survey,item);
   const status=state==='ready'?'✓ ТЗ сформировано'
     :state==='outdated'?'⚠ Расчёт изменён — ТЗ нужно обновить'
@@ -1832,6 +1833,7 @@ async function setEstimateAdjustment(surveyId, value) {
 // Production handoff contains only a frozen public geometry snapshot, never
 // prices, manufacturing wages or owner-only profitability.
 async function sendCanopyToProduction(surveyId, calculationId) {
+  if(v2LocalPreviewEnabled())return showToast('Выпуск ТЗ заблокирован до проверенного договора');
   try {
   if (currentUser?.role !== 'owner') return showToast('Только руководитель может передать заказ в производство');
   const survey = await idbGet('surveys',surveyId);
@@ -1874,6 +1876,7 @@ async function sendCanopyToProduction(surveyId, calculationId) {
   }
 }
 function openCanopyProduction(surveyId,calculationId) {
+  if(v2LocalPreviewEnabled())return showToast('Выпуск ТЗ заблокирован до проверенного договора');
   if(currentUser?.role!=='owner')return;
   const url=new URL('../naves/admin.html',location.href);
   url.searchParams.set('surveyId',surveyId);

@@ -2632,3 +2632,33 @@ test('training production route enforces scope, assignment, dependencies and ind
  expect(result.welder).toHaveLength(1);expect(result.welder[0]).toMatchObject({role:'welder',status:'accepted',trainingOnly:true});
  expect(result.queue).toEqual([{orderId:'draft1',configurationRevision:1,itemCount:1,status:'blocked',canReleaseProduction:false,reason:'Нет проверенного допуска по договору и техническим данным'}]);
 });
+
+
+test('training store restores event history, serializes competing transitions and isolates owners',async({page})=>{
+ await login(page,'admin');
+ const result=await page.evaluate(async()=>{
+  const {createTrainingStore}=await import('./v2-production-store.js');
+  const {TRAINING_ACTORS:a}=await import('./v2-production-training.js');
+  const name='kd-training-test-'+crypto.randomUUID();
+  const open=()=>new Promise((resolve,reject)=>{const r=indexedDB.open(name,1);r.onupgradeneeded=()=>r.result.createObjectStore('meta',{keyPath:'key'});r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
+  let db=await open(),active=true;
+  const actor={id:'owner-a',role:'owner'},now='2026-11-29T10:00:00.000Z';
+  let store=createTrainingStore(db,actor,()=>active);
+  const route=await store.create('painted',now),id=route.tasks[0].id;
+  let rejected=0;const fail=async f=>{try{await f()}catch{rejected++}};
+  await fail(()=>store.create('bare',now));
+  const assign={actor:a.owner,taskId:id,action:'assign',expectedRevision:0,now,assignee:a.welder.id,dueDate:null};
+  const competing=await Promise.allSettled([store.transition(assign),store.transition(assign)]);
+  await store.transition({actor:a.welder,taskId:id,action:'start',expectedRevision:1,now});
+  const other=await createTrainingStore(db,{id:'owner-b',role:'owner'},()=>true).load();
+  active=false;await fail(()=>store.load());
+  await fail(()=>createTrainingStore(db,{id:'w',role:'welder'},()=>true));
+  db.close();db=await open();store=createTrainingStore(db,actor,()=>true);
+  const restored=await store.load();
+  await fail(()=>store.reset(0,'bare',now));
+  const reset=await store.reset(2,'bare',now);
+  db.close();indexedDB.deleteDatabase(name);
+  return {rejected,competing:competing.filter(x=>x.status==='fulfilled').length,other,restored,reset};
+ });
+ expect(result).toMatchObject({rejected:4,competing:1,other:null,restored:{revision:2,canReleaseProduction:false,tasks:[{role:'welder',status:'working'},{role:'painter',status:'waiting'}]},reset:{revision:0,scenario:'bare',canReleaseProduction:false}});
+});
