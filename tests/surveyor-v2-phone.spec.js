@@ -226,3 +226,41 @@ test('phone acceptance: offline cold tab after simulated seven days retains one 
   expect(requests.filter(r=>r.method!=='GET'||/\/api\/(?:surveyor|leads)(?:[/?]|$)/.test(r.url))).toEqual([]);
  }finally{await context.setOffline(false)}
 });
+
+
+test('phone marketing ledger survives a cold offline start after simulated seven days',async({page,context})=>{
+ test.setTimeout(90000);
+ const route='/kuznechny-dvorik-gates/kd-v2/';
+ const writes=[];
+ page.on('request',r=>{if(r.method()!=='GET'||/\/api\/(?:surveyor|leads)(?:[/?]|$)/.test(r.url()))writes.push(r.url())});
+ await page.goto(route);
+ await expect(page.locator('#loginForm button[type=submit]')).toBeEnabled({timeout:20000});
+ await page.locator('#loginInput').fill('admin');await page.locator('#passwordInput').fill('1234');await page.locator('#loginForm button[type=submit]').click();
+ const home=page.locator('#v2HomeScreen');await expect(home).toBeVisible({timeout:20000});
+ await expect.poll(()=>page.evaluate(async()=>Boolean((await navigator.serviceWorker.getRegistration('./'))?.active)),{timeout:20000}).toBe(true);
+ await page.reload();await expect(home).toBeVisible({timeout:20000});
+ await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller)),{timeout:15000}).toBe(true);
+ await home.locator('.kd-v2-tile[data-v2-action="ads"]').click();
+ const board=page.locator('[data-marketing-board]');await board.locator('[data-marketing-tab="quality"]').click();await board.locator('[data-marketing-create]').click();
+ await expect(board.locator('[data-quality-counts]')).toContainText('Открытые: 0');
+ await board.locator('[data-quality-new]').click();await board.locator('[data-quality-description]').fill('Учебная проверка покрытия');await board.locator('[data-quality-category]').selectOption('coating');await board.locator('[data-quality-save]').click();
+ const ticket=board.locator('[data-quality-ticket]');await expect(ticket).toHaveCount(1);await ticket.locator('[data-quality-edit]').click();await ticket.locator('[data-quality-responsible]').fill('Учебный маляр');await ticket.locator('[data-quality-assign]').click();await expect(ticket).toContainText('В работе');
+ await board.locator('[data-marketing-tab="reviews"]').click();await board.locator('[data-review-case="training-gate-1"] [data-review-action]').click();await expect(board.locator('[data-review-case="training-gate-1"]')).toContainText('Черновик подготовлен');
+ const future=await page.evaluate(()=>Date.now()+7*24*60*60*1000);
+ await context.setOffline(true);
+ try{
+  await page.close();
+  const restored=await context.newPage();restored.on('request',r=>{if(r.method()!=='GET'||/\/api\/(?:surveyor|leads)(?:[/?]|$)/.test(r.url()))writes.push(r.url())});
+  await restored.clock.setFixedTime(new Date(future));await restored.goto(route,{waitUntil:'domcontentloaded'});
+  const rh=restored.locator('#v2HomeScreen');await expect(rh).toBeVisible({timeout:20000});await expect(restored.locator('#loginView')).toBeHidden();
+  await expect(restored.locator('#networkBadge')).toContainText('Офлайн');
+  await rh.locator('.kd-v2-tile[data-v2-action="ads"]').click();
+  const rb=restored.locator('[data-marketing-board]');await rb.locator('[data-marketing-tab="quality"]').click();
+  await expect(rb.locator('[data-quality-counts]')).toContainText('Просроченные: 1');
+  const rt=rb.locator('[data-quality-ticket]');await expect(rt).toHaveCount(1);await expect(rt).toContainText('Учебная проверка покрытия');await rt.locator('[data-quality-edit]').click();
+  await rt.locator('[data-quality-resolution]').fill('Учебное устранение');await rt.locator('[data-quality-resolve]').click();await expect(rt).toContainText('Устранена');
+  await expect(rb.locator('[data-quality-history] summary')).toHaveText('История · 4');
+  await rb.locator('[data-marketing-tab="reviews"]').click();await expect(rb.locator('[data-review-case="training-gate-1"]')).toContainText('Черновик подготовлен');await expect(rb.locator('[data-review-case="training-gate-1"]')).toContainText('Отправка отключена');
+  expect(writes).toEqual([]);
+ }finally{await context.setOffline(false)}
+});
