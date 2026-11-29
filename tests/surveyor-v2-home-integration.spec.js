@@ -2934,7 +2934,7 @@ test('metre site placement editor preserves untouched legacy fractional coordina
  const result=await page.evaluate(async()=>{
   const {mountSitePlacementEditor}=await import('./v2-site-geometry.js');
   const items=[{id:'qa-profile',kind:'profileFence',draft:{lengthMm:12000,heightMm:1800}}];
-  const original=[{itemId:'qa-profile',sideId:'main',xMm:1234.5,yMm:-250.125,angleDeg:0}];
+  const original=[{itemId:'qa-profile',sideId:'А',xMm:1234.5,yMm:-250.125,angleDeg:0}];
   const root=document.createElement('div');document.body.append(root);
   let saved=structuredClone(original),writes=0;
   try{
@@ -2947,8 +2947,8 @@ test('metre site placement editor preserves untouched legacy fractional coordina
   }finally{root.remove()}
  });
  expect(result.initial).toEqual(['1.2345','-0.250125']);
- expect(result.rotated).toEqual([{itemId:'qa-profile',sideId:'main',xMm:1234.5,yMm:-250.125,angleDeg:90}]);
- expect(result.edited).toEqual([{itemId:'qa-profile',sideId:'main',xMm:2345,yMm:-250.125,angleDeg:90}]);
+ expect(result.rotated).toEqual([{itemId:'qa-profile',sideId:'А',xMm:1234.5,yMm:-250.125,angleDeg:90}]);
+ expect(result.edited).toEqual([{itemId:'qa-profile',sideId:'А',xMm:2345,yMm:-250.125,angleDeg:90}]);
  expect(result.rejected.writes).toBe(2);
  expect(result.rejected.saved).toEqual(result.edited);
  expect(result.rejected.status).toContain('0,001 м');
