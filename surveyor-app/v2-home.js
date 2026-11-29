@@ -6,6 +6,7 @@ import {mountPicketSiteEditor} from './v2-pickets.js';
 import {mountArtFenceEditor} from './v2-art-fences.js';
 import {mountArtGateCatalog} from './v2-art-gates.js';
 import {mountArtDimensionSheet} from './v2-art-dimensions.js';
+import {mountFenceDimensionSheet} from './v2-fence-dimensions.js';
 import {mountSwingFrameEditor,SWING_DEFAULTS} from './v2-swing-frame.js';
 import {mountProductEditor,SLIDING_DEFAULTS} from './v2-product-editor.js';
 // Experimental shell. Only mounted by app.js on an explicitly opted-in local
@@ -522,9 +523,9 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
     if(productOpen==='canopy'){
       mountCanopyEditor(body.querySelector('[data-product-editor-root]'),{draft:draftFor(canopyDraft),onDraft:value=>changeDraft(value=>{canopyDraft=value},value),onReset:()=>resetDraft(value=>{canopyDraft=value}),onBack:backToCatalogue});
     }else if(productOpen==='profileFence'){
-      mountProfileFenceEditor(body.querySelector('[data-product-editor-root]'),{draft:draftFor(profileFenceDraft),onDraft:value=>changeDraft(value=>{profileFenceDraft=value},value),onReset:()=>resetDraft(value=>{profileFenceDraft=value}),onBack:backToCatalogue});
+      mountProfileFenceEditor(body.querySelector('[data-product-editor-root]'),{draft:draftFor(profileFenceDraft),renderDimensions:(root,draft)=>mountFenceDimensionSheet(root,'profileFence',draft),onDraft:value=>changeDraft(value=>{profileFenceDraft=value},value),onReset:()=>resetDraft(value=>{profileFenceDraft=value}),onBack:backToCatalogue});
     }else if(productOpen==='pickets'){
-      mountPicketSiteEditor(body.querySelector('[data-product-editor-root]'),{draft:draftFor(picketDraft),onDraft:value=>changeDraft(value=>{picketDraft=value},value),onReset:()=>resetDraft(value=>{picketDraft=value}),onBack:backToCatalogue});
+      mountPicketSiteEditor(body.querySelector('[data-product-editor-root]'),{draft:draftFor(picketDraft),renderDimensions:(root,draft)=>mountFenceDimensionSheet(root,'pickets',draft),onDraft:value=>changeDraft(value=>{picketDraft=value},value),onReset:()=>resetDraft(value=>{picketDraft=value}),onBack:backToCatalogue});
     }else if(productOpen==='artFences'){
       mountArtFenceEditor(body.querySelector('[data-product-editor-root]'),{draft:draftFor(artFenceDraft),renderDimensions:(root,draft)=>mountArtDimensionSheet(root,'artFences',draft,{live:true}),onDraft:value=>changeDraft(value=>{artFenceDraft=value},value),onReset:()=>resetDraft(value=>{artFenceDraft=value}),onBack:backToCatalogue});
     }else if(productOpen==='artGates'){

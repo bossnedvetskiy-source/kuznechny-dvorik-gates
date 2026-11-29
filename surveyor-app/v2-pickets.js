@@ -98,7 +98,7 @@ export function picketSitePlan(sides={},corners={}){
  for(const [key,n] of Object.entries(sharedNewByProfile))newPostsByProfile[key]-=n;
  return {rows,errors:[],total:null,summary:{sides:rows.length,spans:sum('spans'),posts:sum('posts')-shared.count,sharedCorners:shared.count,newPostsByProfile,laborLengthByType,openingPosts:sum('openingPosts'),newPosts:sum('newPosts')-shared.newPosts,existingPosts:sum('existingPosts')-shared.existingPosts,front:sum('front'),back:sum('back'),reserve:stock.reduce((n,b)=>n+b.reserve,0),screws:sum('screws'),tubeUsed:sum('tubeUsed'),tubeStocks:sum('tubeStocks'),picketPurchaseM:stock.reduce((n,b)=>n+b.actualM+b.reserve*b.lengthMm/1000,0),approved:rows.every(row=>row.plan.approved),batches:stock}};
 }
-export function mountPicketSiteEditor(root,{draft,onDraft,onBack,onReset}={}){
+export function mountPicketSiteEditor(root,{draft,onDraft,onBack,onReset,renderDimensions}={}){
  const sides={},corners={};
  for(const [a,b] of PICKET_CORNERS)if(draft?.corners?.[a+b]===true)corners[a+b]=true;
  if(draft?.version===2){for(const id of PICKET_SIDES)if(draft.sides?.[id])sides[id]={...PICKET_DEFAULTS,...draft.sides[id]};}
@@ -107,9 +107,18 @@ export function mountPicketSiteEditor(root,{draft,onDraft,onBack,onReset}={}){
  let active=sides[draft?.active]?draft.active:Object.keys(sides)[0];
  root.innerHTML='<div class="kd-v2-card"><b>Стороны участка</b><div class="kd-v2-grid two" data-picket-side-tabs></div><button type="button" class="kd-v2-action" data-picket-remove-side>Удалить выбранную сторону</button><details><summary>Общие угловые столбы</summary><small>Отметьте только одну физическую опору, полностью включённую в длину обеих соседних сторон. Опоры должны иметь одинаковый профиль и состояние.</small><div data-picket-corners></div></details></div><div data-picket-side-editor></div><details class="kd-v2-card kd-v2-site-details"><summary>Материалы всего участка</summary><div data-picket-site-summary role="status"></div></details>';
  const tabs=root.querySelector('[data-picket-side-tabs]'),editor=root.querySelector('[data-picket-side-editor]'),summary=root.querySelector('[data-picket-site-summary]');
- const notify=()=>onDraft?.({version:2,active,sides:structuredClone(sides),corners:{...corners}});
+ const snapshot=()=>({version:2,active,sides:structuredClone(sides),corners:{...corners}});
+ const notify=()=>onDraft?.(snapshot());
+ let live=null,sheet=null;
+ const refreshDimensions=()=>{if(live?.open)renderDimensions(sheet,snapshot())};
+ if(renderDimensions){
+  live=document.createElement('details');live.className='kd-v2-card';live.dataset.picketLiveDetails='';
+  const heading=document.createElement('summary');heading.textContent='Размерная схема сторон';sheet=document.createElement('div');sheet.dataset.picketLiveSheet='';live.append(heading,sheet);editor.after(live);
+  live.addEventListener('toggle',()=>{if(live.open)refreshDimensions();else sheet.replaceChildren()});
+ }
  function renderSummary(){
   const q=picketSitePlan(sides,corners),p=q.summary;
+  refreshDimensions();
   if(!p){summary.textContent=q.errors.join(' ');return}
   const rows=[['Сторон',p.sides],['Пролётов',p.spans],['Опоры забора',p.posts],['Общие углы (вычтено)',p.sharedCorners],['Опоры проёмов отдельно',p.openingPosts],['Новые опоры забора',p.newPosts],['Спереди',p.front],['Сзади',p.back],['Запас по длинам и покрытию',p.reserve],['Саморезы',p.screws],['Штакетник к закупке, м',fmt(p.picketPurchaseM)],['Труба, м',fmt(p.tubeUsed)],['Хлысты по сторонам, шт.',p.tubeStocks],['Раскладка всех сторон',p.approved?'Без подрезки':'Не подтверждена']];
   summary.innerHTML=rows.map(([l,v])=>'<div class="kd-product-row"><span>'+l+'</span><b>'+v+'</b></div>').join('');

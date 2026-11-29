@@ -2033,3 +2033,40 @@ test('stage 3 live Art dimensions follow editor input offline without creating s
   await home.locator('[data-art-fence-back]').click();await home.locator('[data-v2-action="artGates"]').click();await expect(gateWidth).toHaveValue('3851');
  }finally{await context.setOffline(false)}
 });
+
+test('stage 3 live fence dimensions update independent sides and sheet modes before saving, including offline recovery',async({page,context})=>{
+ test.setTimeout(90000);await login(page,'zamer');const home=page.locator('#v2HomeScreen');
+ await expect.poll(()=>page.evaluate(async()=>Boolean((await navigator.serviceWorker.getRegistration('./'))?.active)),{timeout:20000}).toBe(true);
+ await page.reload();await expect(home).toBeVisible({timeout:20000});
+ await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller)),{timeout:15000}).toBe(true);
+ await context.setOffline(true);
+ try{
+  await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="pickets"]').click();
+  const pf=k=>home.locator('[data-picket-field="'+k+'"]'),pd=home.locator('[data-picket-live-details]'),ps=pd.locator('[data-picket-live-sheet]');
+  await pd.locator('summary').click();
+  await expect(ps.locator('[data-fence-dimension-side="А"]')).toContainText('12 000 мм');
+  await home.locator('[data-picket-side="Б"]').click();await pf('lengthMm').fill('15000');
+  await expect(ps.locator('[data-fence-dimension-side="Б"]')).toContainText('15 000 мм');
+  await expect(ps.locator('[data-fence-dimension-side="А"]')).toContainText('12 000 мм');
+  await home.locator('[data-picket-side="А"]').click();
+  await home.getByText('Ворота и калитка на этой стороне',{exact:true}).click();
+  await pf('gateMm').fill('3400');await pf('wicketMm').fill('1000');await pf('openingStartMm').fill('1000');
+  await expect(ps.locator('[data-fence-dimension-side="А"] [data-fence-edit="gate"]')).toHaveCount(1);
+  await expect(ps.locator('[data-fence-dimension-side="А"]')).toContainText('Ворота 3 400 мм');
+  await expect(ps.locator('[data-fence-dimension-side="А"]')).toContainText('порядок проёмов необходимо подтвердить');
+  await pf('lengthMm').fill('0');await expect(ps.locator('svg')).toHaveCount(0);await expect(ps).toContainText('Эскиз недоступен');
+  await pf('lengthMm').fill('12000');await expect(ps.locator('svg')).toHaveCount(2);
+  await home.locator('[data-picket-back]').click();await home.locator('[data-v2-action="profileFence"]').click();
+  const ff=k=>home.locator('[data-profile-field="'+k+'"]'),fd=home.locator('[data-profile-live-details]'),ss=fd.locator('[data-profile-live-sheet]');
+  await fd.locator('summary').click();await expect(ss).toContainText('Листов к закупке 15');
+  await ff('sheetMode').selectOption('continuous');await expect(ss).toContainText('Листов к закупке 11');
+  await home.getByText('Листы и крепёж',{exact:true}).click();await ff('workingMm').fill('1300');
+  await expect(ss.locator('svg')).toHaveCount(0);await ff('workingMm').fill('1140');await expect(ss.locator('svg')).toHaveCount(1);
+  await home.getByText('Ворота и калитка',{exact:true}).click();await ff('gateMm').fill('3400');await ff('wicketMm').fill('1000');await ff('openingStartMm').fill('1000');
+  await expect(ss).toContainText('Листов к закупке 7');await expect(ss.locator('[data-fence-edit="gate"]')).toHaveCount(1);
+  for(const w of [320,390,430,768,1280]){await page.setViewportSize({width:w,height:844});expect(await home.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)}
+  await page.setViewportSize({width:390,height:844});await home.locator('[data-profile-back]').click();await page.locator('.kd-v2-nav[data-screen="surveys"]').click();await expect(page.locator('#surveyList .survey-card')).toHaveCount(0);
+  await page.reload();await expect(home).toBeVisible({timeout:20000});await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="profileFence"]').click();await expect(ff('sheetMode')).toHaveValue('continuous');await expect(ff('gateMm')).toHaveValue('3400');
+  await home.locator('[data-profile-back]').click();await home.locator('[data-v2-action="pickets"]').click();await home.locator('[data-picket-side="Б"]').click();await expect(pf('lengthMm')).toHaveValue('15000');
+ }finally{await context.setOffline(false)}
+});

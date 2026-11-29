@@ -70,8 +70,8 @@ export function mountFenceDimensionSheet(root,kind,draft){
   text(root,'p','Предварительные схемы отдельных сторон, мм. Углы и фактические координаты готовых столбов не заданы. Не для производства.').className='kd-v2-note';
   for(const side of m.sides){
    const section=document.createElement('section');section.dataset.fenceDimensionSide=side.sideId;root.append(section);
-   text(section,'h4','Сторона '+side.sideId+' · '+labels[side.sideId]);
-   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 440 200');svg.setAttribute('role','img');svg.setAttribute('aria-label','Номинальный вид стороны '+side.sideId);svg.style.cssText='display:block;width:100%;height:auto;background:white';section.append(svg);
+   text(section,'h4',kind==='profileFence'?'Прямой участок':'Сторона '+side.sideId+' · '+labels[side.sideId]);
+   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 440 200');svg.setAttribute('role','img');svg.setAttribute('aria-label',kind==='profileFence'?'Номинальный вид прямого участка':'Номинальный вид стороны '+side.sideId);svg.style.cssText='display:block;width:100%;height:auto;background:white';section.append(svg);
    const node=(tag,attrs,value)=>{const e=document.createElementNS(svg.namespaceURI,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));if(value!==undefined)e.textContent=value;svg.append(e);return e};
    const scale=Math.min(350/side.lengthMm,95/side.heightMm),a=(440-side.lengthMm*scale)/2-6,b=a+side.lengthMm*scale,y=127-side.heightMm*scale,x=v=>a+v*scale,h=side.heightMm*scale;
    const rect=(e,fill,extra={})=>node('rect',{x:x(e.fromMm),y,width:(e.toMm-e.fromMm)*scale,height:h,fill,...extra});
