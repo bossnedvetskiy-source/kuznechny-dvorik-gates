@@ -1984,6 +1984,17 @@ async function openSurveyDetails(id, {openExtra=false} = {}) {
         root.querySelector('.kd-v2-saved').append(details);
       }
     }
+    const sliding=survey.configuration.basketDraft.items.filter(row=>row.kind==='sliding');
+    if(sliding.length){
+      const {mountSlidingDimensionSheet}=await import('./v2-product-editor.js');
+      for(const row of sliding){
+        const details=document.createElement('details');details.className='details-section';details.dataset.savedSlidingDrawing=row.id;
+        const summary=document.createElement('summary');summary.textContent='Размерный эскиз · откатные ворота';
+        const content=document.createElement('div');details.append(summary,content);
+        details.addEventListener('toggle',()=>{if(details.open&&!content.childElementCount)mountSlidingDimensionSheet(content,row.draft)});
+        root.querySelector('.kd-v2-saved').append(details);
+      }
+    }
     root.querySelector('[data-restore-basket]').disabled=survey.createdBy!==currentUser?.id||!v2Home||API_ENABLED;
     root.querySelector('[data-restore-basket]').onclick=()=>restoreV2Basket(survey.id);
     const prep=document.createElement('details');prep.className='details-section';const title=document.createElement('summary');title.textContent='Комплектация';const content=document.createElement('div');content.dataset.basketProposal='';prep.append(title,content);root.querySelector('.kd-v2-saved').append(prep);

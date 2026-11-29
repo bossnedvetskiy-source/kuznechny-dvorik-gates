@@ -8,9 +8,10 @@ export function getSlidingFrameMaterials(state,wicket=null){
   const tail=Math.min(w/2,beam-w),full=w+tail,cv=Math.max(0,hf-.08);
   const centerPost=state.centerPost==null?state.frame==='jalousie':state.centerPost===true;
   const station=Math.ceil(w),clearLeft=.04,clearRight=w-.04,innerSegments=[],mid=w/2;
+  const tailTop=state.tail==='square'?tail:Math.min(.3,tail);
   let tube60=full+w+cv*2;
   if(state.tail==='square')tube60+=tail+cv+2*Math.hypot(tail,hf);
-  else {const top=Math.min(.3,tail);tube60+=top+Math.hypot(tail-top,hf)+Math.hypot((tail+top)/2,hf/2);}
+  else {const top=tailTop;tube60+=top+Math.hypot(tail-top,hf)+Math.hypot((tail+top)/2,hf/2);}
   if(centerPost)tube60+=cv;
   let removedPosts=0;
   const blocked=wicket?.valid?[[wicket.left,wicket.left+wicket.width]]:[];
@@ -31,7 +32,7 @@ export function getSlidingFrameMaterials(state,wicket=null){
     for(const [l,r] of spans)for(const y of [.04,hf/2,hf-.04])innerSegments.push({x1:l,y1:y,x2:r,y2:y});
   }
   const tube20=innerSegments.reduce((sum,s)=>sum+Math.hypot(s.x2-s.x1,s.y2-s.y1),0);
-  return {beam,tail,full,hf,cv,station,post:state.frame==='jalousie'?(centerPost?1:0):station-1,centerPost,tube60,tube20,innerSegments,removedPosts};
+  return {beam,tail,tailTop,full,hf,cv,station,post:state.frame==='jalousie'?(centerPost?1:0):station-1,centerPost,tube60,tube20,innerSegments,removedPosts};
 }
 // Existing published retail values, retained for legacy/reference calculators only.
 // A private provider must pass every tariff explicitly, never merge with these.

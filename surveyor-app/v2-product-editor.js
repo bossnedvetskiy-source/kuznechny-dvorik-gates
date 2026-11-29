@@ -70,6 +70,44 @@ export function slidingMaterialSummary(q){
     wicket:w?{widthMm:Math.round(q.wicket.width*1000),leftMm:Math.round(q.wicket.left*1000),rightMm:Math.round(q.wicket.right*1000),clearHeightMm:Math.round(w.clearHeight*1000),tube60:w.tube60Length,tube20:w.inner20Length,hinges:w.hinges,locks:w.locks}:null,
     fillDescription:q.fillDescription||''};
 }
+// Derived geometry only: no second set of editable dimensions or tariffs.
+export function slidingDimensionModel(input={}){
+ const q=slidingQuoteMm(input);
+ if(q.errors?.length||!q.geometry||!q.configuration||q.total===null)throw Error(q.errors?.join(' ')||'Проверьте размеры');
+ const g=q.geometry,c=q.configuration,mm=n=>Math.round(n*1e9)/1e6;
+ const m={version:1,unit:'mm',status:'preliminary',canReleaseProduction:false,installationVerified:false,openingMm:mm(c.width),inputHeightMm:mm(c.height),frameHeightMm:mm(g.hf),frameLengthMm:mm(g.full),tailMm:mm(g.tail),tailTopMm:mm(g.tailTop),beamLengthMm:mm(g.beam),tailShape:c.tail,centerPost:g.centerPost,innerSegmentsMm:g.innerSegments.map(s=>({x1:mm(s.x1),y1:mm(s.y1),x2:mm(s.x2),y2:mm(s.y2)})),wicket:q.wicket?.valid&&q.wicketQuote?{widthMm:mm(q.wicket.width),leftMm:mm(q.wicket.left),rightMm:mm(q.wicket.right),clearHeightMm:mm(q.wicketQuote.clearHeight)}:null};
+ if(![m.openingMm,m.inputHeightMm,m.frameHeightMm,m.frameLengthMm,m.tailMm,m.tailTopMm,m.beamLengthMm].every(n=>Number.isFinite(n)&&n>0)||Math.abs(m.openingMm+m.tailMm-m.frameLengthMm)>1e-6)throw Error('Габариты не согласованы');
+ return m;
+}
+export function mountSlidingDimensionSheet(root,input){
+ root.replaceChildren();
+ try{
+  const m=slidingDimensionModel(input),fmt=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3}).format(n);
+  const note=document.createElement('p');note.className='kd-v2-note';note.textContent='Предварительный эскиз, мм. Хвостовик условно слева. Не монтажный чертёж и не раскрой.';root.append(note);
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 440 280');svg.setAttribute('role','img');svg.setAttribute('aria-label','Размерный эскиз откатных ворот');svg.dataset.slidingDimensionSvg='';svg.style.cssText='display:block;width:100%;height:auto;background:white;max-width:720px';
+  const scale=Math.min(326/m.frameLengthMm,160/m.frameHeightMm),x0=(440-m.frameLengthMm*scale)/2-10,y0=214,x=n=>x0+n*scale,y=n=>y0-n*scale;
+  const node=(tag,attrs,content)=>{const el=document.createElementNS(svg.namespaceURI,tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));if(content!==undefined)el.textContent=content;svg.append(el);return el};
+  const line=(a,b,c,d,attrs={})=>node('line',{x1:x(a),y1:y(b),x2:x(c),y2:y(d),stroke:'#20262d','stroke-width':1.8,...attrs});
+  const h=m.frameHeightMm,t=m.tailMm,f=m.frameLengthMm;
+  node('polygon',{points:[[0,0],[t-m.tailTopMm,h],[f,h],[f,0]].map(([a,b])=>x(a)+','+y(b)).join(' '),fill:'#f5f7fa',stroke:'#20262d','stroke-width':2});
+  if(m.wicket)node('rect',{x:x(t+m.wicket.leftMm),y:y(h),width:m.wicket.widthMm*scale,height:h*scale,fill:'#dbeafe','fill-opacity':.65,stroke:'#2563eb','stroke-dasharray':'4 3'});
+  line(t,0,t,h);
+  if(m.tailShape==='square'){line(0,0,t,h);line(0,h,t,0)}
+  if(m.centerPost)line(t+m.openingMm/2,0,t+m.openingMm/2,h);
+  for(const s of m.innerSegmentsMm)line(t+s.x1,s.y1,t+s.x2,s.y2,{stroke:'#64748b','stroke-width':.9});
+  const black={stroke:'#000','stroke-width':.85,fill:'none'};
+  function dim(a,b,py,edge,label){const xa=x(a),xb=x(b);node('path',{d:'M'+xa+' '+edge+'V'+(py+5)+' M'+xb+' '+edge+'V'+(py+5)+' M'+xa+' '+py+'H'+xb+' M'+(xa-3)+' '+(py+3)+'l6 -6 M'+(xb-3)+' '+(py+3)+'l6 -6',...black});node('text',{x:(xa+xb)/2,y:py-6,'text-anchor':'middle','font-size':12,fill:'#000'},label)}
+  dim(t,f,y(h)-15,y(h)-2,fmt(m.openingMm));dim(0,f,y0+26,y0+3,fmt(f));
+  const dx=x(f)+20,ty=y(h),cy=(ty+y0)/2;
+  node('path',{d:'M'+(x(f)+3)+' '+ty+'H'+(dx+5)+' M'+(x(f)+3)+' '+y0+'H'+(dx+5)+' M'+dx+' '+ty+'V'+y0,...black});
+  node('text',{x:dx+13,y:cy,'text-anchor':'middle','font-size':12,fill:'#000',transform:'rotate(-90 '+(dx+13)+' '+cy+')'},fmt(h));root.append(svg);
+  const rows=[['opening','Проём по расчёту',m.openingMm],['input-height','Введённая высота',m.inputHeightMm],['frame-height','Расчётная высота рамы',h],['tail','Хвостовик',t],['full','Полная длина рамы',f],['beam','Направляющая к закупке',m.beamLengthMm]];
+  if(m.tailShape==='triangle')rows.push(['tail-top','Верх хвостовика по формуле',m.tailTopMm]);
+  if(m.wicket)rows.push(['wicket-width','Калитка · ширина',m.wicket.widthMm],['wicket-height','Калитка · расчётная высота',m.wicket.clearHeightMm],['wicket-left','От левого края полотна',m.wicket.leftMm],['wicket-right','До правого края полотна',m.wicket.rightMm]);
+  for(const [key,label,value] of rows){const row=document.createElement('div');row.className='kd-product-row';row.dataset.slidingDimension=key;const name=document.createElement('span'),number=document.createElement('b');name.textContent=label;number.textContent=fmt(value)+' мм';row.append(name,number);root.append(row)}
+  const limits=document.createElement('p');limits.className='kd-v2-note';limits.textContent='Балка — закупочная длина. Монтажное положение балки, роликов, улавливателей и зона отката требуют согласования. Внутренние линии не являются сварочными стыками.'+(m.tailShape==='triangle'?' Внутренний подкос треугольного хвостовика не показан.':'')+(m.wicket?' Синяя зона — только горизонтальные границы калитки.':'');root.append(limits);
+ }catch(error){const p=document.createElement('p');p.setAttribute('role','status');p.textContent='Эскиз недоступен: '+error.message;root.append(p)}
+}
 const money=n=>Number.isFinite(n)?new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0}).format(n)+' ₽':'—';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const number=(key,label,min=0,step=1)=>'<label><span>'+label+'</span><input data-product-field="'+key+'" type="number" inputmode="'+(step===1?'numeric':'decimal')+'" min="'+min+'" step="'+step+'"></label>';
