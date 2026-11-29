@@ -1,0 +1,37 @@
+import {test,expect} from '@playwright/test';
+const base='https://bossnedvetskiy-source.github.io/kuznechny-dvorik-gates/kd-v2/';
+const expected='274ef4d7ad50dadd713bd026a0ec9aa503475edd';
+test.use({viewport:{width:390,height:844},serviceWorkers:'block'});
+test('published DEV: one CRM lead supplies marketing and assistant without false revenue or duplicates',async({page,request},testInfo)=>{
+ test.setTimeout(120000);
+ const marker=await request.get(base+'KD-V2-TEST.txt',{headers:{'Cache-Control':'no-cache'}});
+ expect(marker.ok()).toBe(true);const markerText=await marker.text();expect(markerText).toContain('Source: '+expected);expect(markerText).toContain('no server API');
+ await page.route('**/*',route=>{
+  const req=route.request(),url=new URL(req.url());
+  if(!['GET','HEAD'].includes(req.method())||url.origin!==new URL(base).origin||!url.pathname.startsWith('/kuznechny-dvorik-gates/'))return route.abort();
+  return route.continue();
+ });
+ await page.goto(base);
+ await expect(page.locator('#loginForm button[type=submit]')).toBeEnabled({timeout:20000});
+ await page.locator('#loginInput').fill('admin');await page.locator('#passwordInput').fill('1234');await page.locator('#loginForm button[type=submit]').click();
+ const home=page.locator('#v2HomeScreen');await expect(home).toBeVisible({timeout:20000});
+ const crm=home.locator('[data-v2-action="sales"]');await expect(crm).toBeVisible();await page.screenshot({path:testInfo.outputPath('owner-crm-entry.png'),fullPage:true});
+ await crm.click();const sales=page.locator('[data-sales-board]');await sales.locator('[data-sales-new]').click();
+ const field=k=>sales.locator('[data-sales-field="'+k+'"]');
+ await field('description').fill('QA Marketing synthetic');await field('source').fill('Авито');await field('nextContactDate').fill('2020-01-01');await field('nextAction').fill('Позвонить');
+ await sales.locator('[data-sales-save]').click();
+ const record=sales.locator('[data-sales-record]');await expect(record).toHaveCount(1);const id=await record.getAttribute('data-sales-record');expect(id).toBeTruthy();await expect(record).toContainText('QA Marketing synthetic');await expect(record.locator('[data-sales-contact-state]')).toHaveAttribute('data-sales-contact-state','overdue');await sales.locator('[data-sales-close]').click();
+ await home.locator('.kd-v2-tile[data-v2-action="ads"]').click();const marketing=page.locator('[data-marketing-board]');
+ await expect(marketing.locator('[data-marketing-totals]')).toHaveText('Обращения: 1 · Черновики заказов: 0');
+ const row=marketing.locator('[data-marketing-source]');await expect(row).toHaveCount(1);await expect(row).toContainText('Авито');await expect(row).toContainText('Обращения: 1');await expect(marketing.locator('[data-marketing-unknown]')).toContainText('нет данных');
+ await page.screenshot({path:testInfo.outputPath('source-report.png'),fullPage:true});await marketing.locator('[data-marketing-close]').click();
+ await home.locator('.kd-v2-tile[data-v2-action="tasks"]').click();const assistant=page.locator('[data-assistant-board]');
+ const task=assistant.locator('[data-assistant-task]');await expect(task).toHaveCount(1);await expect(task).toHaveAttribute('data-assistant-task','sales:contact:'+encodeURIComponent(id));await expect(task).toContainText('Позвонить');await expect(task).toContainText('2020-01-01');await task.locator('[data-assistant-open-source]').click();
+ await expect(field('description')).toHaveValue('QA Marketing synthetic');await expect(field('source')).toHaveValue('Авито');await expect(field('nextContactDate')).toHaveValue('2020-01-01');await sales.locator('[data-sales-close]').click();
+ await expect(assistant).toBeVisible();await assistant.locator('[data-assistant-tab="analytics"]').click();
+ const leadMetric=assistant.locator('.kd-v2-card').filter({hasText:'Заявки (включая закрытые)'});await expect(leadMetric.locator('b')).toHaveText('1');
+ for(const label of ['Фактическая выручка','Подтверждённая задолженность','Чистая прибыль'])await expect(assistant.locator('.kd-v2-card').filter({hasText:label}).locator('b')).toHaveText('Нет данных');
+ await page.screenshot({path:testInfo.outputPath('analytics.png'),fullPage:true});await assistant.locator('[data-assistant-close]').click();
+ await crm.click();await expect(record).toHaveCount(1);await expect(record).toHaveAttribute('data-sales-record',id);
+ console.log('LIVE CRM AUDIT: exact '+expected+'; 1 lead; Avito 1; 0 orders; same overdue source; no duplicate; revenue/debt/profit unknown');
+});
