@@ -1,4 +1,5 @@
 import {simpleGateGeometry,simpleGateFill,simpleGateExtras} from './simple-gate-engine.js';
+import {calculatedSwingEnvelope} from './3d-gate-frame.js';
 // Serial unfilled swing frames. Dimensions are clear openings between posts.
 // Geometry/material estimate only. Never use illustrative lengths as a cut list.
 export const SWING_DEFAULTS=Object.freeze({
@@ -68,6 +69,7 @@ export function mountSwingDimensionSheet(root,input){
   root.replaceChildren();
   try{
     const model=swingDimensionModel(input);
+    const envelope=calculatedSwingEnvelope(model);
     const note=document.createElement('p');note.className='kd-v2-note';note.textContent='Предварительный вид спереди, мм. Без монтажной раскладки зазоров, внутреннего каркаса и раскроя. Не для производства.';
     root.append(note);
     const labels={gate:'Ворота',wicket:'Калитка',embeddedWicket:'Встроенная калитка'};
@@ -76,6 +78,39 @@ export function mountSwingDimensionSheet(root,input){
       const p=document.createElement('p');p.dataset.swingOpening=o.kind;
       p.textContent=labels[o.kind]+': проём '+fmt(o.clearMm)+' мм · сумма ширин полотен '+fmt(o.leafWidthSumMm)+' мм · суммарная разница '+fmt(o.totalGapMm)+' мм';
       root.append(p);
+    }
+    // Default remains the accepted front view. A lightweight axonometric
+    // view of the exact same dimensions needs no WebGL/network resources.
+    const controls=document.createElement('div');controls.style.cssText='display:flex;gap:6px;flex-wrap:wrap;margin:8px 0';
+    const front=document.createElement('button'),volume=document.createElement('button');
+    for(const [b,label,value] of [[front,'Вид спереди','front'],[volume,'3D · габариты','volume']]){
+      b.type='button';b.className='btn btn-secondary';b.textContent=label;b.dataset.swingView=value;b.style.cssText='flex:1;min-height:44px';controls.append(b);
+    }
+    front.setAttribute('aria-pressed','true');volume.setAttribute('aria-pressed','false');root.append(controls);
+    const frontViews=document.createElement('div'),volumeViews=document.createElement('div');
+    frontViews.dataset.swingFrontViews='';volumeViews.dataset.swingVolumeViews='';volumeViews.hidden=true;root.append(frontViews,volumeViews);
+    function switchView(isVolume){
+      frontViews.hidden=isVolume;volumeViews.hidden=!isVolume;front.setAttribute('aria-pressed',String(!isVolume));volume.setAttribute('aria-pressed',String(isVolume));
+    }
+    front.onclick=()=>switchView(false);volume.onclick=()=>switchView(true);
+    const limitation=document.createElement('p');limitation.className='kd-v2-note';limitation.textContent='Объёмный габарит, не модель сварного каркаса. Глубина — номинальная по ориентации профиля в прежней визуализации; встроенная калитка показана плоско. Столбы, монтажные зазоры и внутренние элементы не заданы.';volumeViews.append(limitation);
+    for(const leaf of envelope.leaves){
+      const figure=document.createElement('figure');figure.style.cssText='margin:8px 0 12px;max-width:420px';figure.dataset.swingEnvelopeLeaf=String(leaf.index);
+      const caption=document.createElement('figcaption');caption.textContent=(leaf.kind==='gate'?'Створка '+leaf.index:labels[leaf.kind])+' · '+fmt(leaf.widthMm)+' × '+fmt(leaf.heightMm)+' мм'+(leaf.nominalDepthMm===null?' · глубина не задана':' · профиль '+fmt(leaf.nominalDepthMm)+' мм');
+      figure.append(caption);
+      const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 360 230');svg.setAttribute('role','img');svg.setAttribute('aria-label',caption.textContent);svg.style.cssText='display:block;width:100%;height:auto;max-width:420px;background:white';
+      const {widthMm:w,heightMm:h,nominalDepthMm:depth}=leaf,d=depth??0;
+      // Orthographic axonometric projection of real 3D vertices, scaled
+      // uniformly to the screen. No exaggerated thickness or fabricated bars.
+      const vertices=[[0,0,0],[w,0,0],[w,h,0],[0,h,0],[0,0,d],[w,0,d],[w,h,d],[0,h,d]];
+      const projected=vertices.map(([x,y,z])=>[.866025403784*x-.5*z,-.25*x-.866025403784*y-.433012701892*z]);
+      const minX=Math.min(...projected.map(p=>p[0])),maxX=Math.max(...projected.map(p=>p[0])),minY=Math.min(...projected.map(p=>p[1])),maxY=Math.max(...projected.map(p=>p[1]));
+      const scale=Math.min(276/(maxX-minX),172/(maxY-minY)),points=projected.map(([x,y])=>[180+(x-(minX+maxX)/2)*scale,115+(y-(minY+maxY)/2)*scale]);
+      const faces=d?[[4,5,6,7],[0,4,7,3],[3,7,6,2],[0,1,2,3]]:[[0,1,2,3]];
+      for(const [i,face] of faces.entries()){
+        const polygon=document.createElementNS(svg.namespaceURI,'polygon');polygon.setAttribute('points',face.map(n=>points[n].join(',')).join(' '));polygon.setAttribute('fill',i===faces.length-1?'#e8edf2':'#cbd5e1');polygon.setAttribute('stroke','#20262d');polygon.setAttribute('stroke-width','1.2');svg.append(polygon);
+      }
+      figure.append(svg);volumeViews.append(figure);
     }
     for(const leaf of model.leaves){
       const figure=document.createElement('figure');figure.style.cssText='margin:8px 0 12px;max-width:420px';figure.dataset.swingDimensionLeaf=String(leaf.index);
@@ -91,7 +126,7 @@ export function mountSwingDimensionSheet(root,input){
       node('path',{d:'M'+x+' '+(y-4)+'V'+(dimY-5)+' M'+r+' '+(y-4)+'V'+(dimY-5)+' M'+x+' '+dimY+'H'+r+' M'+(x-4)+' '+(dimY+4)+'l8 -8 M'+(r-4)+' '+(dimY+4)+'l8 -8 M'+(r+4)+' '+y+'H'+(dimX+5)+' M'+(r+4)+' '+b+'H'+(dimX+5)+' M'+dimX+' '+y+'V'+b+' M'+(dimX-4)+' '+(y+4)+'l8 -8 M'+(dimX-4)+' '+(b+4)+'l8 -8',stroke:'#000','stroke-width':1,fill:'none'});
       node('text',{x:(x+r)/2,y:dimY-6,'text-anchor':'middle','font-size':12,fill:'#000',stroke:'none'},fmt(leaf.widthMm));
       node('text',{x:dimX+14,y:(y+b)/2,'text-anchor':'middle','font-size':12,fill:'#000',stroke:'none',transform:'rotate(-90 '+(dimX+14)+' '+((y+b)/2)+')'},fmt(leaf.heightMm));
-      figure.append(svg);root.append(figure);
+      figure.append(svg);frontViews.append(figure);
     }
   }catch(error){const p=document.createElement('p');p.setAttribute('role','status');p.textContent='Эскиз недоступен: '+error.message;root.append(p)}
 }

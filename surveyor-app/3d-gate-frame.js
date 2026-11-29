@@ -84,3 +84,49 @@ export function getGateFramePlan(opening,postWidth,sideHeight){
     leafHeight,leaves,embedded,embeddedWarning,
     totalHinges:count*GATE_FRAME_VISUAL.hingesPerLeaf+(embedded?2:0)};
 }
+
+
+// KD v2 calculated envelopes. Unlike legacy getGateFramePlan, this adapter
+// does not derive dimensions from visual clearances, clamp, or create hinges.
+// All inputs and returned bounds are mm; metres are an explicit view conversion.
+const CALCULATED_PROFILE_DEPTH_MM=Object.freeze({'40x25x2':25,'40x40x2':40,'60x40x2':40});
+export function calculatedSwingEnvelope(model){
+  if(model?.version!==1||model.unit!=='mm'||model.status!=='preliminary'||!Array.isArray(model.leaves)||!model.leaves.length)throw Error('Неизвестная версия геометрии');
+  const depthMm=CALCULATED_PROFILE_DEPTH_MM[model.profile];
+  if(!depthMm)throw Error('Неизвестный профиль');
+  const ids=new Set();
+  const leaves=model.leaves.map(leaf=>{
+    const {index,kind,widthMm,heightMm}=leaf;
+    if(!Number.isSafeInteger(index)||index<1||ids.has(index)||!['gate','wicket','embeddedWicket'].includes(kind)||![widthMm,heightMm].every(n=>typeof n==='number'&&Number.isFinite(n)&&n>0))throw Error('Некорректные габариты полотна');
+    ids.add(index);
+    // Nominal profile orientation inherited from the visual renderer only;
+    // actual inset-door profile and assembly depth are not established.
+    const nominalDepthMm=kind==='embeddedWicket'?null:depthMm;
+    const boundsMm={x:[0,widthMm],y:[0,heightMm],z:nominalDepthMm===null?null:[0,nominalDepthMm]};
+    return {index,kind,widthMm,heightMm,nominalDepthMm,boundsMm};
+  });
+  return {version:1,unit:'mm',status:'preliminary',profile:model.profile,leaves,canReleaseProduction:false,installationVerified:false};
+}
+
+// Explicit layout bridge to the legacy metre/left-post-axis convention.
+// No defaults for gaps, post section or ground clearance. This only maps
+// known outer envelopes; do not feed it into the legacy infill/hinge renderer.
+export function calculatedSwingAxisLayout(model,kind,placement){
+  const envelope=calculatedSwingEnvelope(model);
+  if(!['gate','wicket'].includes(kind))throw Error('Монтажная раскладка встроенной калитки не утверждена');
+  const opening=model.openings?.find(o=>o.kind===kind);
+  const leaves=envelope.leaves.filter(l=>l.kind===kind);
+  if(!opening||leaves.length!==(kind==='gate'?2:1)||typeof opening.clearMm!=='number'||!Number.isFinite(opening.clearMm)||opening.clearMm<=0)throw Error('Нет подходящего проёма');
+  const {leftGapMm,centerGapMm,rightGapMm,postWidthMm,bottomMm}=placement||{};
+  const values=[leftGapMm,centerGapMm,rightGapMm,postWidthMm,bottomMm];
+  if(!values.every(n=>typeof n==='number'&&Number.isFinite(n)&&n>=0)||postWidthMm<=0||kind==='wicket'&&centerGapMm!==0)throw Error('Задайте все монтажные размеры явно');
+  const materialMm=leaves.reduce((n,l)=>n+l.widthMm,0),gapMm=leftGapMm+centerGapMm+rightGapMm;
+  if(Math.abs(materialMm+gapMm-opening.clearMm)>1e-7||Math.abs(gapMm-opening.totalGapMm)>1e-7)throw Error('Зазоры не соответствуют расчётному проёму');
+  const m=n=>n/1000,axisSpanMm=opening.clearMm+postWidthMm;
+  let x=postWidthMm/2+leftGapMm;
+  const parts=leaves.map(l=>{
+    const left=x,right=x+l.widthMm;x=right+centerGapMm;
+    return {index:l.index,kind:l.kind,left:m(left),right:m(right),width:m(l.widthMm),height:m(l.heightMm),bottom:m(bottomMm)};
+  });
+  return {version:1,unit:'m',coordinateOrigin:'leftPostAxis',openingWidth:m(axisSpanMm),clearWidth:m(opening.clearMm),postWidth:m(postWidthMm),leaves:parts,installationVerified:false,canReleaseProduction:false};
+}

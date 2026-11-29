@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {GATE_FRAME_VISUAL,getGateFramePlan} from '../surveyor-app/3d-gate-frame.js';
+import {GATE_FRAME_VISUAL,getGateFramePlan,calculatedSwingEnvelope,calculatedSwingAxisLayout} from '../surveyor-app/3d-gate-frame.js';
+import {swingDimensionModel} from '../surveyor-app/v2-swing-frame.js';
 import {verticalPicketPlan} from '../surveyor-app/3d-layout.js';
 
 const source = await readFile('surveyor-app/3d-calculator.js','utf8');
@@ -252,3 +253,28 @@ console.log('Embedded wicket: both swing leaves, 1m jamb frame, threshold and wi
 console.log('Gate 3D: full-width frames, 15/20mm clearances, latch, diagonals and 2 hinges/leaf OK');
 
 console.log('Surveyor 3D: caps, guides, rotated double pickets and previous geometry OK');
+
+
+// Explicitly synthetic placements, not approved manufacturing clearances.
+const kdDimensions=swingDimensionModel({gateWidthMm:3651,gapMode:'excel'});
+const kdEnvelope=calculatedSwingEnvelope(kdDimensions);
+assert.deepEqual(kdEnvelope.leaves.map(l=>l.widthMm),[1815.5,1815.5,990]);
+assert.deepEqual(kdEnvelope.leaves[0].boundsMm,{x:[0,1815.5],y:[0,1800],z:[0,25]});
+assert.equal(kdEnvelope.canReleaseProduction,false);
+const kdAxis=calculatedSwingAxisLayout(kdDimensions,'gate',{leftGapMm:5,centerGapMm:10,rightGapMm:5,postWidthMm:80,bottomMm:70});
+assert.equal(kdAxis.openingWidth,3.731);
+assert.equal(kdAxis.clearWidth,3.651);
+assert.equal(kdAxis.leaves[0].width,1.8155);
+assert.equal(kdAxis.leaves[0].height,1.8);
+assert.equal(kdAxis.leaves[0].left,.045);
+assert(Math.abs(kdAxis.leaves[1].right-(3.731-.04-.005))<1e-10);
+assert.equal(kdAxis.installationVerified,false);
+assert.throws(()=>calculatedSwingAxisLayout(kdDimensions,'gate',{}),/явно/);
+assert.throws(()=>calculatedSwingAxisLayout(kdDimensions,'gate',{leftGapMm:10,centerGapMm:10,rightGapMm:10,postWidthMm:80,bottomMm:70}),/не соответствуют/);
+const kdWicket=calculatedSwingAxisLayout(kdDimensions,'wicket',{leftGapMm:5,centerGapMm:0,rightGapMm:5,postWidthMm:100,bottomMm:0});
+assert.equal(kdWicket.leaves[0].width,.99);
+assert.equal(kdWicket.openingWidth,1.1);
+const kdEmbedded=swingDimensionModel({wicketType:'builtIn',profile:'60x40x2',gapMode:'excel',wicketHeightMm:1700});
+assert.equal(calculatedSwingEnvelope(kdEmbedded).leaves.find(l=>l.kind==='embeddedWicket').nominalDepthMm,null);
+assert.throws(()=>calculatedSwingAxisLayout(kdEmbedded,'embeddedWicket',{}),/не утверждена/);
+console.log('KD v2 calculated envelopes and explicit axis conversion: passed');
