@@ -27,7 +27,9 @@ export function canopyPlan(input={}){
 // A derived dimension view only. Neither load calculations nor tube cut angles
 // are established by the legacy geometric/pricing engine.
 export function canopyDimensionModel(input={}){
- const q=canopyPlan(input);
+ return canopyDimensionModelFromPlan(canopyPlan(input));
+}
+function canopyDimensionModelFromPlan(q){
  if(q.errors.length||!q.plan)throw Error(q.errors.join(' ')||'Проверьте геометрию');
  const p=q.plan,d=p.spec.geometry,s=p.dimensionSource,G=window.TrussGeometry;
  const arc=(chord,rise,offset)=>Array.from({length:65},(_,i)=>{
@@ -52,10 +54,13 @@ export function canopyDimensionModel(input={}){
   roof:s.coverage==='Без покрытия'?null:{type:s.coverage,widthMm:s.roofWidthMm,lengthMm:p.roof.lengthMm,arcMm:p.roof.arcMm}};
 }
 export function mountCanopyDimensionSheet(root,input){
+ renderCanopyDimensionSheet(root,()=>canopyDimensionModel(input));
+}
+function renderCanopyDimensionSheet(root,modelSource){
  root.replaceChildren();
  const text=(parent,tag,value)=>{const e=document.createElement(tag);e.textContent=value;parent.append(e);return e};
  try{
-  const m=canopyDimensionModel(input),t=m.truss;
+  const m=modelSource(),t=m.truss;
   text(root,'p','Предварительные размерные виды, мм. Геометрические оси профилей, не торцевые резы. Несущая способность, фундамент и монтаж не подтверждены. Не для производства.').className='kd-v2-note';
   const row=(key,label,value)=>{const e=document.createElement('div');e.dataset.canopyDimension=key;e.className='kd-product-row';root.append(e);text(e,'span',label);text(e,'b',typeof value==='number'?fmt(value)+' мм':value)};
   const makeSvg=(label,key)=>{
@@ -94,25 +99,33 @@ const fmt=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3}).format(n);
 const num=(k,l)=>'<label><span>'+l+'</span><input type="number" step="1" inputmode="numeric" data-canopy-field="'+k+'"></label>';
 const sel=(k,l,a)=>'<label><span>'+l+'</span><select data-canopy-field="'+k+'">'+a.map(v=>'<option>'+v+'</option>').join('')+'</select></label>';
 const chk=(k,l)=>'<label class="kd-product-check"><input type="checkbox" data-canopy-field="'+k+'"><span>'+l+'</span></label>';
-function drawing(p){
- if(!p)return '';
- const d=p.spec.geometry,w=d.widthMm,h=d.riseMm,scale=Math.min(300/w,100/h),left=(340-w*scale)/2,y=118;
- const at=(x,yy)=>[left+x*scale,y-yy*scale];
- const arc=(chord,rise,radius,offset)=>Array.from({length:41},(_,i)=>{const x=chord*i/40,yy=-(radius-rise)+Math.sqrt(Math.max(0,radius*radius-(x-chord/2)**2));return at(x+offset,yy).join(',')}).join(' ');
- let lines='<polyline points="'+arc(w,h,d.upperRadiusMm,0)+'" fill="none" stroke="#516678" stroke-width="2"/><polyline points="'+arc(d.innerChordMm,d.lowerRiseMm,d.lowerRadiusMm,d.endFlatMm)+'" fill="none" stroke="#516678" stroke-width="2"/>';
- for(const row of p.spec.rows.filter(r=>!r.id.startsWith('P')))for(const v of row.placements){const a=at(v.from.xMm,v.from.yMm),b=at(v.to.xMm,v.to.yMm);lines+='<line x1="'+a[0]+'" y1="'+a[1]+'" x2="'+b[0]+'" y2="'+b[1]+'" stroke="#516678" stroke-width="1.5"/>';}
- lines+='<line x1="'+left+'" y1="'+y+'" x2="'+(left+d.endFlatMm*scale)+'" y2="'+y+'" stroke="#516678"/><line x1="'+(left+(w-d.endFlatMm)*scale)+'" y1="'+y+'" x2="'+(left+w*scale)+'" y2="'+y+'" stroke="#516678"/>';
+function drawing(m){
+ if(!m)return '';
+ const t=m.truss,w=t.widthMm,h=t.riseMm,scale=Math.min(300/w,100/h),left=(340-w*scale)/2,y=118;
+ const at=(p)=>[left+p.xMm*scale,y-p.yMm*scale];
+ let lines='';
+ for(const arc of [t.upper,t.lower])lines+='<polyline points="'+arc.map(p=>at(p).join(',')).join(' ')+'" fill="none" stroke="#516678" stroke-width="2"/>';
+ for(const v of t.members){const a=at(v.from),b=at(v.to);lines+='<line x1="'+a[0]+'" y1="'+a[1]+'" x2="'+b[0]+'" y2="'+b[1]+'" stroke="#516678" stroke-width="1.5"/>';}
  return '<svg viewBox="0 0 340 144" role="img" aria-label="Условная схема фермы по осям">'+lines+'<text x="170" y="137" text-anchor="middle" font-size="11" fill="#516678">'+w+' мм · подъём '+h+' мм</text></svg>';
 }
 export function mountCanopyEditor(root,{draft,onDraft,onBack,onReset}={}){
  const state={...CANOPY_DEFAULTS,...draft};
  root.innerHTML='<section class="kd-product-editor"><button type="button" class="kd-v2-action" data-canopy-back>← К каталогу</button><h3>Арочный навес</h3><p class="kd-v2-note">Действующая геометрия и закупочная модель навесов. Ширина по опорам, не по краям кровли. Не расчёт снеговой/ветровой нагрузки.</p><div class="kd-v2-card"><div class="kd-product-sketch" data-canopy-sketch></div><div class="kd-product-grid">'+num('widthMm','Ширина по опорам, мм')+num('lengthMm','Длина, мм')+num('visibleHeightMm','Высота столба над землёй, мм')+sel('coverage','Кровля',['Поликарбонат','Профнастил','Без покрытия'])+'</div></div><details class="kd-v2-card"><summary>Фермы и дуга</summary><div class="kd-product-grid">'+sel('trussType','Решётка',['Треугольная','Вертикальная','Усиленная'])+sel('materialMode','Профиль',['30×30×2','40×20×2','Авто'])+num('riseMm','Подъём дуги, мм')+num('trussHeightMm','Высота фермы, мм')+num('overhangMm','Свес фермы, мм')+num('endFlatMm','Прямой край, мм')+num('cellStepMm','Шаг ячейки, мм')+sel('lagMode','Прожилины',['Стандарт','Эконом'])+'</div></details><details class="kd-v2-card"><summary>Столбы и комплектация</summary>'+chk('postsNeeded','Предусмотреть столбы')+num('existingPosts','Готовые столбы, шт.')+sel('installType','Установка опор',['Бетонирование','Закладные'])+chk('beamsExisting','Балки уже имеются')+chk('paint','Покраска')+'<label><span>Монтаж навеса</span><select data-canopy-field="installationScope"><option value="">Уточнить</option><option value="included">С монтажом</option><option value="excluded">Без монтажа</option></select></label></details><div data-canopy-errors role="status"></div><div class="kd-v2-card"><h3>Комплектация и материалы</h3><div data-canopy-plan></div><details><summary>Покупка трубы и деталей</summary><div data-canopy-materials></div></details><details><summary>Детали фермы по осям</summary><div data-canopy-spec></div></details></div><p class="kd-v2-note">Размеры по осям, не углы реза и не готовое производственное ТЗ. Существующий расчёт закупки без гарантии оптимального раскроя. Параметры можно сохранить в черновик сметы. Стоимость требует утверждённых тарифов.</p><button type="button" class="kd-v2-action" data-canopy-reset>Сбросить параметры</button></section>';
+ const live=document.createElement('details');live.className='kd-v2-card';live.dataset.canopyLiveDetails='';
+ const heading=document.createElement('summary');heading.textContent='Размерные виды';const sheet=document.createElement('div');sheet.dataset.canopyLiveSheet='';live.append(heading,sheet);
+ root.querySelector('[data-canopy-errors]').after(live);
+ let model=null,geometryError='Проверьте геометрию';
+ const refreshDimensions=()=>{if(live.open)renderCanopyDimensionSheet(sheet,()=>{if(!model)throw Error(geometryError);return model})};
+ live.addEventListener('toggle',()=>{if(live.open)refreshDimensions();else sheet.replaceChildren()});
  for(const e of root.querySelectorAll('[data-canopy-field]')){const k=e.dataset.canopyField;if(e.type==='checkbox')e.checked=state[k];else e.value=state[k]}
  const output=(selector,rows)=>{const el=root.querySelector(selector);el.replaceChildren();for(const [label,value] of rows){const row=document.createElement('div'),a=document.createElement('span'),b=document.createElement('b');row.className='kd-product-row';a.textContent=label;b.textContent=String(value);row.append(a,b);el.append(row)}};
  function render(){
   const q=canopyPlan(state),p=q.plan;
   root.querySelector('[data-canopy-errors]').textContent=q.errors.join(' ');
-  root.querySelector('[data-canopy-sketch]').innerHTML=drawing(p);
+  model=null;
+  try{model=canopyDimensionModelFromPlan(q)}catch(error){geometryError=error.message}
+  root.querySelector('[data-canopy-sketch]').innerHTML=drawing(model);
+  refreshDimensions();
   root.querySelector('[data-canopy-field="existingPosts"]').closest('label').hidden=!state.postsNeeded;
   const roof=p?.roof;
   output('[data-canopy-plan]',p?[['Ширина фермы, мм',p.widthMm],['Площадь по опорам, м²',fmt(p.areaM2)],['Фермы, шт.',p.trusses],['Опоры, шт.',p.posts],['Новые столбы, шт.',p.newPosts],['Длина столба, мм',p.postLengthMm],['Балки, шт.',p.beams],['Ряды лаг',p.lagLines],['Шаг лаг, мм',p.lagStepMm],['Кровля',roof.type],...(roof.type==='Поликарбонат'?[['Полосы',roof.strips],['Поликарбонат к закупке, м',roof.buyMeters],['Соединители',roof.connectors],['Торцевой профиль, шт.',roof.endProfiles]]:roof.type==='Профнастил'?[['Листы, шт.',roof.totalParts],['Длина листа, мм',roof.partLengthMm],['Площадь закупки, м²',fmt(roof.areaM2)]]:[])]:[]);

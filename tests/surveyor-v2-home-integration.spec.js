@@ -2070,3 +2070,28 @@ test('stage 3 live fence dimensions update independent sides and sheet modes bef
   await home.locator('[data-profile-back]').click();await home.locator('[data-v2-action="pickets"]').click();await home.locator('[data-picket-side="Б"]').click();await expect(pf('lengthMm')).toHaveValue('15000');
  }finally{await context.setOffline(false)}
 });
+
+test('stage 3 live canopy views use current calculated axes and recover without saving a survey',async({page,context})=>{
+ test.setTimeout(90000);await login(page,'zamer');const home=page.locator('#v2HomeScreen');
+ await expect.poll(()=>page.evaluate(async()=>Boolean((await navigator.serviceWorker.getRegistration('./'))?.active)),{timeout:20000}).toBe(true);
+ await page.reload();await expect(home).toBeVisible({timeout:20000});
+ await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller)),{timeout:15000}).toBe(true);
+ await context.setOffline(true);
+ try{
+  await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="canopy"]').click();
+  const f=k=>home.locator('[data-canopy-field="'+k+'"]'),d=home.locator('[data-canopy-live-details]'),s=d.locator('[data-canopy-live-sheet]');
+  const row=k=>s.locator('[data-canopy-dimension="'+k+'"] b');
+  await d.locator('summary').click();await expect(s.locator('[data-canopy-dimension-view]')).toHaveCount(2);
+  await expect(row('post-span')).toHaveText('3 400 мм');await expect(row('truss-width')).toHaveText('3 700 мм');await expect(row('roof-length')).toHaveText('8 800 мм');
+  await f('lengthMm').fill('9000');await expect(row('length')).toHaveText('9 000 мм');await expect(row('roof-length')).toHaveText('9 400 мм');
+  await f('coverage').selectOption('Без покрытия');await expect(row('roof')).toHaveText('Без покрытия');await expect(row('roof-length')).toHaveCount(0);
+  await home.getByText('Столбы и комплектация',{exact:true}).click();await f('existingPosts').fill('2');await expect(s).toContainText('Фактические координаты готовых опор не заданы');
+  await f('lengthMm').fill('0');await expect(s.locator('svg')).toHaveCount(0);await expect(home.locator('[data-canopy-sketch] svg')).toHaveCount(0);await expect(s).toContainText('Эскиз недоступен');
+  await f('lengthMm').fill('9000');await expect(s.locator('svg')).toHaveCount(2);
+  for(const w of [320,390,430,768,1280]){await page.setViewportSize({width:w,height:844});expect(await home.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)}
+  await page.setViewportSize({width:390,height:844});await home.locator('[data-canopy-back]').click();await page.locator('.kd-v2-nav[data-screen="surveys"]').click();await expect(page.locator('#surveyList .survey-card')).toHaveCount(0);
+  await page.reload();await expect(home).toBeVisible({timeout:20000});await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="canopy"]').click();
+  await expect(f('lengthMm')).toHaveValue('9000');await expect(f('coverage')).toHaveValue('Без покрытия');await expect(f('existingPosts')).toHaveValue('2');
+  await home.locator('[data-canopy-live-details] summary').click();await expect(row('length')).toHaveText('9 000 мм');
+ }finally{await context.setOffline(false)}
+});
