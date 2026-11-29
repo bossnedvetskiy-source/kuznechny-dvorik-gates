@@ -1,5 +1,5 @@
 import {financeBusinessDate} from './v2-business-date.js';
-import {SALES_STAGES},salesContactState} from './v2-sales-draft.js';
+import {SALES_STAGES,salesContactState} from './v2-sales-draft.js';
 const stages={new:'Новая',contact:'Контакт',measurement:'Замер',proposalDraft:'Черновик КП',followUp:'Следующий контакт',lost:'Отказ'};
 const contact={overdue:'Просрочено',today:'Сегодня',planned:'Запланировано',unscheduled:'Без даты',closed:'Закрыта'};
 const priority={overdue:0,today:1,planned:2,unscheduled:3,closed:4};

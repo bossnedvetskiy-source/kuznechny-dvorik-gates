@@ -9,8 +9,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: kd-management-v2-${{ contains(github.event.head_commit.message, '[v2-offline]') && 'offline' || (contains(github.event.head_commit.message, '[v2-clear]') && 'clear' || (contains(github.event.head_commit.message, '[v2-recovery]') && 'recovery' || (contains(github.event.head_commit.message, '[v2-focused]') && 'focused' || 'full'))) }}
-  cancel-in-progress: true
+  group: kd-management-v2-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   baseline:
@@ -44,6 +44,14 @@ jobs:
             echo "::endgroup::"
           done
           exit "$failed"
+      - name: Check v2 JavaScript syntax before browser tests
+        id: js_syntax
+        if: success() || failure()
+        run: |
+          set -euo pipefail
+          find surveyor-app -maxdepth 1 -name 'v2-*.js' -print0 | xargs -0 -n 1 node --check
+          node --check surveyor-app/app.js
+          node --check surveyor-app/sw.js
       - name: Verify marketing quality and assistant model contracts
         if: success() || failure()
         run: node --test scripts/test-kd-v2-marketing-report.mjs scripts/test-kd-v2-quality-training.mjs scripts/test-kd-v2-owner-agenda.mjs scripts/test-kd-v2-manual-tasks.mjs
@@ -134,24 +142,24 @@ jobs:
           done
           exit 1
       - name: Verify new shell prototype separately
-        if: (success() || failure()) && steps.chromium.outcome == 'success'
+        if: (success() || failure()) && steps.chromium.outcome == 'success' && steps.js_syntax.outcome == 'success'
         run: npx playwright test tests/surveyor-v2-shell-preview.spec.js --workers=1
       - name: Verify local authenticated v2 home separately
-        if: (success() || failure()) && steps.chromium.outcome == 'success'
+        if: (success() || failure()) && steps.chromium.outcome == 'success' && steps.js_syntax.outcome == 'success'
         run: npx playwright test tests/surveyor-v2-home-integration.spec.js --workers=1
       - name: Verify isolated phone copy
-        if: (success() || failure()) && steps.chromium.outcome == 'success'
+        if: (success() || failure()) && steps.chromium.outcome == 'success' && steps.js_syntax.outcome == 'success'
         run: npx playwright test tests/surveyor-v2-phone.spec.js --workers=1
       - name: Diagnose gate return in isolation (three independent runs)
-        if: (success() || failure()) && steps.chromium.outcome == 'success' && contains(github.event.head_commit.message, '[bridge-diagnostic]')
+        if: (success() || failure()) && steps.chromium.outcome == 'success' && steps.js_syntax.outcome == 'success' && contains(github.event.head_commit.message, '[bridge-diagnostic]')
         run: npx playwright test tests/surveyor-dev-calculator-bridge.spec.js -g 'gate calculator result returns into the same survey card' --workers=1 --repeat-each=3 --retries=0
       - name: Compare gate return without service worker (diagnostic only)
-        if: (success() || failure()) && steps.chromium.outcome == 'success' && contains(github.event.head_commit.message, '[bridge-diagnostic]')
+        if: (success() || failure()) && steps.chromium.outcome == 'success' && steps.js_syntax.outcome == 'success' && contains(github.event.head_commit.message, '[bridge-diagnostic]')
         env:
           KD_BRIDGE_NO_SW: '1'
         run: npx playwright test tests/surveyor-dev-calculator-bridge.spec.js -g 'gate calculator result returns into the same survey card' --workers=1 --repeat-each=3 --retries=0
       - name: Run mobile, offline, roles and all surveyor browser tests
-        if: (success() || failure()) && steps.chromium.outcome == 'success' && !contains(github.event.head_commit.message, '[v2-focused]')
+        if: (success() || failure()) && steps.chromium.outcome == 'success' && steps.js_syntax.outcome == 'success' && !contains(github.event.head_commit.message, '[v2-focused]')
         run: npx playwright test tests/surveyor-*.spec.js tests/dev-pwa.spec.js --workers=2
       - name: Save failure traces and local test results
         if: always()
