@@ -2353,3 +2353,25 @@ test('versioned scenario tariff book and economics reject stale configuration an
  expect(r.calc).toMatchObject({knownCostKop:60000,ratedCount:1,totalCostKop:null,complete:false,revision:'synthetic-v1'});
  expect(r.rejected).toBe(6);expect(r.stable).toBe(true);
 });
+
+test('owner tariff editor saves a new local demo revision and never exposes it to surveyor workspace',async({page})=>{
+ await login(page,'admin');const home=page.locator('#v2HomeScreen');
+ await home.locator('[data-v2-action="wallet"]').first().click();await home.locator('[data-v2-action="tariffs"]').click();
+ const f=k=>home.locator('[data-tariff-field="'+k+'"]');
+ await f('date').fill('2026-11-29');await f('source').fill('synthetic-test');
+ await home.locator('[data-tariff-add]').click();await f('code').fill('synthetic_pipe');await f('unit').selectOption('metre');await f('rate').fill('12,50');
+ await home.locator('[data-tariff-save]').click();await expect(home.locator('[data-tariff-status]')).toContainText('№ 1');
+ await f('rate').fill('0');await home.locator('[data-tariff-save]').click();await expect(home.locator('[data-tariff-status]')).toContainText('№ 2');
+ await home.locator('[data-v2-action="workspace"]').click();await expect(home.locator('[data-tariff-field]')).toHaveCount(0);
+ await home.locator('[data-v2-action="workspace"]').click();await home.locator('[data-v2-action="wallet"]').first().click();await home.locator('[data-v2-action="tariffs"]').click();await expect(f('rate')).toHaveValue('0');
+});
+test('demo tariff store rejects stale revisions and duplicate codes',async({page})=>{
+ await login(page,'admin');
+ const result=await page.evaluate(async()=>{
+  const {createScenarioTariffStore,tariffEditorPayload}=await import('./v2-tariff-editor.js');
+  const store=createScenarioTariffStore(),row={code:'synthetic_wage',group:'wages',unit:'hour',rate:'0'};
+  const p=tariffEditorPayload(0,'2026-11-29','synthetic',[row]);const b=store.save(p);b.entries[0].rateKop=42;
+  let stale=false,duplicate=false;try{store.save(p)}catch{stale=true}try{tariffEditorPayload(1,'2026-11-29','synthetic',[row,row])}catch{duplicate=true}
+  return {stale,duplicate,latest:store.latest().entries[0].rateKop};
+ });expect(result).toEqual({stale:true,duplicate:true,latest:0});
+});

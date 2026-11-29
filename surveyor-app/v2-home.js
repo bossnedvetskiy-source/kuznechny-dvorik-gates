@@ -1,5 +1,6 @@
 import {basketLine,readBasket,mountBasket,BASKET_LIMIT} from './v2-basket.js';
 import {mountOwnerEconomics} from './v2-owner-economics.js';
+import {createScenarioTariffStore,mountTariffEditor} from './v2-tariff-editor.js';
 import {recoveryDraft} from './v2-basket-input.js';
 import {normalizeSitePlacements,retainSitePlacements,mountSitePlacementEditor} from './v2-site-geometry.js';
 import {mountCanopyEditor} from './v2-canopy.js';
@@ -15,6 +16,7 @@ import {mountProductEditor,SLIDING_DEFAULTS} from './v2-product-editor.js';
 // preview with the existing real session. No data fetching or role mutation.
 export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTargets,saveQuote,saveBasket,listBasketClients,quoteSwing,saveSwing,quoteArtGate,openSavedQuote}) {
   const owner=role==='owner';
+  const tariffStore=owner?createScenarioTariffStore():null;
   let workspace=owner?'owner':'surveyor';
   let theme='light';
   try{theme=localStorage.getItem('kd-v2-home-theme')==='dark'?'dark':'light'}catch{}
@@ -609,8 +611,9 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
     if(action==='wallet'&&owner){
       pending('Учёт фактических оплат и расходов появится на этапе 9. Сейчас доступна только предварительная экономика по замерам.');
       const detail=body.querySelector('.kd-v2-detail');
-      const next=document.createElement('button');next.type='button';next.className='kd-v2-action';next.dataset.v2Action='estimateEconomy';next.textContent='Расчётная экономика по замерам';detail.append(next);return
+      const next=document.createElement('button');next.type='button';next.className='kd-v2-action';next.dataset.v2Action='estimateEconomy';next.textContent='Расчётная экономика по замерам';detail.append(next);const rates=document.createElement('button');rates.type='button';rates.className='kd-v2-action';rates.dataset.v2Action='tariffs';rates.textContent='Справочник тарифов · демо';detail.append(rates);return
     }
+    if(action==='tariffs'&&owner&&workspace==='owner'){const detail=body.querySelector('.kd-v2-detail');detail.hidden=false;mountTariffEditor(detail,{role,store:tariffStore});detail.scrollIntoView({block:'nearest'});return}
     if(action==='estimateEconomy'&&owner){navigate('owner');return}
     if(action==='quick'&&owner){navigate('ownerQuick');return}
     if(action==='quick'){objectMode=false;productOpen=false;catalogOpen=true;render();return}
