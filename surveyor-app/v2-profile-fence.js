@@ -1,3 +1,5 @@
+import {formatMetres,parseMetres,dimensionInputAttrs,displayDimension,readDimension} from './v2-dimension-units.js';
+const METRE_FIELDS=["lengthMm","heightMm","gateMm","wicketMm","openingStartMm","betweenMm"];
 import {calculateFence} from '../evroshtaketnik/engine.js';
 // S10 widths from the existing gate fill model. Fence-specific fastener count
 // and rail count are editable assumptions, not an approved fabrication norm.
@@ -46,7 +48,7 @@ export function profileFencePlan(input={}){
  return {errors:[],total:null,plan:{dimensionSource:{lengthMm:source.grossLength*1000,heightMm:source.height*1000,gateMm:source.gateOpening*1000,wicketMm:source.wicketOpening*1000,openingPostMm:source.openingPostWidth*1000,openingPosts:source.openingSupportPosts,openingNodeMm:source.openingNodeWidth*1000,openingBeforeMm:source.openingStartFence*1000,openingAfterMm:source.openingEndFence*1000,betweenMm:source.betweenOpeningFence*1000,shareOpeningPost:source.openingsSharePost,postMm:Number(s.post.split('x')[0])},sheetMode:s.sheetMode,betweenSheets:sum('betweenSheets'),continuousSheets:sum('continuousSheets'),coveredWidthMm:sum('coveredWidthMm'),spans:sum('spans'),posts:q.summary.postsByScheme,newPosts:q.summary.newPosts,existingPosts:q.summary.existingPostsUsed,openingPosts:source.openingSupportPosts,sheets:sum('sheets'),coveredAreaM2:sum('coveredAreaM2'),purchaseAreaM2:sum('purchaseAreaM2'),screws:sum('sheets')*Number(s.screwsPerSheet),overlapMm:Number(s.fullMm)-Number(s.workingMm),rails,pieces:pieces.length,tubeUsedM:cut.usedMm/1000,tubeStocks:cut.stocks,cut,segments}};
 }
 const fmt=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3}).format(n);
-const num=(k,l)=>'<label><span>'+l+'</span><input type="number" step="1" inputmode="numeric" data-profile-field="'+k+'"></label>';
+const num=(k,l)=>'<label><span>'+(METRE_FIELDS.includes(k)?l.replace('мм','м'):l)+'</span><input '+dimensionInputAttrs(METRE_FIELDS.includes(k),'type="number" step="1" inputmode="numeric"')+' data-profile-field="'+k+'"></label>';
 const select=(k,l,options)=>'<label><span>'+l+'</span><select data-profile-field="'+k+'">'+options.map(([v,t])=>'<option value="'+v+'">'+t+'</option>').join('')+'</select></label>';
 const check=(k,l)=>'<label class="kd-product-check"><input type="checkbox" data-profile-field="'+k+'"><span>'+l+'</span></label>';
 const profiles=[['60x60x2','60×60×2'],['80x80x3','80×80×3'],['100x100x3','100×100×3']];
@@ -60,7 +62,7 @@ export function mountProfileFenceEditor(root,{draft,onDraft,onBack,onReset,rende
   root.querySelector('[data-profile-errors]').after(live);
   live.addEventListener('toggle',()=>{if(live.open)renderDimensions(sheet,state);else sheet.replaceChildren()});
  }
- for(const e of root.querySelectorAll('[data-profile-field]')){const k=e.dataset.profileField;if(e.type==='checkbox')e.checked=state[k];else e.value=state[k]}
+ for(const e of root.querySelectorAll('[data-profile-field]')){const k=e.dataset.profileField;if(e.type==='checkbox')e.checked=state[k];else e.value=displayDimension(k,state[k],METRE_FIELDS)}
  function render(){
   const q=profileFencePlan(state),p=q.plan;
   root.querySelector('[data-profile-errors]').textContent=q.errors.join(' ');
@@ -70,7 +72,7 @@ export function mountProfileFenceEditor(root,{draft,onDraft,onBack,onReset,rende
   root.querySelector('[data-profile-plan]').innerHTML=rows.map(([l,v])=>'<div class="kd-product-row"><span>'+l+'</span><b>'+v+'</b></div>').join('');
   root.querySelector('[data-profile-cuts]').textContent=p?p.cut.bins.map((b,i)=>(i+1)+': '+b.pieces.join(' + ')+' мм; остаток '+b.remaining+' мм').join('\n'):'';
  }
- root.oninput=e=>{const el=e.target,k=el.dataset.profileField;if(!Object.hasOwn(PROFILE_FENCE_DEFAULTS,k))return;state[k]=el.type==='checkbox'?el.checked:el.value;onDraft?.({...state});render()};
+ root.oninput=e=>{const el=e.target,k=el.dataset.profileField;if(!Object.hasOwn(PROFILE_FENCE_DEFAULTS,k))return;state[k]=el.type==='checkbox'?el.checked:readDimension(k,el.value,METRE_FIELDS);onDraft?.({...state});render()};
  root.querySelector('[data-profile-back]').onclick=()=>onBack?.();
  root.querySelector('[data-profile-reset]').onclick=()=>{if(window.confirm('Сбросить параметры забора?'))onReset?.()};
  render();

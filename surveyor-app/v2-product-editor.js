@@ -1,3 +1,5 @@
+import {formatMetres,parseMetres,dimensionInputAttrs,displayDimension,readDimension} from './v2-dimension-units.js';
+const METRE_FIELDS=["widthMm","heightMm","builtInWidthMm","builtInOffsetMm"];
 // Stage 2 foundation: local customer quote only. No owner cost or wage data.
 import {calculateSlidingQuote} from './sliding-gates/pricing.js';
 
@@ -26,7 +28,7 @@ const finiteNumber=v=>v!==''&&v!==null&&typeof v!=='boolean'&&Number.isFinite(Nu
 export function slidingQuoteMm(input={},explicitRates){
   const state={...SLIDING_DEFAULTS,...input},errors=[];
   for(const key of mmFields){
-    if(!finiteNumber(state[key])||!Number.isSafeInteger(Number(state[key]))||Number(state[key])<0)errors.push('Размеры указываются целыми миллиметрами.');
+    if(!finiteNumber(state[key])||!Number.isSafeInteger(Number(state[key]))||Number(state[key])<0)errors.push('Укажите размеры с точностью до 0,001 м.');
   }
   for(const key of numberFields)if(!finiteNumber(state[key])||Number(state[key])<0)errors.push('Доставка и скидка должны быть неотрицательными числами.');
   for(const [key,values] of Object.entries(enums))if(!values.includes(state[key]))errors.push('Некорректный вариант комплектации.');
@@ -118,7 +120,7 @@ function renderSlidingDimensionSheet(root,modelSource,compact=false){
 }
 const money=n=>Number.isFinite(n)?new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0}).format(n)+' ₽':'—';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const number=(key,label,min=0,step=1)=>'<label><span>'+label+'</span><input data-product-field="'+key+'" type="number" inputmode="'+(step===1?'numeric':'decimal')+'" min="'+min+'" step="'+step+'"></label>';
+const number=(key,label,min=0,step=1)=>'<label><span>'+(METRE_FIELDS.includes(key)?label.replace('мм','м'):label)+'</span><input '+dimensionInputAttrs(METRE_FIELDS.includes(key),'type="number" inputmode="'+(step===1?'numeric':'decimal')+'" min="'+min+'" step="'+step+'"')+' data-product-field="'+key+'"></label>';
 const select=(key,label,options)=>'<label><span>'+label+'</span><select data-product-field="'+key+'">'+options.map(([v,t])=>'<option value="'+v+'">'+t+'</option>').join('')+'</select></label>';
 const check=(key,label)=>'<label class="kd-product-check"><input type="checkbox" data-product-field="'+key+'"><span>'+label+'</span></label>';
 export function mountProductEditor(root,{onBack,onLegacy,draft,onDraft,onReset,listTargets,onSave}={}){
@@ -139,7 +141,7 @@ export function mountProductEditor(root,{onBack,onLegacy,draft,onDraft,onReset,l
     '<button type="button" class="kd-v2-action" data-product-reset>Новый расчёт · сбросить параметры</button>'+
     '<div class="kd-product-total kd-v2-card"><small>Ориентировочная стоимость · не цена заказа</small><strong data-product-total aria-live="polite">—</strong></div></section>';
   const fields=[...root.querySelectorAll('[data-product-field]')];
-  for(const el of fields){const k=el.dataset.productField;if(el.type==='checkbox')el.checked=state[k];else el.value=state[k];}
+  for(const el of fields){const k=el.dataset.productField;if(el.type==='checkbox')el.checked=state[k];else el.value=displayDimension(k,state[k],METRE_FIELDS);}
   let saving=false,currentQuote=null;
   const sketch=root.querySelector('[data-product-sketch]'),liveDetails=root.querySelector('[data-sliding-live-details]'),liveSheet=root.querySelector('[data-sliding-live-sheet]');
   function renderLiveSheet(){if(currentQuote&&liveDetails.open)renderSlidingDimensionSheet(liveSheet,()=>slidingDimensionModelFromQuote(currentQuote));else liveSheet.replaceChildren()}
@@ -164,7 +166,7 @@ export function mountProductEditor(root,{onBack,onLegacy,draft,onDraft,onReset,l
   }
   root.addEventListener('input',e=>{
     const el=e.target,key=el.dataset.productField;if(!Object.hasOwn(SLIDING_DEFAULTS,key))return;
-    state[key]=el.type==='checkbox'?el.checked:el.value;
+    state[key]=el.type==='checkbox'?el.checked:readDimension(key,el.value,METRE_FIELDS);
     if(key==='frame'&&state.frame==='jalousie')state.fill=false;
     onDraft?.({...state});
     render();

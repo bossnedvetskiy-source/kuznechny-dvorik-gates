@@ -1,3 +1,5 @@
+import {formatMetres,parseMetres,dimensionInputAttrs,displayDimension,readDimension} from './v2-dimension-units.js';
+const METRE_FIELDS=["sectionWidthMm","heightMm"];
 // Forged fences are a separate product, not a gate-price or picket formula.
 // Standard section size comes from the owner's November 2026 listing export.
 // No verified article-to-design, bill of materials or rate table is available yet.
@@ -19,7 +21,7 @@ export function artFencePlan(input={}){
  return {errors:[],total:null,plan:{count,sectionWidthMm:w,heightMm:h,openingSumMm:w*count,sectionAreaM2:w*h*count/1e6,supports,newPosts,existingPosts:supports-newPosts,outerLengthMm:s.supportMode==='new'?w*count+supports*size:null,configuration:{article:s.article.trim(),sectionWidthMm:w,heightMm:h,count,supportMode:s.supportMode,postSizeMm:size,manualNewPosts:s.supportMode==='mixed'?newPosts:null,fill:s.fill,paint:s.paint,install:s.install}}};
 }
 const fmt=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3}).format(n);
-const number=(key,label)=>'<label><span>'+label+'</span><input type="number" min="1" step="1" inputmode="numeric" data-art-fence-field="'+key+'"></label>';
+const number=(key,label)=>'<label><span>'+(METRE_FIELDS.includes(key)?label.replace('мм','м'):label)+'</span><input '+dimensionInputAttrs(METRE_FIELDS.includes(key),'type="number" min="1" step="1" inputmode="numeric"')+' data-art-fence-field="'+key+'"></label>';
 const select=(key,label,options)=>'<label><span>'+label+'</span><select data-art-fence-field="'+key+'">'+options.map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('')+'</select></label>';
 const check=(key,label)=>'<label class="kd-product-check"><input type="checkbox" data-art-fence-field="'+key+'"><span>'+label+'</span></label>';
 function sketch(p){
@@ -49,7 +51,7 @@ export function mountArtFenceEditor(root,{draft,onDraft,onBack,onReset,renderDim
   live.addEventListener('toggle',()=>{if(live.open)renderDimensions(sheet,state);else sheet.replaceChildren()});
  }
  const fields=[...root.querySelectorAll('[data-art-fence-field]')];
- for(const el of fields){const key=el.dataset.artFenceField;if(el.type==='checkbox')el.checked=state[key];else el.value=state[key]}
+ for(const el of fields){const key=el.dataset.artFenceField;if(el.type==='checkbox')el.checked=state[key];else el.value=displayDimension(key,state[key],METRE_FIELDS)}
  function show(){
   const {plan,errors}=artFencePlan(state);
   root.querySelector('[data-art-fence-post-size]').hidden=state.supportMode==='existing';
@@ -61,7 +63,7 @@ export function mountArtFenceEditor(root,{draft,onDraft,onBack,onReset,renderDim
   const out=root.querySelector('[data-art-fence-plan]');out.replaceChildren();
   for(const [label,value] of rows){const row=document.createElement('div'),name=document.createElement('span'),v=document.createElement('b');row.className='kd-product-row';name.textContent=label;v.textContent=String(value);row.append(name,v);out.append(row)}
  }
- root.addEventListener('input',e=>{const el=e.target,key=el.dataset.artFenceField;if(!Object.hasOwn(ART_FENCE_DEFAULTS,key))return;state[key]=el.type==='checkbox'?el.checked:el.value;onDraft?.({...state});show()});
+ root.addEventListener('input',e=>{const el=e.target,key=el.dataset.artFenceField;if(!Object.hasOwn(ART_FENCE_DEFAULTS,key))return;state[key]=el.type==='checkbox'?el.checked:readDimension(key,el.value,METRE_FIELDS);onDraft?.({...state});show()});
  root.querySelector('[data-art-fence-back]').onclick=()=>onBack?.();
  root.querySelector('[data-art-fence-reset]').onclick=()=>{if(window.confirm('Сбросить параметры секций?'))onReset?.()};
  show();

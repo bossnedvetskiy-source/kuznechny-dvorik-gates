@@ -1,3 +1,5 @@
+import {formatMetres,parseMetres,dimensionInputAttrs,displayDimension,readDimension} from './v2-dimension-units.js';
+const METRE_FIELDS=["gateWidthMm","gateHeightMm","wicketWidthMm","wicketHeightMm"];
 // Read-only snapshot of the active repository catalog (prices.js 18b0bf225ae115e0c77f7a5b9d77c9a900b4c054).
 // Standard prices are historical UI fallback values, never authoritative live quotes.
 // No raw costs or formula inputs are copied. Image filenames are checked against the git tree.
@@ -426,7 +428,7 @@ export function mountArtGateCatalog(root,{onBack,onLegacy,draft,onDraft,onQuote,
   detail.append(gallery);
   const grid=document.createElement('div');grid.className='kd-product-grid';
   for(const [key,label] of [['gateWidthMm','Ширина ворот, мм'],['gateHeightMm','Высота ворот, мм'],['wicketWidthMm','Ширина калитки, мм'],['wicketHeightMm','Высота калитки, мм']]){
-   const l=document.createElement('label'),s=document.createElement('span'),i=document.createElement('input');s.textContent=label;i.type='number';i.step='1';i.min=String(ART_LIMITS[key][0]);i.max=String(ART_LIMITS[key][1]);i.inputMode='numeric';i.dataset.artField=key;i.value=dimensions[key];l.append(s,i);grid.append(l);
+   const l=document.createElement('label'),s=document.createElement('span'),i=document.createElement('input');s.textContent=label.replace('мм','м');i.type='text';i.maxLength=18;i.inputMode='decimal';i.dataset.dimensionUnit='m';i.dataset.artField=key;i.value=formatMetres(dimensions[key]);l.append(s,i);grid.append(l);
   }
   detail.append(grid);
   if(renderDimensions){
@@ -456,7 +458,7 @@ export function mountArtGateCatalog(root,{onBack,onLegacy,draft,onDraft,onQuote,
  }
  root.querySelector('[data-art-search]').oninput=e=>{query=e.target.value;renderList()};
  list.onclick=e=>{const button=e.target.closest('[data-art-article]');if(!button)return;selected=ART_GATE_CATALOG.find(x=>x.article===button.dataset.artArticle);renderSelection();renderList();detail.scrollIntoView({block:'nearest'});};
- detail.oninput=e=>{const option=e.target.dataset.artOption;if(Object.hasOwn(options,option)){options[option]=e.target.checked;renderPrice();return}const key=e.target.dataset.artField;if(!Object.hasOwn(ART_GATE_STANDARD,key))return;dimensions[key]=e.target.value;renderPrice();};
+ detail.oninput=e=>{const option=e.target.dataset.artOption;if(Object.hasOwn(options,option)){options[option]=e.target.checked;renderPrice();return}const key=e.target.dataset.artField;if(!Object.hasOwn(ART_GATE_STANDARD,key))return;dimensions[key]=parseMetres(e.target.value);renderPrice();};
  root.querySelector('[data-art-back]').onclick=()=>onBack?.();
  renderSelection();renderList();
 }

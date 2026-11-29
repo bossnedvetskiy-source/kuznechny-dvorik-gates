@@ -1,3 +1,5 @@
+import {formatMetres,parseMetres,dimensionInputAttrs,displayDimension,readDimension} from './v2-dimension-units.js';
+const METRE_FIELDS=["widthMm","lengthMm","visibleHeightMm"];
 import '../naves/geometry.js';
 import '../naves/pricing.js';
 // Existing public canopy engine, without adding tariff constants or changing legacy calculator.
@@ -96,7 +98,7 @@ function renderCanopyDimensionSheet(root,modelSource){
  }catch(error){text(root,'p','Эскиз недоступен: '+error.message).setAttribute('role','status')}
 }
 const fmt=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3}).format(n);
-const num=(k,l)=>'<label><span>'+l+'</span><input type="number" step="1" inputmode="numeric" data-canopy-field="'+k+'"></label>';
+const num=(k,l)=>'<label><span>'+(METRE_FIELDS.includes(k)?l.replace('мм','м'):l)+'</span><input '+dimensionInputAttrs(METRE_FIELDS.includes(k),'type="number" step="1" inputmode="numeric"')+' data-canopy-field="'+k+'"></label>';
 const sel=(k,l,a)=>'<label><span>'+l+'</span><select data-canopy-field="'+k+'">'+a.map(v=>'<option>'+v+'</option>').join('')+'</select></label>';
 const chk=(k,l)=>'<label class="kd-product-check"><input type="checkbox" data-canopy-field="'+k+'"><span>'+l+'</span></label>';
 function drawing(m){
@@ -117,7 +119,7 @@ export function mountCanopyEditor(root,{draft,onDraft,onBack,onReset}={}){
  let model=null,geometryError='Проверьте геометрию';
  const refreshDimensions=()=>{if(live.open)renderCanopyDimensionSheet(sheet,()=>{if(!model)throw Error(geometryError);return model})};
  live.addEventListener('toggle',()=>{if(live.open)refreshDimensions();else sheet.replaceChildren()});
- for(const e of root.querySelectorAll('[data-canopy-field]')){const k=e.dataset.canopyField;if(e.type==='checkbox')e.checked=state[k];else e.value=state[k]}
+ for(const e of root.querySelectorAll('[data-canopy-field]')){const k=e.dataset.canopyField;if(e.type==='checkbox')e.checked=state[k];else e.value=displayDimension(k,state[k],METRE_FIELDS)}
  const output=(selector,rows)=>{const el=root.querySelector(selector);el.replaceChildren();for(const [label,value] of rows){const row=document.createElement('div'),a=document.createElement('span'),b=document.createElement('b');row.className='kd-product-row';a.textContent=label;b.textContent=String(value);row.append(a,b);el.append(row)}};
  function render(){
   const q=canopyPlan(state),p=q.plan;
@@ -132,7 +134,7 @@ export function mountCanopyEditor(root,{draft,onDraft,onBack,onReset}={}){
   output('[data-canopy-materials]',p?p.materials.map(r=>[r.name,fmt(r.used)+' м · '+r.sticks+' хлыстов']):[]);
   output('[data-canopy-spec]',p?p.spec.rows.map(r=>[r.id+' '+r.name+' · '+r.profile,r.lengthMm+' мм × '+r.total+' шт.']):[]);
  }
- root.oninput=e=>{const el=e.target,k=el.dataset.canopyField;if(!Object.hasOwn(CANOPY_DEFAULTS,k))return;state[k]=el.type==='checkbox'?el.checked:el.value;onDraft?.({...state});render()};
+ root.oninput=e=>{const el=e.target,k=el.dataset.canopyField;if(!Object.hasOwn(CANOPY_DEFAULTS,k))return;state[k]=el.type==='checkbox'?el.checked:readDimension(k,el.value,METRE_FIELDS);onDraft?.({...state});render()};
  root.querySelector('[data-canopy-back]').onclick=()=>onBack?.();
  root.querySelector('[data-canopy-reset]').onclick=()=>{if(window.confirm('Сбросить параметры навеса?'))onReset?.()};
  render();

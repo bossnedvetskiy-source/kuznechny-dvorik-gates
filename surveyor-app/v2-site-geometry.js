@@ -1,3 +1,4 @@
+import {formatMetres,parseMetres} from './v2-dimension-units.js';
 import {objectGeometryManifest,geometryEditTarget} from './v2-geometry.js';
 // Site axes: +X right, +Y up in plan; 0 degrees +X, CCW positive.
 // All local lengths are derived; placements never override them.
@@ -169,26 +170,26 @@ export function mountSitePlacementEditor(root,items,initial,{onChange,onEdit=nul
  let placements=normalizeSitePlacements(items,initial);
  const make=(tag,parent,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;parent.append(e);return e};
  root.replaceChildren();
- const note=make('p',root,'Выберите элемент, введите измеренное начало X/Y (мм) и угол от 0 до менее 360°. Для навеса направление вдоль длины, ширина влево от направления (+90°). Начало можно задать в точке 0;0.');note.className='kd-v2-note';
+ const note=make('p',root,'Выберите элемент, введите измеренное начало X/Y (м) и угол от 0 до менее 360°. Для навеса направление вдоль длины, ширина влево от направления (+90°). Начало можно задать в точке 0;0.');note.className='kd-v2-note';
  const view=make('div',root),state=siteGeometryView(items),selectLabel=make('label',root,'Элемент для привязки'),select=make('select',selectLabel);select.dataset.siteSide='';
  const productNames={pickets:'Евроштакетник',profileFence:'Профнастил',frames:'Каркасы',sliding:'Откатные ворота',artGates:'Ворота Арт.',artFences:'Забор Арт.',canopy:'Навес'};
  const names=new Map(items.map((row,i)=>[row.id,'№'+(i+1)+' · '+productNames[row.kind]]));
  for(const s of state.unplacedSides){const o=make('option',select,names.get(s.itemId)+' · '+(s.label||s.sideId));o.value=s.itemId+':'+s.sideId}
  if(!select.options.length){selectLabel.hidden=true;mountSitePlan(view,items,placements);return}
  const fields=make('div',root);fields.className='kd-product-grid';
- const input=(key,title)=>{const l=make('label',fields,title),e=make('input',l);e.type='number';e.step='any';e.inputMode='decimal';e.dataset.siteField=key;return e};
- const x=input('xMm','X, мм'),y=input('yMm','Y, мм'),angle=input('angleDeg','Угол, °');
+ const input=(key,title)=>{const l=make('label',fields,title),e=make('input',l);e.type=key==='angleDeg'?'number':'text';e.step='any';e.inputMode='decimal';if(key!=='angleDeg'){e.dataset.dimensionUnit='m';e.maxLength=18}e.dataset.siteField=key;return e};
+ const x=input('xMm','X, м'),y=input('yMm','Y, м'),angle=input('angleDeg','Угол, °');
  const apply=make('button',root,'Применить привязку');apply.type='button';apply.className='kd-v2-action primary';apply.dataset.siteApply='';
  const remove=make('button',root,'Убрать привязку');remove.type='button';remove.className='kd-v2-action';remove.dataset.siteRemove='';
  const status=make('p',root);status.setAttribute('role','status');status.dataset.siteStatus='';
  const key=p=>p.itemId+':'+p.sideId;
- function show(){const p=placements.find(p=>key(p)===select.value);x.value=p?.xMm??'';y.value=p?.yMm??'';angle.value=p?.angleDeg??'';remove.disabled=disabled||!p;mountSitePlan(view,items,placements,{onEdit:disabled?null:onEdit})}
+ function show(){const p=placements.find(p=>key(p)===select.value);x.value=formatMetres(p?.xMm);y.value=formatMetres(p?.yMm);angle.value=p?.angleDeg??'';remove.disabled=disabled||!p;mountSitePlan(view,items,placements,{onEdit:disabled?null:onEdit})}
  function commit(next){
   try{const clean=normalizeSitePlacements(items,next);if(onChange?.(clean)!==true)throw Error('Не удалось записать привязку. Проверьте хранилище.');placements=clean;show();status.textContent='Привязка сохранена в черновике.'}
   catch(e){status.textContent=e.message}
  }
  select.onchange=()=>{status.textContent='';show()};
- apply.onclick=()=>{if(disabled)return;if([x,y,angle].some(e=>e.value.trim()==='')){status.textContent='Введите все три значения.';return}const [itemId,sideId]=select.value.split(':');commit([...placements.filter(p=>key(p)!==select.value),{itemId,sideId,xMm:Number(x.value),yMm:Number(y.value),angleDeg:Number(angle.value)}])};
+ apply.onclick=()=>{if(disabled)return;if([x,y,angle].some(e=>e.value.trim()==='')){status.textContent='Введите все три значения.';return}const [itemId,sideId]=select.value.split(':');commit([...placements.filter(p=>key(p)!==select.value),{itemId,sideId,xMm:Number(parseMetres(x.value)),yMm:Number(parseMetres(y.value)),angleDeg:Number(angle.value)}])};
  remove.onclick=()=>{if(!disabled)commit(placements.filter(p=>key(p)!==select.value))};
  for(const e of [select,x,y,angle,apply])e.disabled=disabled;
  show();

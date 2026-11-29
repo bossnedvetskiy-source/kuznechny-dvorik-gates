@@ -1,3 +1,5 @@
+import {formatMetres,parseMetres,dimensionInputAttrs,displayDimension,readDimension} from './v2-dimension-units.js';
+const METRE_FIELDS=["lengthMm","heightMm","gateMm","wicketMm","openingStartMm","betweenMm"];
 import {calculateFence} from '../evroshtaketnik/engine.js';
 import {verticalPicketPlan} from './3d-layout.js';
 // Reuse existing division and cutting logic; no additional rate table.
@@ -36,13 +38,13 @@ export function picketPlan(input={}){
  return {errors,plan:p,total:null};
 }
 const fmt=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(n);
-const number=(key,label,min=0)=>'<label><span>'+label+'</span><input type="number" step="1" min="'+min+'" inputmode="numeric" data-picket-field="'+key+'"></label>';
+const number=(key,label,min=0)=>'<label><span>'+(METRE_FIELDS.includes(key)?label.replace('мм','м'):label)+'</span><input '+dimensionInputAttrs(METRE_FIELDS.includes(key),'type="number" step="1" min="'+min+'" inputmode="numeric"')+' data-picket-field="'+key+'"></label>';
 const select=(key,label,options)=>'<label><span>'+label+'</span><select data-picket-field="'+key+'">'+options.map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('')+'</select></label>';
 export function mountPicketEditor(root,{draft,onDraft,onBack,onReset}={}){
  const state={...PICKET_DEFAULTS,...draft};
  root.innerHTML='<section class="kd-product-editor"><button type="button" class="kd-v2-action" data-picket-back>← К каталогу</button><h3>Евроштакетник</h3><p class="kd-v2-note">Длина выбранной стороны вместе со столбами и проёмами. Пролёты до 2500 мм. Планки шириной 120 мм не подрезаются.</p><div class="kd-v2-card"><div class="kd-product-grid">'+number('lengthMm','Длина участка, мм',1)+number('heightMm','Высота, мм',500)+select('type','Заполнение',[['vertical-single','Вертикальный односторонний'],['vertical-double','Вертикальная шахматка'],['horizontal-double','Горизонтальная шахматка']])+select('post','Столбы',[['60x60x2','60×60×2'],['80x80x3','80×80×3'],['100x100x3','100×100×3']])+number('gapMm','Желаемый зазор, мм')+number('existingPostsCount','Готовых опор, шт.')+'</div><details class="kd-v2-card"><summary>Ворота и калитка на этой стороне</summary><div class="kd-product-grid">'+number('gateMm','Проём ворот, мм (0 — нет)')+number('wicketMm','Проём калитки, мм (0 — нет)')+number('openingStartMm','От начала до узла, мм')+select('openingPost','Опоры проёмов',[['60x60x2','60×60×2'],['80x80x3','80×80×3'],['100x100x3','100×100×3']])+number('betweenMm','Забор между проёмами, мм')+'</div><label class="kd-product-check"><input type="checkbox" data-picket-field="shareOpeningPost"><span>Общий столб ворот и калитки</span></label><small>Отступ считается до первой опоры узла. Опоры проёмов считаются отдельно, их состояние уточняется на замере.</small></details><label class="kd-product-check"><input type="checkbox" data-picket-field="includeNewPosts"><span>Добавлять новые столбы</span></label></div><div role="status" data-picket-errors></div><div class="kd-v2-card" data-picket-warning hidden><p data-picket-message></p><button type="button" class="kd-v2-action" data-picket-fit>Уменьшить зазор без подрезки</button></div><details class="kd-v2-card"><summary>Материалы стороны</summary><div data-picket-plan></div></details><details class="kd-v2-help"><summary>Справка и ограничения</summary><p class="kd-v2-note">Цена требует подтверждения. Количество опор и раскрой предварительные: готовые опоры нужно измерить.</p></details><button type="button" class="kd-v2-action" data-picket-reset>Сбросить выбранную сторону</button></section>';
  const fields=[...root.querySelectorAll('[data-picket-field]')];
- for(const e of fields){const k=e.dataset.picketField;if(e.type==='checkbox')e.checked=state[k];else e.value=state[k]}
+ for(const e of fields){const k=e.dataset.picketField;if(e.type==='checkbox')e.checked=state[k];else e.value=displayDimension(k,state[k],METRE_FIELDS)}
  function render(){
   const q=picketPlan(state),p=q.plan;
   root.querySelector('[data-picket-errors]').textContent=q.errors.join(' ');
@@ -53,7 +55,7 @@ export function mountPicketEditor(root,{draft,onDraft,onBack,onReset}={}){
   const rows=p?[['Пролёты, шт.',p.spans],['Макс. ширина между столбами, мм',fmt(p.clearSpanMm)],['Опоры забора',p.posts],['Опоры ворот и калитки',p.openingPosts],['Новые столбы',p.newPosts],['Спереди, шт.',p.front],['Сзади, шт.',p.back],['Запас, шт.',p.reserve],['Длины планок, мм',p.batches.map(b=>b.lengthMm).join(', ')],['Зазор, мм',fmt(p.gapMm)],['Отступ у края, мм',fmt(p.edgeMarginMm)],['Штакетник к закупке, м',fmt(p.picketPurchaseM)],['Саморезы, шт.',p.screws],['Труба 40×20, м',fmt(p.tubeUsed)],['Хлысты 6 м, шт.',p.tubeStocks],['Раскладка',p.approved?'Без подрезки':'Не подтверждена'],...p.segments.map(g=>[({'main':'Основной','before-opening':'До проёмов','after-opening':'После проёмов','between-openings':'Между проёмами','outer':'Снаружи узла'}[g.key]||g.key),g.spans+' × '+fmt(g.clearSpanMm)+' мм; зазор '+fmt(g.gapMm)+' мм'])]:[];
   root.querySelector('[data-picket-plan]').innerHTML=rows.map(([l,v])=>'<div class="kd-product-row"><span>'+l+'</span><b>'+v+'</b></div>').join('');
  }
- root.oninput=e=>{const el=e.target,k=el.dataset.picketField;if(!Object.hasOwn(PICKET_DEFAULTS,k))return;state[k]=el.type==='checkbox'?el.checked:el.value;if(k==='type'){state.gapMm=state.type==='vertical-single'?50:60;root.querySelector('[data-picket-field="gapMm"]').value=state.gapMm}state.fit=false;onDraft?.({...state});render()};
+ root.oninput=e=>{const el=e.target,k=el.dataset.picketField;if(!Object.hasOwn(PICKET_DEFAULTS,k))return;state[k]=el.type==='checkbox'?el.checked:readDimension(k,el.value,METRE_FIELDS);if(k==='type'){state.gapMm=state.type==='vertical-single'?50:60;root.querySelector('[data-picket-field="gapMm"]').value=state.gapMm}state.fit=false;onDraft?.({...state});render()};
  root.querySelector('[data-picket-fit]').onclick=()=>{state.fit=true;onDraft?.({...state});render()};
  root.querySelector('[data-picket-back]').onclick=()=>onBack?.();
  root.querySelector('[data-picket-reset]').onclick=()=>{if(window.confirm('Сбросить параметры выбранной стороны?'))onReset?.()};

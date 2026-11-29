@@ -262,18 +262,18 @@ test('v2 customer quick calculation uses existing sliding engine without creatin
   await home.locator('[data-v2-action="sliding"]').click();
   const editor=home.locator('.kd-product-editor');
   await expect(editor).toBeVisible();
-  await expect(editor.locator('[data-product-field="widthMm"]')).toHaveValue('4000');
+  await expect(editor.locator('[data-product-field="widthMm"]')).toHaveValue('4');
   const original=await editor.locator('[data-product-total]').textContent();
   await expect(editor.locator('[data-product-total]')).toContainText('₽');
-  await editor.locator('[data-product-field="widthMm"]').fill('4200');
+  await editor.locator('[data-product-field="widthMm"]').fill('4.2');
   await expect(editor.locator('[data-product-total]')).not.toHaveText(original);
   await expect(editor.locator('[data-product-sketch] small')).toContainText('Проём 4 200 мм');
   await home.getByRole('button',{name:'Переключить тему'}).click();
-  await expect(editor.locator('[data-product-field="widthMm"]')).toHaveValue('4200');
-  await editor.locator('[data-product-field="widthMm"]').fill('499');
+  await expect(editor.locator('[data-product-field="widthMm"]')).toHaveValue('4.2');
+  await editor.locator('[data-product-field="widthMm"]').fill('0.499');
   await expect(editor.locator('[data-product-total]')).toHaveText('—');
   await expect(editor.locator('[data-product-errors]')).not.toHaveText('');
-  await editor.locator('[data-product-field="widthMm"]').fill('4000');
+  await editor.locator('[data-product-field="widthMm"]').fill('4');
   await expect(editor.locator('[data-product-total]')).toHaveText(original);
   await expect(home.locator('[data-product-rows]')).not.toContainText(/Себестоимость|Прибыль|Зарплата/);
   await page.locator('.kd-v2-nav[data-screen="surveys"]').click();
@@ -306,21 +306,21 @@ test('v2 local quick draft survives reload, reset and explicit logout without cr
   };
   await open();
   const width=home.locator('[data-product-field="widthMm"]');
-  await width.fill('4100');
+  await width.fill('4.1');
   await page.reload();
   await open();
-  await expect(width).toHaveValue('4100');
+  await expect(width).toHaveValue('4.1');
   page.once('dialog',dialog=>dialog.accept());
   await home.locator('[data-editor-clear]').click();
-  await expect(width).toHaveValue('4000');
-  await width.fill('4250');
+  await expect(width).toHaveValue('4');
+  await width.fill('4.25');
   await page.locator('#profileBtn').click();
   await page.locator('#logoutBtn').click();
   await expect(page.locator('#loginView')).toBeVisible();
   expect(await page.evaluate(()=>Object.keys(sessionStorage).filter(k=>k.startsWith('kd-v2-sliding-draft-v1:')))).toEqual([]);
   await login(page,'zamer');
   await open();
-  await expect(width).toHaveValue('4000');
+  await expect(width).toHaveValue('4');
   await page.locator('.kd-v2-nav[data-screen="surveys"]').click();
   await expect(page.locator('#surveyList .survey-card')).toHaveCount(0);
 });
@@ -336,7 +336,7 @@ test('quick quote explicitly creates one survey and saves a second variant into 
     await expect(home.locator('.kd-product-editor')).toBeVisible();
   };
   await open();
-  await home.locator('[data-product-field="widthMm"]').fill('4200');
+  await home.locator('[data-product-field="widthMm"]').fill('4.2');
   await home.locator('[data-product-field="paint"]').uncheck();
   await home.locator('[data-product-add]').click();
   await expect(home.locator('[data-product-target] option')).toHaveCount(1);
@@ -347,7 +347,7 @@ test('quick quote explicitly creates one survey and saves a second variant into 
   await expect(page.locator('#surveyList .survey-card')).toHaveCount(1);
   await page.locator('.kd-v2-nav[data-screen="v2Home"]').click();
   await open();
-  await home.locator('[data-product-field="widthMm"]').fill('4300');
+  await home.locator('[data-product-field="widthMm"]').fill('4.3');
   await home.locator('[data-product-add]').click();
   await expect(home.locator('[data-product-target] option')).toHaveCount(2);
   await home.locator('[data-product-target]').selectOption({index:1});
@@ -454,16 +454,16 @@ test('serial frame geometry uses clear openings, preserves sliding draft, never 
   await expect(plan).toContainText('Петли');
   await home.locator('[data-swing-field="product"]').selectOption('wicket');
   await expect(plan).not.toContainText('Створка ворот');
-  await home.locator('[data-swing-field="wicketWidthMm"]').fill('20');
+  await home.locator('[data-swing-field="wicketWidthMm"]').fill('0.02');
   await expect(home.locator('[data-swing-errors]')).not.toBeEmpty();
   await expect(plan).toBeEmpty();
-  await home.locator('[data-swing-field="wicketWidthMm"]').fill('1100');
+  await home.locator('[data-swing-field="wicketWidthMm"]').fill('1.1');
   await expect(plan).toContainText('1 060 × 1 800 мм');
   await expect(home).toContainText('Цена — после утверждения тарифов');
   await expect(home.locator('[data-product-confirm]')).toHaveCount(0);
   await home.locator('[data-swing-back]').click();
   await home.locator('[data-v2-action="sliding"]').click();
-  await expect(home.locator('[data-product-field="widthMm"]')).toHaveValue('4000');
+  await expect(home.locator('[data-product-field="widthMm"]')).toHaveValue('4');
 });
 
 test('Excel geometry modes and three profiles preserve the source lengths and stock allocation',async({page})=>{
@@ -592,20 +592,20 @@ test('built-in swing wicket follows workbook dimensions and restores its own dra
   await expect(plan).toContainText('3400');
   await expect(home.locator('[data-swing-plan]')).toContainText('Встроенная калитка');
   await expect(home.locator('[data-swing-sketch] svg')).toBeVisible();
-  await home.locator('[data-swing-field="wicketWidthMm"]').fill('1690');
+  await home.locator('[data-swing-field="wicketWidthMm"]').fill('1.69');
   await expect(home.locator('[data-swing-errors]')).not.toBeEmpty();
   await expect(plan).toBeEmpty();
-  await home.locator('[data-swing-field="wicketWidthMm"]').fill('900');
-  await home.locator('[data-swing-field="wicketHeightMm"]').fill('1900');
+  await home.locator('[data-swing-field="wicketWidthMm"]').fill('0.9');
+  await home.locator('[data-swing-field="wicketHeightMm"]').fill('1.9');
   await expect(home.locator('[data-swing-errors]')).not.toBeEmpty();
-  await home.locator('[data-swing-field="wicketHeightMm"]').fill('1600');
+  await home.locator('[data-swing-field="wicketHeightMm"]').fill('1.6');
   await expect(home.locator('[data-swing-errors]')).toBeEmpty();
   await page.reload();
   await expect(home).toBeVisible({timeout:20000});
   await open();
   await expect(home.locator('[data-swing-field="wicketType"]')).toHaveValue('builtIn');
-  await expect(home.locator('[data-swing-field="wicketWidthMm"]')).toHaveValue('900');
-  await expect(home.locator('[data-swing-field="wicketHeightMm"]')).toHaveValue('1600');
+  await expect(home.locator('[data-swing-field="wicketWidthMm"]')).toHaveValue('0.9');
+  await expect(home.locator('[data-swing-field="wicketHeightMm"]')).toHaveValue('1.6');
   await expect(home.locator('[data-swing-field="installation"]')).toHaveValue('builtIn');
   await expect(home.locator('[data-swing-field="fill"]')).toHaveValue('sheet');
   await home.locator('[data-swing-field="wicketType"]').selectOption('separate');
@@ -613,7 +613,7 @@ test('built-in swing wicket follows workbook dimensions and restores its own dra
   await expect(home.locator('[data-swing-position]')).toBeVisible();
   await home.locator('[data-swing-back]').click();
   await home.locator('[data-v2-action="sliding"]').click();
-  await expect(home.locator('[data-product-field="widthMm"]')).toHaveValue('4000');
+  await expect(home.locator('[data-product-field="widthMm"]')).toHaveValue('4');
   await page.locator('#profileBtn').click();
   await page.locator('#logoutBtn').click();
   await expect(page.locator('#loginView')).toBeVisible();
@@ -644,7 +644,7 @@ test('synthetic swing quotes separate owner economics and save only an allowlist
   await home.locator('[data-swing-demo-quote]').click();
   await expect(home.locator('[data-swing-demo-result]')).toContainText('Условная цена:');
   await expect(home.locator('[data-swing-demo-result]')).not.toContainText('Себестоимость');
-  await home.locator('[data-swing-field="gateWidthMm"]').fill('3500');
+  await home.locator('[data-swing-field="gateWidthMm"]').fill('3.5');
   await expect(home.locator('[data-swing-demo-save]')).toBeHidden();
   await home.locator('[data-swing-demo-quote]').click();
   await home.locator('[data-swing-demo-save]').click();
@@ -706,11 +706,11 @@ test('sliding materials and built-in wicket variants agree with existing engine 
   const home=page.locator('#v2HomeScreen');
   await home.locator('[data-v2-action="quick"]').click();
   await home.locator('[data-v2-action="sliding"]').click();
-  await home.locator('[data-product-field="heightMm"]').fill('1800');
+  await home.locator('[data-product-field="heightMm"]').fill('1.8');
   await home.locator('[data-product-field="builtInWicket"]').check();
   await expect(home.locator('[data-product-field="builtInOffsetMm"]')).toBeHidden();
   await home.locator('[data-product-field="builtInMode"]').selectOption('right');
-  await home.locator('[data-product-field="builtInOffsetMm"]').fill('200');
+  await home.locator('[data-product-field="builtInOffsetMm"]').fill('0.2');
   await expect(home.locator('[data-product-materials]')).toContainText('Калитка: петли, шт');
   await home.locator('[data-product-field="auto"]').check();
   await expect(home.locator('[data-product-add]')).toBeDisabled();
@@ -737,11 +737,11 @@ test('forged catalogue uses 38 active articles and original photos without treat
   await expect(home.locator('[data-art-selection] img')).toHaveCount(3);
   await expect(home.locator('[data-art-price]')).toContainText('90 000');
   await expect(home.locator('[data-art-price]')).toContainText('не подтверждена');
-  await home.locator('[data-art-field="gateWidthMm"]').fill('3800');
+  await home.locator('[data-art-field="gateWidthMm"]').fill('3.8');
   await expect(home.locator('[data-art-price]')).toContainText('Цена не подставляется');
   await home.locator('[data-art-field="gateWidthMm"]').fill('0');
   await expect(home.locator('[data-art-price]')).toContainText('Проверьте размеры');
-  await home.locator('[data-art-field="gateWidthMm"]').fill('3400');
+  await home.locator('[data-art-field="gateWidthMm"]').fill('3.4');
   await expect(home.locator('[data-art-price]')).toContainText('90 000');
   await home.locator('[data-art-back]').click();
   await home.locator('[data-v2-action="artGates"]').click();
@@ -796,8 +796,8 @@ test('forged fence measures sections and shared supports without inventing a cat
  await home.locator('[data-v2-action="artFences"]').click();
  const field=k=>home.locator('[data-art-fence-field="'+k+'"]');
  const plan=home.locator('[data-art-fence-plan]');
- await expect(field('sectionWidthMm')).toHaveValue('1000');
- await expect(field('heightMm')).toHaveValue('1700');
+ await expect(field('sectionWidthMm')).toHaveValue('1');
+ await expect(field('heightMm')).toHaveValue('1.7');
  await field('count').fill('5');
  await field('supportMode').selectOption('new');
  await expect(plan).toContainText('5480');
@@ -861,10 +861,10 @@ test('picket editor uses whole strips, explicit gap fitting and correct two-row 
  await expect(home.locator('[data-picket-fit]')).toBeVisible();
  await home.locator('[data-picket-fit]').click();
  await expect(home.locator('[data-picket-plan]')).toContainText('Без подрезки');
- await home.locator('[data-picket-field="lengthMm"]').fill('13000');
+ await home.locator('[data-picket-field="lengthMm"]').fill('13');
  await home.locator('[data-picket-back]').click();
  await home.locator('[data-v2-action="pickets"]').click();
- await expect(home.locator('[data-picket-field="lengthMm"]')).toHaveValue('13000');
+ await expect(home.locator('[data-picket-field="lengthMm"]')).toHaveValue('13');
  await expect(page.locator('#surveyDialog')).not.toBeVisible();
 });
 
@@ -895,20 +895,20 @@ test('picket site handles independent sides, positioned openings, and shared pur
  await home.locator('[data-v2-action="catalog"]').click();
  await home.locator('[data-v2-action="pickets"]').click();
  await home.locator('[data-picket-side="Б"]').click();
- await home.locator('[data-picket-field="lengthMm"]').fill('15000');
+ await home.locator('[data-picket-field="lengthMm"]').fill('15');
  await home.locator('[data-picket-side="А"]').click();
- await expect(home.locator('[data-picket-field="lengthMm"]')).toHaveValue('12000');
+ await expect(home.locator('[data-picket-field="lengthMm"]')).toHaveValue('12');
  await home.locator('details').filter({hasText:'Ворота и калитка на этой стороне'}).locator('summary').click();
- await home.locator('[data-picket-field="gateMm"]').fill('3400');
- await home.locator('[data-picket-field="wicketMm"]').fill('1000');
- await home.locator('[data-picket-field="openingStartMm"]').fill('1000');
+ await home.locator('[data-picket-field="gateMm"]').fill('3.4');
+ await home.locator('[data-picket-field="wicketMm"]').fill('1');
+ await home.locator('[data-picket-field="openingStartMm"]').fill('1');
  await expect(home.locator('[data-picket-plan]')).toContainText('До проёмов');
  await home.locator('[data-picket-side="Б"]').click();
- await expect(home.locator('[data-picket-field="lengthMm"]')).toHaveValue('15000');
+ await expect(home.locator('[data-picket-field="lengthMm"]')).toHaveValue('15');
  await expect(home.locator('[data-picket-field="gateMm"]')).toHaveValue('0');
  await home.locator('[data-picket-back]').click();
  await home.locator('[data-v2-action="pickets"]').click();
- await expect(home.locator('[data-picket-field="lengthMm"]')).toHaveValue('15000');
+ await expect(home.locator('[data-picket-field="lengthMm"]')).toHaveValue('15');
  await expect(home.locator('[data-picket-site-summary]')).toContainText('Опоры проёмов отдельно');
 });
 
@@ -1082,7 +1082,7 @@ test('multi-product basket preserves input-only lines, independent editing and t
  const home=page.locator('#v2HomeScreen');
  await home.locator('[data-v2-action="catalog"]').click();
  await home.locator('[data-v2-action="frames"]').click();
- await home.locator('[data-swing-field="gateWidthMm"]').fill('3500');
+ await home.locator('[data-swing-field="gateWidthMm"]').fill('3.5');
  await home.locator('[data-basket-add]').click();
  await expect(home.locator('[data-basket-line]')).toHaveCount(1);
  await expect(home.locator('[data-basket-total]')).toContainText('Итог сметы не рассчитан');
@@ -1097,11 +1097,11 @@ test('multi-product basket preserves input-only lines, independent editing and t
  await home.locator('[data-basket-add]').click();
  await expect(home.locator('[data-basket-line]')).toHaveCount(3);
  await home.locator('[data-basket-edit]').first().click();
- await home.locator('[data-swing-field="gateWidthMm"]').fill('3600');
+ await home.locator('[data-swing-field="gateWidthMm"]').fill('3.6');
  await home.locator('[data-basket-add]').click();
  await expect(home.locator('[data-basket-line]').first()).toContainText('3600');
  await home.locator('[data-basket-edit]').first().click();
- await home.locator('[data-swing-field="gateWidthMm"]').fill('3700');
+ await home.locator('[data-swing-field="gateWidthMm"]').fill('3.7');
  await home.locator('[data-swing-back]').click();
  await expect(home.locator('[data-basket-line]').first()).toContainText('3600');
  await page.reload();
@@ -1117,7 +1117,7 @@ test('multi-product basket preserves input-only lines, independent editing and t
  await expect(home.locator('[data-basket-line]')).toHaveCount(2);
  await home.locator('[data-basket-back]').click();
  await home.locator('[data-v2-action="frames"]').click();
- await expect(home.locator('[data-swing-field="gateWidthMm"]')).toHaveValue('3500');
+ await expect(home.locator('[data-swing-field="gateWidthMm"]')).toHaveValue('3.5');
  await page.locator('#profileBtn').click();
  await page.locator('#logoutBtn').click();
  await expect(page.locator('#loginView')).toBeVisible();
@@ -1173,7 +1173,7 @@ test('basket saves a single local survey linked to a test client and restores wi
  await expect(home.locator('[data-basket-line]')).toHaveCount(2);
  await expect(home.locator('[data-basket-client]')).toHaveValue('basket-test-client');
  await home.locator('[data-basket-edit]').first().click();
- await home.locator('[data-swing-field="gateWidthMm"]').fill('3700');
+ await home.locator('[data-swing-field="gateWidthMm"]').fill('3.7');
  await home.locator('[data-basket-add]').click();
  await home.locator('[data-basket-save]').click();
  await expect(dialog.locator('[data-saved-basket-line]').first()).toContainText('3700');
@@ -1292,7 +1292,7 @@ test('all seven editors save configured products into one local survey',async({p
  const home=page.locator('#v2HomeScreen');
  await home.locator('[data-v2-action="catalog"]').click();
  const items=[
-  ['frames',async()=>{await home.locator('[data-swing-field="gateWidthMm"]').fill('3500')}],
+  ['frames',async()=>{await home.locator('[data-swing-field="gateWidthMm"]').fill('3.5')}],
   ['sliding',async()=>{}],
   ['artGates',async()=>{await home.locator('[data-art-article="Арт.6"]').click();await home.locator('[data-art-option="installation"]').check()}],
   ['artFences',async()=>{await home.locator('[data-art-fence-field="count"]').fill('3')}],
@@ -1318,7 +1318,7 @@ test('all seven editors save configured products into one local survey',async({p
  await home.locator('[data-basket-edit]').nth(5).click();
  await expect(home.locator('[data-profile-field="sheetMode"]')).toHaveValue('continuous');
  await expect(home.locator('[data-profile-field="installationScope"]')).toHaveValue('excluded');
- await home.locator('[data-profile-field="lengthMm"]').fill('13000');
+ await home.locator('[data-profile-field="lengthMm"]').fill('13');
  await home.locator('[data-basket-add]').click();
  await home.locator('[data-basket-save]').click();
  await expect(dialog.locator('[data-saved-basket-line]').nth(5)).toContainText('13000');
@@ -1339,7 +1339,7 @@ test('removing the last line of a restored basket starts a new survey identity',
  await expect(home.locator('[data-basket-line]')).toHaveCount(0);
  await home.locator('[data-basket-back]').click();
  await home.locator('[data-v2-action="frames"]').click();
- await home.locator('[data-swing-field="gateWidthMm"]').fill('3900');
+ await home.locator('[data-swing-field="gateWidthMm"]').fill('3.9');
  await home.locator('[data-basket-add]').click();
  await home.locator('[data-basket-save]').click();
  await expect(dialog.locator('[data-saved-basket-line]')).toContainText('3900');
@@ -1379,7 +1379,7 @@ test('compact redesign keeps dimensions accessible and technical data collapsed 
  await home.locator('[data-basket-back]').click();
  await home.locator('[data-v2-action="profileFence"]').click();
  await expect(home.locator('[data-profile-plan]')).toBeHidden();
- await home.locator('[data-profile-field="lengthMm"]').fill('13000');
+ await home.locator('[data-profile-field="lengthMm"]').fill('13');
  await home.locator('[data-basket-add]').click();
  await home.locator('[data-basket-save]').click();
  const dialog=page.locator('#surveyDetailsDialog');
@@ -1429,7 +1429,7 @@ test('new object entry starts with product, creates no empty survey and resumes 
   await home.locator('[data-v2-action="sliding"]').click();
   await expect(home.locator('[data-product-add]')).toBeHidden();
   await expect(home.locator('[data-product-legacy]')).toBeHidden();
-  await home.locator('[data-product-field="widthMm"]').fill('4200');
+  await home.locator('[data-product-field="widthMm"]').fill('4.2');
   await home.locator('[data-basket-add]').click();
   await expect(home.locator('[data-basket-line]')).toHaveCount(1);
   expect(await count()).toBe(before);
@@ -1453,12 +1453,12 @@ test('seven input drafts recover without session storage and logout clears them'
   await login(page,'zamer');
   const home=page.locator('#v2HomeScreen');
   const cases=[
-    ['sliding','[data-product-field="widthMm"]','4200','[data-product-back]'],
-    ['frames','[data-swing-field="gateWidthMm"]','3500','[data-swing-back]'],
+    ['sliding','[data-product-field="widthMm"]','4.2','[data-product-back]'],
+    ['frames','[data-swing-field="gateWidthMm"]','3.5','[data-swing-back]'],
     ['artGates','[data-art-field="gateWidthMm"]','0','[data-art-back]'],
     ['artFences','[data-art-fence-field="count"]','3','[data-art-fence-back]'],
-    ['pickets','[data-picket-field="lengthMm"]','13500','[data-picket-back]'],
-    ['profileFence','[data-profile-field="lengthMm"]','14000','[data-profile-back]'],
+    ['pickets','[data-picket-field="lengthMm"]','13.5','[data-picket-back]'],
+    ['profileFence','[data-profile-field="lengthMm"]','14','[data-profile-back]'],
     ['canopy','[data-canopy-field="coverage"]','Профнастил','[data-canopy-back]']
   ];
   await home.locator('[data-v2-action="catalog"]').click();
@@ -1497,12 +1497,12 @@ test('seven input drafts recover without session storage and logout clears them'
 test('clear calculation resets all seven new editor types, including saved recovery',async({page})=>{
  test.setTimeout(90000);await login(page,'zamer');const home=page.locator('#v2HomeScreen');
  const cases=[
- ['sliding','[data-product-field="widthMm"]','4200','4000','[data-product-back]'],
- ['frames','[data-swing-field="gateWidthMm"]','3500','3400','[data-swing-back]'],
- ['artGates','[data-art-field="gateWidthMm"]','3800',null,'[data-art-back]'],
+ ['sliding','[data-product-field="widthMm"]','4.2','4','[data-product-back]'],
+ ['frames','[data-swing-field="gateWidthMm"]','3.5','3.4','[data-swing-back]'],
+ ['artGates','[data-art-field="gateWidthMm"]','3.8',null,'[data-art-back]'],
  ['artFences','[data-art-fence-field="count"]','3','1','[data-art-fence-back]'],
- ['pickets','[data-picket-field="lengthMm"]','13500','12000','[data-picket-back]'],
- ['profileFence','[data-profile-field="lengthMm"]','14000','12000','[data-profile-back]'],
+ ['pickets','[data-picket-field="lengthMm"]','13.5','12','[data-picket-back]'],
+ ['profileFence','[data-profile-field="lengthMm"]','14','12','[data-profile-back]'],
  ['canopy','[data-canopy-field="coverage"]','Профнастил',null,'[data-canopy-back]']
  ];
  await home.locator('[data-v2-action="catalog"]').click();
@@ -1519,14 +1519,14 @@ test('clear calculation resets all seven new editor types, including saved recov
  }
  await page.reload();await expect(home).toBeVisible();
  await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="sliding"]').click();
- await expect(home.locator('[data-product-field="widthMm"]')).toHaveValue('4000');
+ await expect(home.locator('[data-product-field="widthMm"]')).toHaveValue('4');
  await expect(home.locator('[data-editor-clear]')).toBeVisible();
 });
 
 test('clearing a basket preserves saved object and creates independent next identity',async({page})=>{
  await login(page,'zamer');const home=page.locator('#v2HomeScreen'),dialog=page.locator('#surveyDetailsDialog');
  await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="frames"]').click();
- await home.locator('[data-swing-field="gateWidthMm"]').fill('3700');await home.locator('[data-basket-add]').click();
+ await home.locator('[data-swing-field="gateWidthMm"]').fill('3.7');await home.locator('[data-basket-add]').click();
  await home.locator('[data-basket-save]').click();await expect(dialog.locator('[data-saved-basket-line]')).toContainText('3700');
  await dialog.locator('[data-restore-basket]').click();
  await home.locator('[data-basket-edit]').first().click();
@@ -1539,7 +1539,7 @@ test('clearing a basket preserves saved object and creates independent next iden
  await page.reload();await expect(home).toBeVisible();await home.locator('[data-v2-action="basket"]').click();
  await expect(home.locator('[data-basket-line]')).toHaveCount(0);
  await home.locator('[data-basket-back]').click();await home.locator('[data-v2-action="frames"]').click();
- await home.locator('[data-swing-field="gateWidthMm"]').fill('3900');await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+ await home.locator('[data-swing-field="gateWidthMm"]').fill('3.9');await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
  await expect(dialog.locator('[data-saved-basket-line]')).toContainText('3900');
  await page.locator('#closeDetailsBtn').click();await page.locator('.kd-v2-nav[data-screen="surveys"]').click();
  await expect(page.locator('#surveyList .survey-card')).toHaveCount(2);
@@ -1561,13 +1561,13 @@ test('system Back navigates within v2 and preserves new input, basket and sessio
  const url=page.url();
  await home.locator('[data-v2-action="quick"]').click();
  await home.locator('[data-v2-action="frames"]').click();
- await home.locator('[data-swing-field="gateWidthMm"]').fill('3650');
+ await home.locator('[data-swing-field="gateWidthMm"]').fill('3.65');
  await back();await expect(home.locator('.kd-v2-catalog-grid button')).toHaveCount(7);
  await home.locator('[data-v2-action="frames"]').click();
- await expect(home.locator('[data-swing-field="gateWidthMm"]')).toHaveValue('3650');
+ await expect(home.locator('[data-swing-field="gateWidthMm"]')).toHaveValue('3.65');
  await home.locator('[data-basket-add]').click();await expect(home.locator('[data-basket-line]')).toHaveCount(1);
- await home.locator('[data-basket-edit]').first().click();await home.locator('[data-swing-field="gateWidthMm"]').fill('3750');
- page.once('dialog',d=>d.dismiss());await back();await expect(home.locator('[data-swing-field="gateWidthMm"]')).toHaveValue('3750');
+ await home.locator('[data-basket-edit]').first().click();await home.locator('[data-swing-field="gateWidthMm"]').fill('3.75');
+ page.once('dialog',d=>d.dismiss());await back();await expect(home.locator('[data-swing-field="gateWidthMm"]')).toHaveValue('3.75');
  page.once('dialog',d=>d.accept());await back();await expect(home.locator('[data-basket-line]')).toContainText('3650');
  await back();await expect(home.locator('.kd-v2-workday')).toBeVisible();
  await home.locator('[data-v2-action="clients"]').click();await expect(page.locator('#clientsScreen')).toBeVisible();
@@ -1593,15 +1593,15 @@ test('offline multi-item basket and unapplied edit recover after session storage
  await context.setOffline(true);
  try{
   await home.locator('.kd-v2-start [data-v2-action="measure"]').click();await home.locator('[data-v2-action="frames"]').click();
-  await home.locator('[data-swing-field="gateWidthMm"]').fill('3650');await home.locator('[data-basket-add]').click();
-  await home.locator('[data-basket-back]').click();await home.locator('[data-v2-action="profileFence"]').click();await home.locator('[data-profile-field="lengthMm"]').fill('14000');await home.locator('[data-basket-add]').click();
-  await home.locator('[data-basket-edit]').first().click();await home.locator('[data-swing-field="gateWidthMm"]').fill('3750');
+  await home.locator('[data-swing-field="gateWidthMm"]').fill('3.65');await home.locator('[data-basket-add]').click();
+  await home.locator('[data-basket-back]').click();await home.locator('[data-v2-action="profileFence"]').click();await home.locator('[data-profile-field="lengthMm"]').fill('14');await home.locator('[data-basket-add]').click();
+  await home.locator('[data-basket-edit]').first().click();await home.locator('[data-swing-field="gateWidthMm"]').fill('3.75');
   const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>k.startsWith('kd-v2-basket-recovery-v2:')))));
   const before=await read();expect(before.items).toHaveLength(2);expect(before.edit.fields.gateWidthMm).toBe('3750');expect(before.items[0].draft.gateWidthMm).toBe('3650');
   await page.evaluate(()=>sessionStorage.clear());await page.reload({waitUntil:'domcontentloaded'});await expect(home).toBeVisible({timeout:20000});
   await expect(page.locator('#networkBadge')).toContainText('Офлайн');await home.locator('.kd-v2-start [data-v2-action="measure"]').click();
   await expect(home.locator('[data-basket-line]')).toHaveCount(2);await expect(home.locator('[data-basket-save]')).toHaveCount(0);
-  await home.locator('[data-basket-resume-edit]').click();await expect(home.locator('[data-swing-field="gateWidthMm"]')).toHaveValue('3750');
+  await home.locator('[data-basket-resume-edit]').click();await expect(home.locator('[data-swing-field="gateWidthMm"]')).toHaveValue('3.75');
   await home.locator('[data-basket-add]').click();await expect(home.locator('[data-basket-line]').first()).toContainText('3750');
   expect((await read()).id).toBe(before.id);await home.locator('[data-basket-save]').click();
   await expect(page.locator('#surveyDetailsDialog [data-saved-basket-line]')).toHaveCount(2);
@@ -1647,7 +1647,7 @@ test('stage 3 swing dimensions use calculated leaves, preserve clear openings an
  await dialog.locator('[data-swing-view="front"]').click();
  await expect(dialog.locator('[data-swing-front-views]')).toBeVisible();
  await dialog.locator('[data-restore-basket]').click();
- await home.locator('[data-basket-edit]').first().click();await home.locator('[data-swing-field="gateWidthMm"]').fill('3700');
+ await home.locator('[data-basket-edit]').first().click();await home.locator('[data-swing-field="gateWidthMm"]').fill('3.7');
  await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
  await dialog.locator('[data-saved-swing-drawing] summary').click();
  await expect(dialog.locator('[data-swing-opening="gate"]')).toContainText('3 700');
@@ -1667,7 +1667,7 @@ test('stage 3 sliding dimensions follow a saved draft across offline editing',as
  await context.setOffline(true);
  try{
   await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="sliding"]').click();
-  await home.locator('[data-product-field="widthMm"]').fill('4000');await home.locator('[data-product-field="heightMm"]').fill('1800');
+  await home.locator('[data-product-field="widthMm"]').fill('4');await home.locator('[data-product-field="heightMm"]').fill('1.8');
   await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
   const dialog=page.locator('#surveyDetailsDialog'),view=dialog.locator('[data-saved-sliding-drawing]');
   await view.locator('summary').click();
@@ -1677,7 +1677,7 @@ test('stage 3 sliding dimensions follow a saved draft across offline editing',as
   await expect(view.locator('[data-sliding-dimension="beam"] b')).toHaveText('6 000 мм');
   await expect(view.locator('[data-sliding-dimension-svg]')).toBeVisible();
   await dialog.locator('[data-restore-basket]').click();await home.locator('[data-basket-edit]').first().click();
-  await home.locator('[data-product-field="widthMm"]').fill('4500');await home.locator('[data-product-field="tail"]').selectOption('triangle');
+  await home.locator('[data-product-field="widthMm"]').fill('4.5');await home.locator('[data-product-field="tail"]').selectOption('triangle');
   await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
   await view.locator('summary').click();
   await expect(view.locator('[data-sliding-dimension="full"] b')).toHaveText('6 750 мм');
@@ -1714,10 +1714,10 @@ test('stage 3 forged dimensions retain exact catalogue identity and known suppor
  try{
   await home.locator('[data-v2-action="catalog"]').click();
   await home.locator('[data-v2-action="artGates"]').click();await home.locator('[data-art-article="Арт.6"]').click();
-  await home.locator('[data-art-field="gateWidthMm"]').fill('3851');await home.locator('[data-basket-add]').click();
+  await home.locator('[data-art-field="gateWidthMm"]').fill('3.851');await home.locator('[data-basket-add]').click();
   await home.locator('[data-basket-back]').click();await home.locator('[data-v2-action="artFences"]').click();
   await home.locator('[data-art-fence-field="article"]').fill('Тест секции');
-  await home.locator('[data-art-fence-field="sectionWidthMm"]').fill('1250');
+  await home.locator('[data-art-fence-field="sectionWidthMm"]').fill('1.25');
   await home.locator('[data-art-fence-field="count"]').fill('3');
   await home.locator('[data-art-fence-field="supportMode"]').selectOption('new');
   await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
@@ -1776,9 +1776,9 @@ test('stage 3 fence geometry preserves source span groups and opening positions 
  await context.setOffline(true);
  try{
   await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="pickets"]').click();
-  await home.locator('[data-picket-side="Б"]').click();await home.locator('[data-picket-field="lengthMm"]').fill('15000');
+  await home.locator('[data-picket-side="Б"]').click();await home.locator('[data-picket-field="lengthMm"]').fill('15');
   await home.locator('[data-basket-add]').click();await home.locator('[data-basket-back]').click();await home.locator('[data-v2-action="profileFence"]').click();
-  await home.locator('[data-profile-field="lengthMm"]').fill('14000');await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+  await home.locator('[data-profile-field="lengthMm"]').fill('14');await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
   const dialog=page.locator('#surveyDetailsDialog'),pickets=dialog.locator('[data-fence-kind="pickets"]'),profile=dialog.locator('[data-fence-kind="profileFence"]');
   await pickets.locator('summary').click();await expect(pickets.locator('[data-fence-dimension-side]')).toHaveCount(2);
   await expect(pickets.locator('[data-fence-dimension-side="Б"]')).toContainText('15 000');
@@ -1919,17 +1919,17 @@ test('stage 3 tapping a saved gate leaf or fence side opens existing editor offl
  try{
   await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="frames"]').click();await home.locator('[data-basket-add]').click();
   await home.locator('[data-basket-back]').click();await home.locator('[data-v2-action="pickets"]').click();
-  await home.locator('[data-picket-side="Б"]').click();await home.locator('[data-picket-field="lengthMm"]').fill('15000');await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+  await home.locator('[data-picket-side="Б"]').click();await home.locator('[data-picket-field="lengthMm"]').fill('15');await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
   const dialog=page.locator('#surveyDetailsDialog'),swing=dialog.locator('[data-saved-swing-drawing]'),fence=dialog.locator('[data-fence-kind="pickets"]');
   await expect(dialog).toBeVisible();const id=await swing.getAttribute('data-geometry-item');
   await swing.locator('summary').click();await swing.locator('[data-swing-front-views] [data-geometry-target="wicket"]').click();
   const wicket=home.locator('[data-swing-field="wicketWidthMm"]');await expect(wicket).toBeVisible();await expect(wicket).toBeFocused();
-  await wicket.fill('1100');await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+  await wicket.fill('1.1');await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
   await expect(dialog).toBeVisible();await expect(swing).toHaveAttribute('data-geometry-item',id);
   await swing.locator('summary').click();await expect(swing.locator('[data-swing-opening="wicket"]')).toContainText('1 100');
   await fence.locator('summary').click();await fence.locator('[data-fence-dimension-side="А"] [data-geometry-side-edit="main"]').click();
   await expect(home.locator('[data-picket-side="А"]')).toHaveAttribute('aria-pressed','true');
-  await home.locator('[data-picket-field="lengthMm"]').fill('13000');await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+  await home.locator('[data-picket-field="lengthMm"]').fill('13');await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
   await expect(dialog).toBeVisible();await fence.locator('summary').click();
   await expect(fence.locator('[data-fence-dimension-side="А"]')).toContainText('13 000');
   await expect(fence.locator('[data-fence-dimension-side="Б"]')).toContainText('15 000');
@@ -1952,7 +1952,7 @@ test('stage 3 live swing dimension views follow editor inputs before any survey 
   await expect(leaf).toHaveCount(3);await expect(leaf.first()).toHaveAttribute('data-width-mm','1670');
   await expect(details).not.toHaveAttribute('open','');
   await home.locator('[data-swing-advanced] summary').click();
-  await home.locator('[data-swing-field="gapMode"]').selectOption('excel');await width.fill('3651');
+  await home.locator('[data-swing-field="gapMode"]').selectOption('excel');await width.fill('3.651');
   await expect(leaf.nth(0)).toHaveAttribute('data-width-mm','1815.5');await expect(leaf.nth(1)).toHaveAttribute('data-width-mm','1815.5');
   await expect(leaf.first().locator('[data-swing-live-width]')).toHaveText('1 815,5');
   await details.locator('summary').first().click();await expect(sheet.locator('[data-swing-dimension-leaf]')).toHaveCount(3);
@@ -1963,10 +1963,10 @@ test('stage 3 live swing dimension views follow editor inputs before any survey 
    await expect(leaf.first()).toHaveAttribute('data-width-mm','1815.5');
    await expect(sheet.locator('[data-swing-dimension-leaf]').first()).toContainText('1 815,5');
   }
-  await sheet.locator('[data-swing-view="volume"]').click();await width.fill('3700');
+  await sheet.locator('[data-swing-view="volume"]').click();await width.fill('3.7');
   await expect(sheet.locator('[data-swing-volume-views]')).toBeVisible();await expect(sheet.locator('[data-swing-envelope-leaf]').first()).toContainText('1 840');
   await width.fill('0');await expect(sketch.locator('svg')).toHaveCount(0);await expect(sheet.locator('svg')).toHaveCount(0);await expect(sheet).toContainText('Эскиз недоступен');
-  await width.fill('3651');await expect(leaf.first()).toHaveAttribute('data-width-mm','1815.5');await expect(sheet.locator('[data-swing-dimension-leaf]').first()).toContainText('1 815,5');
+  await width.fill('3.651');await expect(leaf.first()).toHaveAttribute('data-width-mm','1815.5');await expect(sheet.locator('[data-swing-dimension-leaf]').first()).toContainText('1 815,5');
   await home.locator('[data-swing-field="product"]').selectOption('wicket');await expect(leaf).toHaveCount(1);await expect(leaf.first()).toHaveAttribute('data-width-mm','990');
   await home.locator('[data-swing-field="product"]').selectOption('set');await expect(leaf).toHaveCount(3);
   for(const w of [320,390,430,768,1280]){
@@ -1976,7 +1976,7 @@ test('stage 3 live swing dimension views follow editor inputs before any survey 
   await page.setViewportSize({width:390,height:844});
   await home.locator('[data-swing-back]').click();await page.locator('.kd-v2-nav[data-screen="surveys"]').click();await expect(page.locator('#surveyList .survey-card')).toHaveCount(0);
   await page.reload();await expect(home).toBeVisible({timeout:20000});await open();
-  await expect(width).toHaveValue('3651');await expect(leaf.first()).toHaveAttribute('data-width-mm','1815.5');
+  await expect(width).toHaveValue('3.651');await expect(leaf.first()).toHaveAttribute('data-width-mm','1815.5');
   await expect(details).not.toHaveAttribute('open','');
  }finally{await context.setOffline(false)}
 });
@@ -1993,21 +1993,21 @@ test('stage 3 sliding dimensions update in the existing editor offline without s
   await open();
   const sketch=home.locator('[data-product-sketch]'),details=home.locator('[data-sliding-live-details]'),sheet=details.locator('[data-sliding-live-sheet]');
   const width=home.locator('[data-product-field="widthMm"]'),height=home.locator('[data-product-field="heightMm"]');
-  await height.fill('1800');
+  await height.fill('1.8');
   await expect(sketch.locator('svg')).toBeVisible();await expect(sketch).toContainText('6 000 × 1 740 мм');
   await expect(details).not.toHaveAttribute('open','');
   await details.locator('summary').click();await expect(sheet.locator('[data-sliding-dimension="beam"] b')).toHaveText('6 000 мм');
-  await width.fill('4499');await expect(sheet.locator('[data-sliding-dimension="tail"] b')).toHaveText('1 501 мм');
-  await width.fill('4500');await expect(sketch).toContainText('6 750 × 1 740 мм');
+  await width.fill('4.499');await expect(sheet.locator('[data-sliding-dimension="tail"] b')).toHaveText('1 501 мм');
+  await width.fill('4.5');await expect(sketch).toContainText('6 750 × 1 740 мм');
   await expect(sheet.locator('[data-sliding-dimension="beam"] b')).toHaveText('7 000 мм');
   await home.locator('[data-product-field="tail"]').selectOption('triangle');await expect(sheet.locator('[data-sliding-dimension="tail-top"] b')).toHaveText('300 мм');
   await home.locator('[data-product-field="builtInWicket"]').check();await expect(sheet.locator('[data-sliding-dimension="wicket-width"] b')).toHaveText('1 000 мм');
   await width.fill('0');await expect(sketch.locator('svg')).toHaveCount(0);await expect(sheet.locator('svg')).toHaveCount(0);await expect(sheet).toContainText('Эскиз недоступен');
-  await width.fill('4500');await expect(sheet.locator('[data-sliding-dimension="full"] b')).toHaveText('6 750 мм');
+  await width.fill('4.5');await expect(sheet.locator('[data-sliding-dimension="full"] b')).toHaveText('6 750 мм');
   for(const w of [320,390,430,768,1280]){await page.setViewportSize({width:w,height:844});expect(await home.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)}
   await page.setViewportSize({width:390,height:844});await home.locator('[data-product-back]').click();await page.locator('.kd-v2-nav[data-screen="surveys"]').click();await expect(page.locator('#surveyList .survey-card')).toHaveCount(0);
   await page.reload();await expect(home).toBeVisible({timeout:20000});await open();
-  await expect(width).toHaveValue('4500');await expect(height).toHaveValue('1800');await expect(sketch).toContainText('6 750 × 1 740 мм');
+  await expect(width).toHaveValue('4.5');await expect(height).toHaveValue('1.8');await expect(sketch).toContainText('6 750 × 1 740 мм');
  }finally{await context.setOffline(false)}
 });
 
@@ -2022,12 +2022,12 @@ test('stage 3 live Art dimensions follow editor input offline without creating s
   await home.locator('[data-v2-action="artGates"]').click();await home.locator('[data-art-article="Арт.6"]').click();
   const gate=home.locator('[data-art-live-details]'),gateSheet=gate.locator('[data-art-live-sheet]'),gateWidth=home.locator('[data-art-field="gateWidthMm"]');
   await gate.locator('summary').click();await expect(gateSheet.locator('[data-art-envelope="Ворота"]')).toContainText('3 400');
-  await gateWidth.fill('3851');await expect(gateSheet.locator('[data-art-envelope="Ворота"]')).toContainText('3 851');
+  await gateWidth.fill('3.851');await expect(gateSheet.locator('[data-art-envelope="Ворота"]')).toContainText('3 851');
   await expect(gateSheet).toContainText('Не для производства');await expect(gateSheet.locator('img')).toHaveCount(0);
   await gateWidth.fill('0');await expect(gateSheet.locator('svg')).toHaveCount(0);await expect(gateSheet).toContainText('Эскиз недоступен');
-  await gateWidth.fill('3851');await home.locator('[data-art-back]').click();await home.locator('[data-v2-action="artFences"]').click();
+  await gateWidth.fill('3.851');await home.locator('[data-art-back]').click();await home.locator('[data-v2-action="artFences"]').click();
   const field=k=>home.locator('[data-art-fence-field="'+k+'"]'),fence=home.locator('[data-art-fence-live-details]'),sheet=fence.locator('[data-art-fence-live-sheet]');
-  await fence.locator('summary').click();await field('sectionWidthMm').fill('1250');await field('count').fill('3');
+  await fence.locator('summary').click();await field('sectionWidthMm').fill('1.25');await field('count').fill('3');
   await expect(sheet.locator('[data-art-dimension="outer"]')).toContainText('Нужны размеры готовых опор');
   await expect(home.locator('[data-art-fence-sketch] svg')).toHaveAttribute('aria-label',/расположение готовых опор неизвестно/);
   await expect(sheet.locator('svg')).toHaveCount(1);await field('supportMode').selectOption('new');
@@ -2038,8 +2038,8 @@ test('stage 3 live Art dimensions follow editor input offline without creating s
   await field('count').fill('3');
   for(const w of [320,390,430,768,1280]){await page.setViewportSize({width:w,height:844});expect(await home.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)}
   await page.setViewportSize({width:390,height:844});await home.locator('[data-art-fence-back]').click();await page.locator('.kd-v2-nav[data-screen="surveys"]').click();await expect(page.locator('#surveyList .survey-card')).toHaveCount(0);
-  await page.reload();await expect(home).toBeVisible({timeout:20000});await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="artFences"]').click();await expect(field('sectionWidthMm')).toHaveValue('1250');await expect(field('count')).toHaveValue('3');
-  await home.locator('[data-art-fence-back]').click();await home.locator('[data-v2-action="artGates"]').click();await expect(gateWidth).toHaveValue('3851');
+  await page.reload();await expect(home).toBeVisible({timeout:20000});await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="artFences"]').click();await expect(field('sectionWidthMm')).toHaveValue('1.25');await expect(field('count')).toHaveValue('3');
+  await home.locator('[data-art-fence-back]').click();await home.locator('[data-v2-action="artGates"]').click();await expect(gateWidth).toHaveValue('3.851');
  }finally{await context.setOffline(false)}
 });
 
@@ -2054,29 +2054,29 @@ test('stage 3 live fence dimensions update independent sides and sheet modes bef
   const pf=k=>home.locator('[data-picket-field="'+k+'"]'),pd=home.locator('[data-picket-live-details]'),ps=pd.locator('[data-picket-live-sheet]');
   await pd.locator('summary').click();
   await expect(ps.locator('[data-fence-dimension-side="А"]')).toContainText('12 000 мм');
-  await home.locator('[data-picket-side="Б"]').click();await pf('lengthMm').fill('15000');
+  await home.locator('[data-picket-side="Б"]').click();await pf('lengthMm').fill('15');
   await expect(ps.locator('[data-fence-dimension-side="Б"]')).toContainText('15 000 мм');
   await expect(ps.locator('[data-fence-dimension-side="А"]')).toContainText('12 000 мм');
   await home.locator('[data-picket-side="А"]').click();
   await home.getByText('Ворота и калитка на этой стороне',{exact:true}).click();
-  await pf('gateMm').fill('3400');await pf('wicketMm').fill('1000');await pf('openingStartMm').fill('1000');
+  await pf('gateMm').fill('3.4');await pf('wicketMm').fill('1');await pf('openingStartMm').fill('1');
   await expect(ps.locator('[data-fence-dimension-side="А"] [data-fence-edit="gate"]')).toHaveCount(1);
   await expect(ps.locator('[data-fence-dimension-side="А"]')).toContainText('Ворота 3 400 мм');
   await expect(ps.locator('[data-fence-dimension-side="А"]')).toContainText('порядок проёмов необходимо подтвердить');
   await pf('lengthMm').fill('0');await expect(ps.locator('svg')).toHaveCount(0);await expect(ps).toContainText('Эскиз недоступен');
-  await pf('lengthMm').fill('12000');await expect(ps.locator('svg')).toHaveCount(2);
+  await pf('lengthMm').fill('12');await expect(ps.locator('svg')).toHaveCount(2);
   await home.locator('[data-picket-back]').click();await home.locator('[data-v2-action="profileFence"]').click();
   const ff=k=>home.locator('[data-profile-field="'+k+'"]'),fd=home.locator('[data-profile-live-details]'),ss=fd.locator('[data-profile-live-sheet]');
   await fd.locator('summary').click();await expect(ss).toContainText('Листов к закупке 15');
   await ff('sheetMode').selectOption('continuous');await expect(ss).toContainText('Листов к закупке 11');
   await home.getByText('Листы и крепёж',{exact:true}).click();await ff('workingMm').fill('1300');
   await expect(ss.locator('svg')).toHaveCount(0);await ff('workingMm').fill('1140');await expect(ss.locator('svg')).toHaveCount(1);
-  await home.getByText('Ворота и калитка',{exact:true}).click();await ff('gateMm').fill('3400');await ff('wicketMm').fill('1000');await ff('openingStartMm').fill('1000');
+  await home.getByText('Ворота и калитка',{exact:true}).click();await ff('gateMm').fill('3.4');await ff('wicketMm').fill('1');await ff('openingStartMm').fill('1');
   await expect(ss).toContainText('Листов к закупке 7');await expect(ss.locator('[data-fence-edit="gate"]')).toHaveCount(1);
   for(const w of [320,390,430,768,1280]){await page.setViewportSize({width:w,height:844});expect(await home.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)}
   await page.setViewportSize({width:390,height:844});await home.locator('[data-profile-back]').click();await page.locator('.kd-v2-nav[data-screen="surveys"]').click();await expect(page.locator('#surveyList .survey-card')).toHaveCount(0);
-  await page.reload();await expect(home).toBeVisible({timeout:20000});await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="profileFence"]').click();await expect(ff('sheetMode')).toHaveValue('continuous');await expect(ff('gateMm')).toHaveValue('3400');
-  await home.locator('[data-profile-back]').click();await home.locator('[data-v2-action="pickets"]').click();await home.locator('[data-picket-side="Б"]').click();await expect(pf('lengthMm')).toHaveValue('15000');
+  await page.reload();await expect(home).toBeVisible({timeout:20000});await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="profileFence"]').click();await expect(ff('sheetMode')).toHaveValue('continuous');await expect(ff('gateMm')).toHaveValue('3.4');
+  await home.locator('[data-profile-back]').click();await home.locator('[data-v2-action="pickets"]').click();await home.locator('[data-picket-side="Б"]').click();await expect(pf('lengthMm')).toHaveValue('15');
  }finally{await context.setOffline(false)}
 });
 
@@ -2092,15 +2092,15 @@ test('stage 3 live canopy views use current calculated axes and recover without 
   const row=k=>s.locator('[data-canopy-dimension="'+k+'"] b');
   await d.locator('summary').click();await expect(s.locator('[data-canopy-dimension-view]')).toHaveCount(2);
   await expect(row('post-span')).toHaveText('3 400 мм');await expect(row('truss-width')).toHaveText('3 700 мм');await expect(row('roof-length')).toHaveText('8 800 мм');
-  await f('lengthMm').fill('9000');await expect(row('length')).toHaveText('9 000 мм');await expect(row('roof-length')).toHaveText('9 400 мм');
+  await f('lengthMm').fill('9');await expect(row('length')).toHaveText('9 000 мм');await expect(row('roof-length')).toHaveText('9 400 мм');
   await f('coverage').selectOption('Без покрытия');await expect(row('roof')).toHaveText('Без покрытия');await expect(row('roof-length')).toHaveCount(0);
   await home.getByText('Столбы и комплектация',{exact:true}).click();await f('existingPosts').fill('2');await expect(s).toContainText('Фактические координаты готовых опор не заданы');
   await f('lengthMm').fill('0');await expect(s.locator('svg')).toHaveCount(0);await expect(home.locator('[data-canopy-sketch] svg')).toHaveCount(0);await expect(s).toContainText('Эскиз недоступен');
-  await f('lengthMm').fill('9000');await expect(s.locator('svg')).toHaveCount(2);
+  await f('lengthMm').fill('9');await expect(s.locator('svg')).toHaveCount(2);
   for(const w of [320,390,430,768,1280]){await page.setViewportSize({width:w,height:844});expect(await home.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)}
   await page.setViewportSize({width:390,height:844});await home.locator('[data-canopy-back]').click();await page.locator('.kd-v2-nav[data-screen="surveys"]').click();await expect(page.locator('#surveyList .survey-card')).toHaveCount(0);
   await page.reload();await expect(home).toBeVisible({timeout:20000});await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="canopy"]').click();
-  await expect(f('lengthMm')).toHaveValue('9000');await expect(f('coverage')).toHaveValue('Без покрытия');await expect(f('existingPosts')).toHaveValue('2');
+  await expect(f('lengthMm')).toHaveValue('9');await expect(f('coverage')).toHaveValue('Без покрытия');await expect(f('existingPosts')).toHaveValue('2');
   await home.locator('[data-canopy-live-details] summary').click();await expect(row('length')).toHaveText('9 000 мм');
  }finally{await context.setOffline(false)}
 });
@@ -2136,13 +2136,13 @@ test('site placement is saved in the same offline basket and survey and restored
   await d.locator('summary').click();await expect(d.locator('[data-site-empty]')).toBeVisible();
   const select=d.locator('[data-site-side]');const options=await select.locator('option').evaluateAll(es=>es.map(e=>e.value));
   await select.selectOption(options[0]);await f('xMm').fill('0');await f('yMm').fill('0');await f('angleDeg').fill('0');await d.locator('[data-site-apply]').click();await expect(d.locator('[data-site-placed]')).toHaveCount(1);
-  await select.selectOption(options[1]);await f('xMm').fill('12000');await f('yMm').fill('0');await f('angleDeg').fill('360');await d.locator('[data-site-apply]').click();await expect(d.locator('[data-site-placed]')).toHaveCount(1);
+  await select.selectOption(options[1]);await f('xMm').fill('12');await f('yMm').fill('0');await f('angleDeg').fill('360');await d.locator('[data-site-apply]').click();await expect(d.locator('[data-site-placed]')).toHaveCount(1);
   await f('angleDeg').fill('90');await d.locator('[data-site-apply]').click();await expect(d.locator('[data-site-placed]')).toHaveCount(2);
   const stored=await page.evaluate(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>k.startsWith('kd-v2-basket-recovery-v2:')))));expect(stored.sitePlacements.map(p=>[p.xMm,p.yMm,p.angleDeg])).toEqual([[0,0,0],[12000,0,90]]);
   await home.locator('[data-basket-save]').click();const dialog=page.locator('#surveyDetailsDialog'),saved=dialog.locator('[data-saved-site-plan]');
   await saved.locator('summary').click();await expect(saved.locator('[data-site-placed]')).toHaveCount(2);
   await dialog.locator('[data-restore-basket]').click();await d.locator('summary').click();await expect(d.locator('[data-site-placed]')).toHaveCount(2);
-  await select.selectOption(options[1]);await expect(f('xMm')).toHaveValue('12000');await expect(f('angleDeg')).toHaveValue('90');
+  await select.selectOption(options[1]);await expect(f('xMm')).toHaveValue('12');await expect(f('angleDeg')).toHaveValue('90');
   await d.locator('[data-site-remove]').click();await expect(d.locator('[data-site-placed]')).toHaveCount(1);
   await home.locator('[data-basket-save]').click();await saved.locator('summary').click();await expect(saved.locator('[data-site-placed]')).toHaveCount(1);
  }finally{await context.setOffline(false)}
@@ -2156,19 +2156,19 @@ test('site plan opens the original side and opening fields and preserves other m
  try{
   await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="pickets"]').click();
   await home.locator('[data-picket-side="Б"]').click();await home.getByText('Ворота и калитка на этой стороне',{exact:true}).click();
-  const field=k=>home.locator('[data-picket-field="'+k+'"]');await field('gateMm').fill('3400');await field('openingStartMm').fill('1000');await home.locator('[data-basket-add]').click();
+  const field=k=>home.locator('[data-picket-field="'+k+'"]');await field('gateMm').fill('3.4');await field('openingStartMm').fill('1');await home.locator('[data-basket-add]').click();
   const plan=home.locator('[data-basket-site-plan]'),f=k=>plan.locator('[data-site-field="'+k+'"]'),select=plan.locator('[data-site-side]');
   await plan.locator('summary').click();await expect(select).toBeVisible();await expect.poll(()=>select.locator('option').count()).toBeGreaterThanOrEqual(2);const options=await select.locator('option').evaluateAll(es=>es.map(e=>e.value));
-  for(const [i,x,a] of [[0,'0','0'],[1,'12000','90']]){await select.selectOption(options[i]);await f('xMm').fill(x);await f('yMm').fill('0');await f('angleDeg').fill(a);await plan.locator('[data-site-apply]').click()}
+  for(const [i,x,a] of [[0,'0','0'],[1,'12','90']]){await select.selectOption(options[i]);await f('xMm').fill(x);await f('yMm').fill('0');await f('angleDeg').fill(a);await plan.locator('[data-site-apply]').click()}
   await expect(plan.locator('[data-site-placed]')).toHaveCount(2);
   await plan.locator('[data-site-edit-button="gate"][data-site-side-id="Б"]').click();
-  await expect(field('gateMm')).toBeFocused();await expect(field('gateMm')).toHaveValue('3400');
-  await field('gateMm').fill('3600');await home.locator('[data-basket-add]').click();await plan.locator('summary').click();
+  await expect(field('gateMm')).toBeFocused();await expect(field('gateMm')).toHaveValue('3.4');
+  await field('gateMm').fill('3.6');await home.locator('[data-basket-add]').click();await plan.locator('summary').click();
   await expect(plan.locator('[data-site-placed]')).toHaveCount(2);
   await home.locator('[data-basket-save]').click();const dialog=page.locator('#surveyDetailsDialog'),saved=dialog.locator('[data-saved-site-plan]');
   await saved.locator('summary').click();await expect(saved.locator('[data-site-edit="gate"][data-site-side-id="Б"]')).toHaveCount(1);
   await saved.locator('[data-site-edit-button="main"][data-site-side-id="А"]').click();await expect(field('lengthMm')).toBeFocused();
-  await field('lengthMm').fill('13000');await home.locator('[data-basket-add]').click();await plan.locator('summary').click();
+  await field('lengthMm').fill('13');await home.locator('[data-basket-add]').click();await plan.locator('summary').click();
   const stored=await page.evaluate(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>k.startsWith('kd-v2-basket-recovery-v2:')))));
   expect(stored.items).toHaveLength(1);expect(Number(stored.items[0].draft.sides['Б'].gateMm)).toBe(3600);expect(Number(stored.items[0].draft.sides['А'].lengthMm)).toBe(13000);
   expect(stored.sitePlacements.map(p=>[p.xMm,p.yMm,p.angleDeg])).toEqual([[0,0,0],[12000,0,90]]);

@@ -24,7 +24,7 @@ test('published phone sandbox has separate database, cache and no API writes',as
   await expect(home).toBeVisible({timeout:20000});
   await home.locator('[data-v2-action="quick"]').click();
   await home.locator('[data-v2-action="sliding"]').click();
-  await home.locator('[data-product-field="widthMm"]').fill('4200');
+  await home.locator('[data-product-field="widthMm"]').fill('4.2');
   await expect(home.locator('[data-product-total]')).toContainText('₽');
   await expect(home.getByText('Ориентировочная стоимость · не цена заказа',{exact:true})).toBeVisible();
   await expect(home).toContainText('Тарифы КД 2.0 не подтверждены.');
@@ -162,7 +162,7 @@ test('phone multi-product basket remains local, restores same survey, and blocks
  await expect(dialog.locator('[data-proposal-status]')).toContainText('Выпуск КП и ТЗ заблокирован');
  await dialog.locator('[data-restore-basket]').click();
  await home.locator('[data-basket-edit]').first().click();
- await home.locator('[data-swing-field="gateWidthMm"]').fill('3700');
+ await home.locator('[data-swing-field="gateWidthMm"]').fill('3.7');
  await home.locator('[data-basket-add]').click();
  await home.locator('[data-basket-save]').click();
  await expect(dialog.locator('[data-saved-basket-line]').first()).toContainText('3700');
@@ -190,11 +190,11 @@ test('phone acceptance: offline cold tab after simulated seven days retains one 
  await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller)),{timeout:15000}).toBe(true);
  await home.locator('.kd-v2-start [data-v2-action="measure"]').click();
  await home.locator('[data-v2-action="frames"]').click();
- await home.locator('[data-swing-field="gateWidthMm"]').fill('3650');
+ await home.locator('[data-swing-field="gateWidthMm"]').fill('3.65');
  await home.locator('[data-basket-add]').click();
  await home.locator('[data-basket-back]').click();await home.locator('[data-v2-action="profileFence"]').click();
- await home.locator('[data-profile-field="lengthMm"]').fill('14000');await home.locator('[data-basket-add]').click();
- await home.locator('[data-basket-edit]').first().click();await home.locator('[data-swing-field="gateWidthMm"]').fill('3750');
+ await home.locator('[data-profile-field="lengthMm"]').fill('14');await home.locator('[data-basket-add]').click();
+ await home.locator('[data-basket-edit]').first().click();await home.locator('[data-swing-field="gateWidthMm"]').fill('3.75');
  const read=page=>page.evaluate(()=>JSON.parse(localStorage.getItem('kd-v2-phone-demo:kd-v2-basket-recovery-v2:emp_surveyor')));
  const before=await read(page);
  expect(before.items).toHaveLength(2);expect(before.edit.fields.gateWidthMm).toBe('3750');
@@ -215,7 +215,7 @@ test('phone acceptance: offline cold tab after simulated seven days retains one 
   await restored.locator('.kd-v2-start [data-v2-action="measure"]').click();
   await expect(restored.locator('[data-basket-line]')).toHaveCount(2);
   await restored.locator('[data-basket-resume-edit]').click();
-  await expect(restored.locator('[data-swing-field="gateWidthMm"]')).toHaveValue('3750');
+  await expect(restored.locator('[data-swing-field="gateWidthMm"]')).toHaveValue('3.75');
   await restored.locator('[data-basket-add]').click();await restored.locator('[data-basket-save]').click();
   await expect(reopened.locator('#surveyDetailsDialog [data-saved-basket-line]')).toHaveCount(2);
   const rows=await reopened.evaluate(async()=>{
@@ -454,4 +454,22 @@ test('stale recovered survey basket cannot overwrite a newer saved version',asyn
  await expect(home.locator('[data-basket-save]')).toBeVisible();
  const recovered=await page.evaluate(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>k.includes('kd-v2-basket-recovery-v2:')))));
  expect(recovered.id).toBe(saved.id.slice('sv-basket-'.length));expect(recovered.baseUpdatedAt).toBe(saved.base);
+});
+
+
+test('metre inputs accept comma and dot and persist exact millimetres',async({page})=>{
+ await page.goto('/kuznechny-dvorik-gates/kd-v2/');
+ await expect(page.locator('#loginForm button[type=submit]')).toBeEnabled({timeout:20000});
+ await page.locator('#loginInput').fill('zamer');await page.locator('#passwordInput').fill('1234');await page.locator('#loginForm button[type=submit]').click();
+ const home=page.locator('#v2HomeScreen');await expect(home).toBeVisible({timeout:20000});
+ await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="frames"]').click();
+ const w=home.locator('[data-swing-field="gateWidthMm"]'),h=home.locator('[data-swing-field="gateHeightMm"]');
+ await expect(w).toHaveValue('3.4');await expect(w).toHaveAttribute('inputmode','decimal');await expect(w.locator('..')).toContainText('Проём ворот, м');
+ await w.fill('3,651');await h.fill('1.8');await expect(home.locator('[data-swing-errors]')).toHaveText('');
+ await w.fill('3.6519');await expect(home.locator('[data-swing-errors]')).not.toHaveText('');
+ await w.fill('3,651');await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+ const detail=page.locator('#surveyDetailsDialog');await expect(detail).toBeVisible();
+ const stored=await page.evaluate(async()=>{const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('kd-v2-phone-demo-v1');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});try{return await new Promise((resolve,reject)=>{const r=db.transaction('surveys').objectStore('surveys').getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}finally{db.close()}});
+ expect(stored).toHaveLength(1);expect(Number(stored[0].configuration.basketDraft.items[0].draft.gateWidthMm)).toBe(3651);
+ await detail.locator('[data-restore-basket]').click();await home.locator('[data-basket-edit]').first().click();await expect(w).toHaveValue('3.651');
 });

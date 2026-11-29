@@ -1,3 +1,5 @@
+import {formatMetres,parseMetres,dimensionInputAttrs,displayDimension,readDimension} from './v2-dimension-units.js';
+const METRE_FIELDS=["gateWidthMm","gateHeightMm","wicketWidthMm","wicketHeightMm"];
 import {simpleGateGeometry,simpleGateFill,simpleGateExtras} from './simple-gate-engine.js';
 import {calculatedSwingEnvelope} from './3d-gate-frame.js';
 // Serial unfilled swing frames. Dimensions are clear openings between posts.
@@ -18,7 +20,7 @@ export function swingFramePlan(input={}){
   if(!['separate','builtIn'].includes(state.wicketType))errors.push('Выберите тип калитки.');
   if(built&&(state.product!=='set'||state.diagonal!=='40x25x2'))errors.push('Встроенная калитка доступна только в комплекте по схеме Excel.');
   for(const [enabled,w,h,gap] of [[gate,'gateWidthMm','gateHeightMm',60],[wicket,'wicketWidthMm','wicketHeightMm',40]]){
-    if(enabled&&(!int(state[w])||Number(state[w])<=gap||!int(state[h])||Number(state[h])<=80))errors.push('Укажите положительные целые размеры в мм с учётом зазоров и профиля.');
+    if(enabled&&(!int(state[w])||Number(state[w])<=gap||!int(state[h])||Number(state[h])<=80))errors.push('Укажите положительные размеры с точностью до 0,001 м, с учётом зазоров и профиля.');
   }
   if(!['60x40x2','40x40x2','40x25x2'].includes(state.profile)||!['excel','sideClearance'].includes(state.gapMode))errors.push('Выберите профиль и зазоры.');
   if(state.product!=='set'&&state.profile!=='40x25x2')errors.push('Профили 60×40 и 40×40 пока проверены только для комплекта.');
@@ -137,7 +139,7 @@ function renderSwingDimensionSheet(root,modelSource){
     }
   }catch(error){const p=document.createElement('p');p.setAttribute('role','status');p.textContent='Эскиз недоступен: '+error.message;root.append(p)}
 }
-const num=(k,title)=>'<label><span>'+title+'</span><input type="number" min="1" step="1" inputmode="numeric" data-swing-field="'+k+'"></label>';
+const num=(k,title)=>'<label><span>'+(METRE_FIELDS.includes(k)?title.replace('мм','м'):title)+'</span><input '+dimensionInputAttrs(METRE_FIELDS.includes(k),'type="number" min="1" step="1" inputmode="numeric"')+' data-swing-field="'+k+'"></label>';
 const check=(k,title)=>'<label class="kd-product-check"><input type="checkbox" data-swing-field="'+k+'"><span>'+title+'</span></label>';
 const fmt=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(n);
 function diagram(model){
@@ -184,7 +186,7 @@ export function mountSwingFrameEditor(root,{draft,onDraft,onBack,onReset,onQuote
     '<div class="kd-v2-card" data-swing-price><small>Цена — после утверждения тарифов</small></div>'+
     (onQuote?'<div class="kd-v2-card"><b>ТЕСТОВЫЙ РЕЖИМ</b><p class="kd-v2-note">Условные тарифы, не коммерческое предложение. Фурнитура по полной комплектации Excel. Только новый тестовый замер.</p><button type="button" class="kd-v2-action" data-swing-demo-quote>Рассчитать на условных тарифах</button><div data-swing-demo-result role="status"></div><button type="button" class="kd-v2-action primary" data-swing-demo-save hidden>Сохранить новый тестовый замер</button></div>':'')+
     '<button type="button" class="kd-v2-action" data-swing-reset>Сбросить параметры</button></section>';
-  for(const el of root.querySelectorAll('[data-swing-field]')){const k=el.dataset.swingField;if(el.type==='checkbox')el.checked=state[k];else el.value=state[k];}
+  for(const el of root.querySelectorAll('[data-swing-field]')){const k=el.dataset.swingField;if(el.type==='checkbox')el.checked=state[k];else el.value=displayDimension(k,state[k],METRE_FIELDS);}
   const liveDetails=root.querySelector('[data-swing-live-details]'),liveSheet=root.querySelector('[data-swing-live-sheet]');
   let currentPlan=null;
   const renderLiveSheet=()=>{
@@ -250,7 +252,7 @@ export function mountSwingFrameEditor(root,{draft,onDraft,onBack,onReset,onQuote
   root.addEventListener('input',e=>{
     const el=e.target,k=el.dataset.swingField;if(!Object.hasOwn(SWING_DEFAULTS,k))return;
     clearDemo();
-    state[k]=el.type==='checkbox'?el.checked:el.value;
+    state[k]=el.type==='checkbox'?el.checked:readDimension(k,el.value,METRE_FIELDS);
     if(state.product!=='set'||state.diagonal!=='40x25x2'){state.wicketType='separate';root.querySelector('[data-swing-field="wicketType"]').value='separate'}
     if(k==='wicketType'||k==='product'||k==='diagonal'){
       if((state.wicketType==='builtIn'&& !['none','builtIn'].includes(state.installation))||(state.wicketType!=='builtIn'&&state.installation==='builtIn')){state.installation='none';root.querySelector('[data-swing-field="installation"]').value='none'}
