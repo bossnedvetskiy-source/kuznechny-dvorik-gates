@@ -68,8 +68,8 @@ test('phone swing preview supports real dimensions and isolates synthetic quote 
   await expect(home).toBeVisible({timeout:20000});
   await home.locator('[data-v2-action="catalog"]').click();
   await home.locator('[data-v2-action="frames"]').click();
-  await home.locator('[data-swing-field="profile"]').selectOption('60x40x2');
-  await home.locator('[data-swing-field="gapMode"]').selectOption('excel');
+  if(!await home.locator('[data-swing-advanced]').evaluate(el=>el.open))await home.locator('[data-swing-advanced]>summary').click();  await home.locator('[data-swing-field="profile"]').selectOption('60x40x2');
+  if(!await home.locator('[data-swing-advanced]').evaluate(el=>el.open))await home.locator('[data-swing-advanced]>summary').click();  await home.locator('[data-swing-field="gapMode"]').selectOption('excel');
   await home.locator('[data-swing-field="wicketType"]').selectOption('builtIn');
   await home.locator('[data-swing-field="fill"]').selectOption('sheet');
   await expect(home.locator('[data-swing-fill-plan]')).toContainText('6,48');
@@ -154,7 +154,7 @@ test('phone multi-product basket remains local, restores same survey, and blocks
  await home.locator('[data-basket-save]').click();
  const dialog=page.locator('#surveyDetailsDialog');
  await expect(dialog).toBeVisible();
- await dialog.getByText('Подготовка комплектации для предложения',{exact:true}).click();
+ await dialog.getByText('Комплектация',{exact:true}).click();
  await expect(dialog.locator('[data-proposal-line]')).toHaveCount(2);
  await expect(dialog.locator('[data-proposal-quote]')).toBeDisabled();
  await expect(dialog.locator('[data-proposal-status]')).toContainText('Выпуск КП и ТЗ заблокирован');
