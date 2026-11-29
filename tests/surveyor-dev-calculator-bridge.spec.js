@@ -1,6 +1,6 @@
 import {test, expect} from '@playwright/test';
 
-test.use({viewport:{width:390,height:844}});
+test.use({viewport:{width:390,height:844},...(process.env.KD_BRIDGE_NO_SW==='1'?{serviceWorkers:'block'}:{})});
 
 test('gate calculator result returns into the same survey card', async ({page}) => {
   test.setTimeout(90000); // Real gate catalog can take longer on cold mobile navigation.

@@ -522,6 +522,28 @@
         <button type="button" class="kd-save" id="kdSurveyorBridgeSave">${editState ? 'Сохранить изменения' : 'Добавить в замер'}</button>
       </div>`;
     document.body.append(bar);
+    // A pending snapshot is not yet a committed survey. Reuse its ID on
+    // retry instead of adding another calculation after an interrupted return.
+    let pendingReturn=null,returnTimer;
+    const retryButton=document.createElement('button');
+    retryButton.type='button';retryButton.className='kd-save';retryButton.id='kdSurveyorBridgeRetry';
+    retryButton.textContent='Открыть замер повторно';retryButton.hidden=true;bar.append(retryButton);
+    function pendingSnapshot(){
+      try{return JSON.parse(localStorage.getItem(TRANSFER_KEY)||'null')}catch{return null}
+    }
+    function returnPending(){
+      if(!pendingReturn)return;
+      clearTimeout(returnTimer);
+      retryButton.hidden=true;
+      showMessage('Расчёт ожидает записи в замер. Возвращаемся…');
+      returnTimer=setTimeout(()=>{
+        retryButton.hidden=false;
+        showMessage('Расчёт сохранён во временном хранилище. Если переход не состоялся, откройте замер повторно.',true);
+      },3000);
+      setTimeout(() => { location.href = returnUrl(); }, 120);
+    }
+    retryButton.onclick=returnPending;
+    window.addEventListener('pagehide',()=>clearTimeout(returnTimer),{once:true});
 
     if (calculatorType === 'canopy') {
       const form = document.querySelector('.client-controls');
@@ -723,12 +745,19 @@
     document.getElementById('kdSurveyorBridgeSave')?.addEventListener('click', async event => {
       const button = event.currentTarget;
       if (button?.disabled) return;
+      if(pendingReturn){returnPending();return}
       if (button) {
         button.disabled = true;
         button.textContent = editState ? 'Сохраняем…' : 'Добавляем…';
       }
       showMessage('Проверяем расчёт…');
       try {
+        const previous=pendingSnapshot();
+        if(previous?.calculation?.id){
+          if(previous.surveyId!==surveyId||previous.calculation.type!==calculatorType)
+            throw Error('Есть несохранённый расчёт другого замера. Сначала откройте приложение и завершите его сохранение.');
+          pendingReturn=previous;returnPending();return;
+        }
         const calc = await takeSnapshot();
         const now = new Date().toISOString();
         const transfer = {
@@ -743,8 +772,8 @@
         };
         localStorage.setItem(TRANSFER_KEY, JSON.stringify(transfer));
         if (editState) localStorage.removeItem(EDIT_KEY);
-        showMessage(`${editState ? 'Изменения сохранены' : 'Сохранено'} · ${money(calc.total)}`);
-        setTimeout(() => { location.href = returnUrl(); }, 120);
+        pendingReturn=transfer;
+        returnPending();
       } catch (error) {
         showMessage(error?.message || 'Не удалось сохранить расчёт', true);
         if (button) {

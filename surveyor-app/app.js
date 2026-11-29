@@ -1901,8 +1901,18 @@ async function consumeCalculationTransfer() {
   survey.updatedAt = new Date().toISOString();
   survey.syncState = API_ENABLED ? 'pending' : 'local';
   survey.schemaVersion = Math.max(4, Number(survey.schemaVersion)||0);
-  await idbPut('surveys', survey);
-  try { localStorage.removeItem(CALC_TRANSFER_KEY); } catch {}
+  // Clear the pending transfer only after the IndexedDB transaction commits.
+  await new Promise((resolve,reject)=>{
+    const transaction=db.transaction('surveys','readwrite');
+    transaction.oncomplete=()=>resolve();
+    transaction.onabort=()=>reject(transaction.error||Error('Запись расчёта прервана'));
+    transaction.onerror=()=>reject(transaction.error||Error('Не удалось записать расчёт'));
+    transaction.objectStore('surveys').put(survey);
+  });
+  try {
+    const pending=JSON.parse(localStorage.getItem(CALC_TRANSFER_KEY)||'null');
+    if(pending?.surveyId===transfer.surveyId&&pending.calculation?.id===transfer.calculation.id&&pending.calculation?.updatedAt===transfer.calculation.updatedAt)localStorage.removeItem(CALC_TRANSFER_KEY);
+  } catch {}
   showToast('Расчёт добавлен в замер');
   if (API_ENABLED && navigator.onLine) syncNow({silent:true});
   return survey.id;
