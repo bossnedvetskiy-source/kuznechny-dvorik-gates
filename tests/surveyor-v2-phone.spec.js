@@ -26,6 +26,8 @@ test('published phone sandbox has separate database, cache and no API writes',as
   await home.locator('[data-v2-action="sliding"]').click();
   await home.locator('[data-product-field="widthMm"]').fill('4200');
   await expect(home.locator('[data-product-total]')).toContainText('₽');
+  await expect(home.getByText('Ориентировочная стоимость · не цена заказа',{exact:true})).toBeVisible();
+  await expect(home).toContainText('Тарифы КД 2.0 не подтверждены.');
   await home.locator('[data-product-add]').click();
   await expect(home.locator('[data-product-target] option')).toHaveCount(1);
   await home.locator('[data-product-confirm]').click();
@@ -240,6 +242,10 @@ test('phone marketing ledger survives a cold offline start after simulated seven
  await expect.poll(()=>page.evaluate(async()=>Boolean((await navigator.serviceWorker.getRegistration('./'))?.active)),{timeout:20000}).toBe(true);
  await page.reload();await expect(home).toBeVisible({timeout:20000});
  await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller)),{timeout:15000}).toBe(true);
+ await expect(home.locator('[data-owner-kpi]')).toHaveCount(4);
+ await expect(home.locator('[data-owner-kpi] strong[aria-label="Нет подтверждённых данных"]')).toHaveCount(4);
+ await expect(home.locator('[data-owner-kpi-status]')).toContainText('Знак «—» не означает ноль.');
+ await expect(home.getByText('Требует внимания',{exact:true})).toHaveCount(0);
  await home.locator('.kd-v2-tile[data-v2-action="ads"]').click();
  const board=page.locator('[data-marketing-board]');await board.locator('[data-marketing-tab="quality"]').click();await board.locator('[data-marketing-create]').click();
  await expect(board.locator('[data-quality-counts]')).toContainText('Открытые: 0');

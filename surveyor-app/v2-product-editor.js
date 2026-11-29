@@ -124,7 +124,7 @@ const check=(key,label)=>'<label class="kd-product-check"><input type="checkbox"
 export function mountProductEditor(root,{onBack,onLegacy,draft,onDraft,onReset,listTargets,onSave}={}){
   let state={...SLIDING_DEFAULTS,...draft};
   root.innerHTML='<section class="kd-product-editor" aria-label="Быстрый расчёт откатных ворот">'+
-    '<button type="button" class="kd-v2-action" data-product-back>← К каталогу</button><h3>Откатные ворота</h3><p class="kd-v2-note">Предварительная цена по действующим формулам · без заказа и контактов. Габариты предварительные.</p>'+
+    '<button type="button" class="kd-v2-action" data-product-back>← К каталогу</button><h3>Откатные ворота</h3><p class="kd-v2-note">Расчёт по прежнему калькулятору · без заказа и контактов. Тарифы КД 2.0 не подтверждены. Габариты предварительные.</p>'+
     '<div class="kd-v2-card"><div class="kd-product-sketch" data-product-sketch></div><div class="kd-product-grid">'+
     number('widthMm','Ширина проёма, мм',500)+number('heightMm','Высота, мм',500)+
     select('frame','Тип каркаса',[['prof','Под профнастил'],['vertical','Вертикальный штакетник'],['horizontal','Горизонтальный штакетник'],['jalousie','Под жалюзи']])+
@@ -137,7 +137,7 @@ export function mountProductEditor(root,{onBack,onLegacy,draft,onDraft,onReset,l
     '<div class="kd-v2-card" data-product-targets hidden><label><span>Куда сохранить расчёт</span><select data-product-target></select></label><button type="button" class="kd-v2-action primary" data-product-confirm>Сохранить расчёт</button><button type="button" class="kd-v2-action" data-product-cancel>Отмена</button><p data-product-save-status role="status"></p></div>'+
     '<button type="button" class="kd-v2-action" data-product-legacy>Открыть действующий замер отдельно</button>'+
     '<button type="button" class="kd-v2-action" data-product-reset>Новый расчёт · сбросить параметры</button>'+
-    '<div class="kd-product-total kd-v2-card"><small>Предварительная стоимость</small><strong data-product-total aria-live="polite">—</strong></div></section>';
+    '<div class="kd-product-total kd-v2-card"><small>Ориентировочная стоимость · не цена заказа</small><strong data-product-total aria-live="polite">—</strong></div></section>';
   const fields=[...root.querySelectorAll('[data-product-field]')];
   for(const el of fields){const k=el.dataset.productField;if(el.type==='checkbox')el.checked=state[k];else el.value=state[k];}
   let saving=false,currentQuote=null;
