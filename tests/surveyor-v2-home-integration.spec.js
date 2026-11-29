@@ -2138,3 +2138,32 @@ test('site placement is saved in the same offline basket and survey and restored
   await home.locator('[data-basket-save]').click();await saved.locator('summary').click();await expect(saved.locator('[data-site-placed]')).toHaveCount(1);
  }finally{await context.setOffline(false)}
 });
+
+test('site plan opens the original side and opening fields and preserves other measured placements',async({page,context})=>{
+ test.setTimeout(90000);await login(page,'zamer');const home=page.locator('#v2HomeScreen');
+ await expect.poll(()=>page.evaluate(async()=>Boolean((await navigator.serviceWorker.getRegistration('./'))?.active)),{timeout:20000}).toBe(true);
+ await page.reload();await expect(home).toBeVisible({timeout:20000});await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller)),{timeout:15000}).toBe(true);
+ await context.setOffline(true);
+ try{
+  await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="pickets"]').click();
+  await home.locator('[data-picket-side="Б"]').click();await home.getByText('Ворота и калитка на этой стороне',{exact:true}).click();
+  const field=k=>home.locator('[data-picket-field="'+k+'"]');await field('gateMm').fill('3400');await field('openingStartMm').fill('1000');await home.locator('[data-basket-add]').click();
+  const plan=home.locator('[data-basket-site-plan]'),f=k=>plan.locator('[data-site-field="'+k+'"]'),select=plan.locator('[data-site-side]');
+  await plan.locator('summary').click();const options=await select.locator('option').evaluateAll(es=>es.map(e=>e.value));
+  for(const [i,x,a] of [[0,'0','0'],[1,'12000','90']]){await select.selectOption(options[i]);await f('xMm').fill(x);await f('yMm').fill('0');await f('angleDeg').fill(a);await plan.locator('[data-site-apply]').click()}
+  await expect(plan.locator('[data-site-placed]')).toHaveCount(2);
+  await plan.locator('[data-site-edit-button="gate"][data-site-side-id="Б"]').click();
+  await expect(field('gateMm')).toBeFocused();await expect(field('gateMm')).toHaveValue('3400');
+  await field('gateMm').fill('3600');await home.locator('[data-basket-add]').click();await plan.locator('summary').click();
+  await expect(plan.locator('[data-site-placed]')).toHaveCount(2);
+  await home.locator('[data-basket-save]').click();const dialog=page.locator('#surveyDetailsDialog'),saved=dialog.locator('[data-saved-site-plan]');
+  await saved.locator('summary').click();await expect(saved.locator('[data-site-edit="gate"][data-site-side-id="Б"]')).toHaveCount(1);
+  await saved.locator('[data-site-edit-button="main"][data-site-side-id="А"]').click();await expect(field('lengthMm')).toBeFocused();
+  await field('lengthMm').fill('13000');await home.locator('[data-basket-add]').click();await plan.locator('summary').click();
+  const stored=await page.evaluate(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>k.startsWith('kd-v2-basket-recovery-v2:')))));
+  expect(stored.items).toHaveLength(1);expect(Number(stored.items[0].draft.sides['Б'].gateMm)).toBe(3600);expect(Number(stored.items[0].draft.sides['А'].lengthMm)).toBe(13000);
+  expect(stored.sitePlacements.map(p=>[p.xMm,p.yMm,p.angleDeg])).toEqual([[0,0,0],[12000,0,90]]);
+  await home.locator('[data-basket-save]').click();await saved.locator('summary').click();await expect(saved.locator('[data-site-placed]').first()).toContainText('13 000');
+  await expect(dialog.locator('[data-saved-basket-line]')).toHaveCount(1);
+ }finally{await context.setOffline(false)}
+});

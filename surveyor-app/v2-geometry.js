@@ -64,10 +64,14 @@ const editFields={
  profileFence:{main:['[data-profile-field="lengthMm"]','Размеры стороны'],gate:['[data-profile-field="gateMm"]','Проём ворот'],wicket:['[data-profile-field="wicketMm"]','Проём калитки'],post:['[data-profile-field="post"]','Тип опор стороны'],openingPost:['[data-profile-field="openingPost"]','Тип опор проёмов']},
  canopy:{main:['[data-canopy-field="widthMm"]','Ширина по опорам'],length:['[data-canopy-field="lengthMm"]','Длина навеса']}
 };
+export function geometryEditTarget(itemId,kind,key,sideId=null){
+ const field=Object.hasOwn(editFields,kind)&&Object.hasOwn(editFields[kind],key)?editFields[kind][key]:null;
+ return field?{itemId,kind,sideId:kind==='pickets'?sideId:null,selector:field[0],label:field[1]}:null;
+}
 function attachGeometryEdits(content,source,onEdit){
  const {id,kind,draft}=source,fields=editFields[kind];
  const active=kind==='pickets'?draft.active:null;
- function target(key,sideId=active){const field=fields[key];return field?{itemId:id,kind,sideId,selector:field[0],label:field[1]}:null}
+ function target(key,sideId=active){return geometryEditTarget(id,kind,key,sideId)}
  function button(key,sideId,label){
   const t=target(key,sideId),b=document.createElement('button');b.type='button';b.className='btn btn-secondary';b.style.minHeight='44px';b.textContent=label||t.label;b.onclick=()=>onEdit(t);return b;
  }

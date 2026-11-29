@@ -1,4 +1,4 @@
-import {objectGeometryManifest} from './v2-geometry.js';
+import {objectGeometryManifest,geometryEditTarget} from './v2-geometry.js';
 // Site axes: +X right, +Y up in plan; 0 degrees +X, CCW positive.
 // All local lengths are derived; placements never override them.
 // Explicit surveyed reference point and direction required for each side.
@@ -47,7 +47,7 @@ export function retainSitePlacements(items,placements=[]){
  return normalizeSitePlacements(items,valid);
 }
 const fmt=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(n);
-export function mountSitePlan(root,items,placements=[]){
+export function mountSitePlan(root,items,placements=[],{onEdit=null}={}){
  root.replaceChildren();
  const el=(parent,tag,value)=>{const e=document.createElement(tag);e.textContent=value;parent.append(e);return e};
  try{
@@ -59,18 +59,31 @@ export function mountSitePlan(root,items,placements=[]){
    const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
    const scale=Math.min(336/Math.max(1,maxX-minX),216/Math.max(1,maxY-minY));
    const x=v=>210+(v-(minX+maxX)/2)*scale,y=v=>150-(v-(minY+maxY)/2)*scale;
-   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.dataset.sitePlan='';svg.setAttribute('viewBox','0 0 420 300');svg.setAttribute('role','img');svg.setAttribute('aria-label','План явно привязанных сторон, вид сверху');svg.style.cssText='display:block;width:100%;height:auto;background:white';root.append(svg);
+   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.dataset.sitePlan='';svg.setAttribute('viewBox','0 0 420 300');svg.setAttribute('role',onEdit?'group':'img');svg.setAttribute('aria-label','План явно привязанных сторон, вид сверху');svg.style.cssText='display:block;width:100%;height:auto;background:white';root.append(svg);
    const node=(tag,attrs,value)=>{const e=document.createElementNS(svg.namespaceURI,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));if(value!==undefined)e.textContent=value;svg.append(e);return e};
    const line=(p,q,attrs)=>node('line',{x1:x(p.xMm),y1:y(p.yMm),x2:x(q.xMm),y2:y(q.yMm),...attrs});
+   const editLine=(s,p,key,attrs)=>{
+    const visible=line(p.from,p.to,attrs),t=onEdit&&geometryEditTarget(s.itemId,s.kind,key,s.sideId);
+    if(t){
+     const hit=line(p.from,p.to,{stroke:'transparent','stroke-width':14,'pointer-events':'stroke','data-site-edit':key,'data-site-item':s.itemId,'data-site-side-id':s.sideId});
+     hit.style.cursor='pointer';hit.setAttribute('aria-hidden','true');hit.onclick=()=>onEdit(t);
+     visible.setAttribute('pointer-events','none');
+    }
+   };
    for(const s of m.placed){
-    for(const p of s.spans)line(p.from,p.to,{stroke:'#475569','stroke-width':3,'data-site-role':'span'});
-    for(const p of s.posts)line(p.from,p.to,{stroke:'#334155','stroke-width':5,'data-site-role':'post'});
-    for(const o of s.openings)line(o.from,o.to,{stroke:'#2563eb','stroke-width':3,'stroke-dasharray':'5 3','data-site-role':o.role});
+    for(const p of s.spans)editLine(s,p,'main',{stroke:'#475569','stroke-width':3,'data-site-role':'span'});
+    for(const p of s.posts)editLine(s,p,p.role==='opening'?'openingPost':'post',{stroke:'#334155','stroke-width':5,'data-site-role':'post'});
+    for(const o of s.openings)editLine(s,o,o.role,{stroke:'#2563eb','stroke-width':3,'stroke-dasharray':'5 3','data-site-role':o.role});
     node('circle',{cx:x(s.start.xMm),cy:y(s.start.yMm),r:3,fill:'#111827',stroke:'none'});
     node('text',{x:x((s.start.xMm+s.end.xMm)/2),y:y((s.start.yMm+s.end.yMm)/2)-8,'text-anchor':'middle','font-size':11,fill:'#111827',stroke:'none'},'№'+ids.get(s.itemId)+' / '+s.sideId);
    }
    node('path',{d:'M18 42V18 M18 42H42',stroke:'#111827',fill:'none','stroke-width':1.4});node('text',{x:46,y:45,fill:'#111827',stroke:'none','font-size':10},'X');node('text',{x:15,y:13,fill:'#111827',stroke:'none','font-size':10},'Y');
-   for(const s of m.placed){const row=el(root,'p','№'+ids.get(s.itemId)+' · '+s.sideId+': '+fmt(s.lengthMm)+' мм · начало ('+fmt(s.start.xMm)+'; '+fmt(s.start.yMm)+') · конец ('+fmt(s.end.xMm)+'; '+fmt(s.end.yMm)+') · '+fmt(s.angleDeg)+'°');row.dataset.sitePlaced=s.itemId+':'+s.sideId;if(!s.openingOrderVerified)el(root,'small','Порядок проёмов условный.');}
+   for(const s of m.placed){const row=el(root,'p','№'+ids.get(s.itemId)+' · '+s.sideId+': '+fmt(s.lengthMm)+' мм · начало ('+fmt(s.start.xMm)+'; '+fmt(s.start.yMm)+') · конец ('+fmt(s.end.xMm)+'; '+fmt(s.end.yMm)+') · '+fmt(s.angleDeg)+'°');row.dataset.sitePlaced=s.itemId+':'+s.sideId;if(!s.openingOrderVerified)el(root,'small','Порядок проёмов условный.');
+    if(onEdit){const bar=el(root,'div');bar.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px';
+     const keys=['main',...new Set(s.openings.map(o=>o.role)),...(s.posts.some(p=>p.role!=='opening')?['post']:[]),...(s.posts.some(p=>p.role==='opening')?['openingPost']:[])];
+     for(const key of keys){const t=geometryEditTarget(s.itemId,s.kind,key,s.sideId);if(!t)continue;const b=el(bar,'button',t.label);b.type='button';b.className='btn btn-secondary';b.style.minHeight='44px';b.dataset.siteEditButton=key;b.dataset.siteItem=s.itemId;b.dataset.siteSideId=s.sideId;b.setAttribute('aria-label',t.label+' · №'+ids.get(s.itemId)+' · '+s.sideId);b.onclick=()=>onEdit(t)}
+    }
+   }
   }else el(root,'p','Нет привязанных сторон. План не построен.').dataset.siteEmpty='';
   for(const s of m.unplacedSides)el(root,'p','№'+ids.get(s.itemId)+' · '+s.sideId+' — начало и направление не указаны.').dataset.siteUnplaced=s.itemId+':'+s.sideId;
   for(const p of m.unplacedProducts)el(root,'p','№'+ids.get(p.itemId)+' — '+p.reason).dataset.siteUnplacedProduct=p.itemId;
@@ -79,7 +92,7 @@ export function mountSitePlan(root,items,placements=[]){
 }
 
 // Explicit apply/remove, no inferred coordinates and no second editable geometry.
-export function mountSitePlacementEditor(root,items,initial,{onChange,disabled=false}={}){
+export function mountSitePlacementEditor(root,items,initial,{onChange,onEdit=null,disabled=false}={}){
  let placements=normalizeSitePlacements(items,initial);
  const make=(tag,parent,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;parent.append(e);return e};
  root.replaceChildren();
@@ -95,7 +108,7 @@ export function mountSitePlacementEditor(root,items,initial,{onChange,disabled=f
  const remove=make('button',root,'Убрать привязку');remove.type='button';remove.className='kd-v2-action';remove.dataset.siteRemove='';
  const status=make('p',root);status.setAttribute('role','status');status.dataset.siteStatus='';
  const key=p=>p.itemId+':'+p.sideId;
- function show(){const p=placements.find(p=>key(p)===select.value);x.value=p?.xMm??'';y.value=p?.yMm??'';angle.value=p?.angleDeg??'';remove.disabled=disabled||!p;mountSitePlan(view,items,placements)}
+ function show(){const p=placements.find(p=>key(p)===select.value);x.value=p?.xMm??'';y.value=p?.yMm??'';angle.value=p?.angleDeg??'';remove.disabled=disabled||!p;mountSitePlan(view,items,placements,{onEdit:disabled?null:onEdit})}
  function commit(next){
   try{const clean=normalizeSitePlacements(items,next);if(onChange?.(clean)!==true)throw Error('Не удалось записать привязку. Проверьте хранилище.');placements=clean;show();status.textContent='Привязка сохранена в черновике.'}
   catch(e){status.textContent=e.message}

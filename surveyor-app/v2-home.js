@@ -494,7 +494,7 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
       if(basket.length){
         const plan=document.createElement('details');plan.className='kd-v2-card kd-product-editor';plan.dataset.basketSitePlan='';
         const heading=document.createElement('summary');heading.textContent='План объекта';const content=document.createElement('div');plan.append(heading,content);body.querySelector('[data-basket-root]').append(plan);
-        plan.addEventListener('toggle',()=>{if(plan.open&&!content.childElementCount)mountSitePlacementEditor(content,basket,sitePlacements,{disabled:Boolean(pendingEdit),onChange:next=>{if(basketSaving||editorSaving||pendingEdit)return false;const previous=sitePlacements;sitePlacements=next;if(!persistBasket()){sitePlacements=previous;return false}return true}})});
+        plan.addEventListener('toggle',()=>{if(plan.open&&!content.childElementCount)mountSitePlacementEditor(content,basket,sitePlacements,{disabled:Boolean(pendingEdit),onEdit:target=>editBasketItem(target.itemId,target),onChange:next=>{if(basketSaving||editorSaving||pendingEdit)return false;const previous=sitePlacements;sitePlacements=next;if(!persistBasket()){sitePlacements=previous;return false}return true}})});
       }
       if(pendingEdit){
         const notice=document.createElement('p');notice.className='kd-v2-note';notice.textContent='Есть неприменённые изменения. Откройте эту позицию или отмените изменения перед сохранением.';
