@@ -58,7 +58,7 @@ test('v2 unified navigation is role-aware and theme follows existing screens',as
   await nav.locator('[data-screen="clients"]:visible').click();
   await expect(page.locator('#clientsScreen')).toBeVisible();
   await expect(nav.locator('[aria-current="page"]')).toHaveText('Клиенты');
-  await expect(page.locator('#mainView')).toHaveCSS('background-color','rgb(241, 245, 249)');
+  await expect(page.locator('#mainView')).toHaveCSS('background-color','rgb(244, 245, 247)');
   await nav.locator('[data-screen="v2Home"]').click();
   await home.locator('[data-v2-action="ruler"]').click();
   await expect(nav.locator('button:visible b')).toHaveText(['Главная','Расчёты','Клиенты','Ещё']);
@@ -74,11 +74,11 @@ test('v2 compact survey card and forms follow both themes without losing fields'
   await expect(home).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-kd-theme','dark');
   await home.locator('[data-v2-action="measure"]').click();
-  await expect(page.locator('#surveyDialog .sheet')).toHaveCSS('background-color','rgb(17, 24, 39)');
+  await expect(page.locator('#surveyDialog .sheet')).toHaveCSS('background-color','rgb(20, 24, 30)');
   await page.locator('#surveyAddress').fill('Тестовый объект');
   await page.locator('#saveSurveyBtn').click();
   await expect(page.locator('#surveyDetailsDialog')).toBeVisible();
-  await expect(page.locator('#surveyDetailsDialog .sheet')).toHaveCSS('background-color','rgb(17, 24, 39)');
+  await expect(page.locator('#surveyDetailsDialog .sheet')).toHaveCSS('background-color','rgb(20, 24, 30)');
   await expect(page.locator('.v3-product-tile')).toHaveCount(4);
   await expect(page.locator('.v3-product-tile').first()).toHaveCSS('min-height','86px');
   await page.locator('#closeDetailsBtn').click();
@@ -86,7 +86,7 @@ test('v2 compact survey card and forms follow both themes without losing fields'
   await home.locator('[data-v2-action="theme"]').click();
   await page.locator('.kd-v2-nav[data-screen="surveys"]').click();
   await page.locator('.survey-card').first().click();
-  await expect(page.locator('#surveyDetailsDialog .sheet')).toHaveCSS('background-color','rgb(241, 245, 249)');
+  await expect(page.locator('#surveyDetailsDialog .sheet')).toHaveCSS('background-color','rgb(244, 245, 247)');
   await expect(page.locator('#surveyDetailsContent')).toContainText('Тестовый объект');
   await expect(page.locator('.v3-product-tile')).toHaveCount(4);
   expect(await page.locator('#surveyDetailsDialog .sheet').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
@@ -101,7 +101,7 @@ test('v2 catalogue separates forged gate and fence articles and preserves existi
   await expect(home.locator('[data-v2-action="artFences"]')).toContainText('Кованые заборы Арт.');
   await expect(home.locator('[data-v2-action="pickets"]')).toContainText('Евроштакетник');
   await home.locator('[data-v2-action="artFences"]').click();
-  await expect(home.getByText('Стоимость не рассчитывается',{exact:true})).toBeVisible();
+  await expect(home.getByText('Артикул и цена требуют подтверждения. Площадь предварительная.',{exact:true})).toBeVisible();
   await expect(page.locator('#surveyDialog')).not.toBeVisible();
   await home.locator('[data-art-fence-back]').click();
   await home.locator('[data-v2-action="artGates"]').click();
@@ -192,7 +192,7 @@ test('v2 theme can be changed on existing screens without returning home',async(
   await expect(page.locator('#clientsScreen')).toBeVisible();
   await page.getByRole('button',{name:'Включить светлую тему'}).click();
   await expect(page.locator('html')).toHaveAttribute('data-kd-theme','light');
-  await expect(page.locator('#mainView')).toHaveCSS('background-color','rgb(241, 245, 249)');
+  await expect(page.locator('#mainView')).toHaveCSS('background-color','rgb(244, 245, 247)');
   await expect(page.locator('#clientsScreen')).toBeVisible();
   await page.getByRole('button',{name:'Включить тёмную тему'}).click();
   await expect(page.locator('html')).toHaveAttribute('data-kd-theme','dark');
@@ -211,7 +211,7 @@ test('v2 3D controls follow palette without replacing the drawing canvas',async(
   await page.locator('[data-v2-action="threeD"]').click();
   await expect(page.locator('#threeDScreen')).toBeVisible();
   await expect(page.locator('#kd3dRoot [data-stats]')).toContainText('Пролётов',{timeout:20000});
-  await expect(page.locator('#kd3dRoot .kd3d-top')).toHaveCSS('background-color','rgb(31, 41, 55)');
+  await expect(page.locator('#kd3dRoot .kd3d-top')).toHaveCSS('background-color','rgb(30, 36, 44)');
   await page.getByRole('button',{name:'Включить светлую тему'}).click();
   await expect(page.locator('#kd3dRoot .kd3d-top')).toHaveCSS('background-color','rgb(255, 255, 255)');
   await expect(page.locator('#threeDScreen')).toBeVisible();
@@ -443,7 +443,7 @@ test('serial frame geometry uses clear openings, preserves sliding draft, never 
   await expect(plan).toBeEmpty();
   await home.locator('[data-swing-field="wicketWidthMm"]').fill('1100');
   await expect(plan).toContainText('1 060 × 1 800 мм');
-  await expect(home).toContainText('Стоимость пока не рассчитана');
+  await expect(home).toContainText('Цена — после утверждения тарифов');
   await expect(home.locator('[data-product-confirm]')).toHaveCount(0);
   await home.locator('[data-swing-back]').click();
   await home.locator('[data-v2-action="sliding"]').click();
@@ -487,12 +487,12 @@ test('Excel geometry modes and three profiles preserve the source lengths and st
   const home=page.locator('#v2HomeScreen');
   await home.locator('[data-v2-action="catalog"]').click();
   await home.locator('[data-v2-action="frames"]').click();
-  await home.locator('[data-swing-field="profile"]').selectOption('60x40x2');
-  await home.locator('[data-swing-field="gapMode"]').selectOption('excel');
+  if(!await home.locator('[data-swing-advanced]').evaluate(el=>el.open))await home.locator('[data-swing-advanced]>summary').click();  await home.locator('[data-swing-field="profile"]').selectOption('60x40x2');
+  if(!await home.locator('[data-swing-advanced]').evaluate(el=>el.open))await home.locator('[data-swing-advanced]>summary').click();  await home.locator('[data-swing-field="gapMode"]').selectOption('excel');
   await expect(home.locator('[data-swing-plan]')).toContainText('1 690 × 1 800 мм');
   await expect(home.locator('[data-swing-plan]')).toContainText('20×20×1.5');
   await expect(home.locator('[data-swing-plan]')).toContainText('6 хл.');
-  await expect(home).toContainText('Стоимость пока не рассчитана');
+  await expect(home).toContainText('Цена — после утверждения тарифов');
 });
 
 test('workbook infill and extras preserve panel counts, shared reserves and rounding',async({page})=>{
@@ -540,7 +540,7 @@ test('workbook infill and extras preserve panel counts, shared reserves and roun
   const home=page.locator('#v2HomeScreen');
   await home.locator('[data-v2-action="catalog"]').click();
   await home.locator('[data-v2-action="frames"]').click();
-  await home.locator('[data-swing-field="gapMode"]').selectOption('excel');
+  if(!await home.locator('[data-swing-advanced]').evaluate(el=>el.open))await home.locator('[data-swing-advanced]>summary').click();  await home.locator('[data-swing-field="gapMode"]').selectOption('excel');
   await home.locator('[data-swing-field="fill"]').selectOption('sheet');
   await home.locator('[data-swing-field="postType"]').selectOption('80x80');
   await home.locator('[data-swing-field="link"]').check();
@@ -548,7 +548,7 @@ test('workbook infill and extras preserve panel counts, shared reserves and roun
   await expect(plan).toContainText('8,64');
   await expect(plan).toContainText('72');
   await expect(plan).toContainText('4400');
-  await home.locator('[data-swing-field="profile"]').selectOption('40x40x2');
+  if(!await home.locator('[data-swing-advanced]').evaluate(el=>el.open))await home.locator('[data-swing-advanced]>summary').click();  await home.locator('[data-swing-field="profile"]').selectOption('40x40x2');
   await home.locator('[data-swing-field="fill"]').selectOption('chess');
   await expect(home.locator('[data-swing-errors]')).toContainText('недопустимо');
   await expect(plan).toBeEmpty();
@@ -559,8 +559,8 @@ test('built-in swing wicket follows workbook dimensions and restores its own dra
   const home=page.locator('#v2HomeScreen');
   const open=async()=>{await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="frames"]').click();};
   await open();
-  await home.locator('[data-swing-field="profile"]').selectOption('60x40x2');
-  await home.locator('[data-swing-field="gapMode"]').selectOption('excel');
+  if(!await home.locator('[data-swing-advanced]').evaluate(el=>el.open))await home.locator('[data-swing-advanced]>summary').click();  await home.locator('[data-swing-field="profile"]').selectOption('60x40x2');
+  if(!await home.locator('[data-swing-advanced]').evaluate(el=>el.open))await home.locator('[data-swing-advanced]>summary').click();  await home.locator('[data-swing-field="gapMode"]').selectOption('excel');
   await home.locator('[data-swing-field="installation"]').selectOption('set');
   await home.locator('[data-swing-field="wicketType"]').selectOption('builtIn');
   await expect(home.locator('[data-swing-field="installation"]')).toHaveValue('none');
@@ -800,7 +800,7 @@ test('forged fence measures sections and shared supports without inventing a cat
  await expect(field('article')).toHaveValue('Образец клиента');
  await expect(field('count')).toHaveValue('5');
  await expect(field('fill')).toHaveValue('open');
- await expect(home.getByText('Стоимость не рассчитывается',{exact:true})).toBeVisible();
+ await expect(home.getByText('Артикул и цена требуют подтверждения. Площадь предварительная.',{exact:true})).toBeVisible();
  await expect(page.locator('#surveyDialog')).not.toBeVisible();
  const test=await page.evaluate(async()=>{
   const {artFencePlan}=await import('./v2-art-fences.js');
@@ -1146,7 +1146,7 @@ test('basket saves a single local survey linked to a test client and restores wi
  await expect(dialog).toContainText('Тестовый клиент');
  await expect(dialog.locator('[data-saved-basket-line]')).toHaveCount(2);
  await expect(dialog).toContainText('Итог сметы не рассчитан');
- await dialog.getByText('Подготовка комплектации для предложения',{exact:true}).click();
+ await dialog.getByText('Комплектация',{exact:true}).click();
  await expect(dialog.locator('[data-proposal-line]')).toHaveCount(2);
  await expect(dialog.locator('[data-proposal-status]')).toContainText('Выпуск КП и ТЗ заблокирован');
  await expect(dialog.locator('[data-proposal-checks]')).toContainText('Заключить договор');
@@ -1293,7 +1293,7 @@ test('all seven editors save configured products into one local survey',async({p
  await home.locator('[data-basket-save]').click();
  const dialog=page.locator('#surveyDetailsDialog');
  await expect(dialog.locator('[data-saved-basket-line]')).toHaveCount(7);
- await dialog.getByText('Подготовка комплектации для предложения',{exact:true}).click();
+ await dialog.getByText('Комплектация',{exact:true}).click();
  await expect(dialog.locator('[data-proposal-line]')).toHaveCount(7);
  await expect(dialog.locator('[data-proposal-status]')).toContainText('Выпуск КП и ТЗ заблокирован');
  await dialog.locator('[data-restore-basket]').click();
