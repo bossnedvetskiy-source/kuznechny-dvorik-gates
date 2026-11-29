@@ -1858,9 +1858,44 @@ test('stage 3 common geometry contract keeps all seven product identities and lo
   await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="canopy"]').click();await home.locator('[data-basket-add]').click();
   await home.locator('[data-basket-back]').click();await home.locator('[data-v2-action="frames"]').click();await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
   const dialog=page.locator('#surveyDetailsDialog');
-  expect(await dialog.locator('[data-geometry-item]').evaluateAll(els=>els.map(e=>e.dataset.geometryKind))).toEqual(['canopy','frames']);
+  await expect(dialog).toBeVisible();
+  const schemes=dialog.locator('[data-geometry-item]');
+  await expect(schemes).toHaveCount(2);
+  await expect(schemes.nth(0)).toHaveAttribute('data-geometry-kind','canopy');
+  await expect(schemes.nth(1)).toHaveAttribute('data-geometry-kind','frames');
   await dialog.locator('[data-saved-canopy-drawing] summary').click();await expect(dialog.locator('[data-canopy-dimension-view]')).toHaveCount(2);
   await dialog.locator('[data-saved-swing-drawing] summary').click();await expect(dialog.locator('[data-swing-dimension-leaf]').first()).toBeVisible();
   await expect(dialog.locator('[data-saved-basket-line]')).toHaveCount(2);
  }finally{await context.setOffline(false)}
+});
+
+
+test('stage 3 explicit site placements preserve local lengths and do not mirror or infer missing sides',async({page})=>{
+ await login(page,'zamer');
+ const r=await page.evaluate(async()=>{
+  const {siteGeometryView}=await import('./v2-site-geometry.js');
+  const items=[{id:'f1',kind:'pickets',draft:{version:2,sides:{'А':{lengthMm:12000},'Б':{lengthMm:10000},'В':{lengthMm:8000}},corners:{}}},{id:'f2',kind:'profileFence',draft:{lengthMm:5000}},{id:'g1',kind:'frames',draft:{}}];
+  const placements=[{itemId:'f1',sideId:'А',xMm:0,yMm:0,angleDeg:0},{itemId:'f1',sideId:'Б',xMm:12000,yMm:0,angleDeg:90},{itemId:'f2',sideId:'А',xMm:2000,yMm:3000,angleDeg:30}];
+  const before=JSON.stringify({items,placements}),view=siteGeometryView(items,placements);
+  let rejects=0;
+  for(const x of [[placements[0],placements[0]],[{...placements[0],sideId:'Г'}],[{...placements[0],angleDeg:undefined}],[{...placements[0],xMm:'0'}],[{...placements[0],itemId:'g1'}]])try{siteGeometryView(items,x)}catch{rejects++}
+  const empty=siteGeometryView(items),changed=siteGeometryView([{...items[0],draft:{...items[0].draft,sides:{...items[0].draft.sides,'А':{lengthMm:13000}}}},...items.slice(1)],placements);
+  return {view,rejects,empty,changed,unchanged:JSON.stringify({items,placements})===before};
+ });
+ expect(r.unchanged).toBe(true);expect(r.rejects).toBe(5);
+ expect(r.view.placed).toHaveLength(3);
+ expect(r.view.placed[0].end).toEqual({xMm:12000,yMm:0});
+ expect(r.view.placed[1].end.xMm).toBeCloseTo(12000,5);expect(r.view.placed[1].end.yMm).toBeCloseTo(10000,5);
+ expect(r.view.placed[2].end.xMm).toBeCloseTo(2000+5000*Math.cos(Math.PI/6),5);
+ expect(r.view.placed[2].end.yMm).toBeCloseTo(5500,5);
+ for(const side of r.view.placed){
+  expect(Math.hypot(side.end.xMm-side.start.xMm,side.end.yMm-side.start.yMm)).toBeCloseTo(side.lengthMm,5);
+  for(const e of [...side.spans,...side.posts,...side.openings])expect(Math.hypot(e.to.xMm-e.from.xMm,e.to.yMm-e.from.yMm)).toBeCloseTo(e.widthMm,5);
+ }
+ expect(r.view.unplacedSides).toEqual([{itemId:'f1',sideId:'В',lengthMm:8000}]);
+ expect(r.view.unplacedProducts.map(e=>e.itemId)).toEqual(['g1']);
+ expect(r.view.siteLayoutVerified).toBe(false);expect(r.view.canReleaseProduction).toBe(false);
+ expect(r.empty.placed).toHaveLength(0);expect(r.empty.unplacedSides).toHaveLength(4);
+ expect(r.changed.placed[0].end.xMm).toBe(13000);
+ expect(r.changed.placed[1].start.xMm).toBe(12000); // measured start does not silently move
 });
