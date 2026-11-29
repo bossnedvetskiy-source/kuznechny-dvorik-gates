@@ -208,6 +208,53 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f1f5f9;--kd-card:#fff;--kd-soft:#
 .kd-v2-local #v2HomeScreen .kd-v2-action{overflow-wrap:anywhere}
 @media(min-width:700px){.kd-v2-local #v2HomeScreen{padding:16px}.kd-v2-local #v2HomeScreen .kd-v2-tile{min-height:100px!important}}
 @media(min-width:700px){.kd-v2-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.kd-v2-grid.two{grid-template-columns:repeat(4,minmax(0,1fr))}.kd-v2-tile{min-height:105px!important}}
+
+/* Mobile-first workbench. Controls remain 44px or larger; no hidden warnings. */
+html.kd-v2-local{--kd-bg:#14181e;--kd-card:#1e242c;--kd-soft:#29323d;--kd-text:#f2f4f7;--kd-muted:#b6c0cd;--kd-line:#39434f;--kd-accent:#9bbdf8;--kd-primary:#285cc7}
+html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f4f5f7;--kd-card:#fff;--kd-soft:#e9edf2;--kd-text:#192332;--kd-muted:#536173;--kd-line:#d9e0e8;--kd-accent:#244b97;--kd-primary:#285cc7}
+#v2HomeScreen.kd-v2-home{--vbg:var(--kd-bg);--vcard:var(--kd-card);--vtext:var(--kd-text);--vmuted:var(--kd-muted);--vline:var(--kd-line);--vacc:var(--kd-accent);--vprimary:var(--kd-primary);padding:10px 12px 12px;border-radius:0;font-family:system-ui,sans-serif;font-size:14px;line-height:1.4}
+#v2HomeScreen .kd-v2-head{margin:0 0 10px;gap:6px}
+#v2HomeScreen .kd-v2-head h2{font-size:14px;font-weight:650;letter-spacing:.03em;color:var(--vmuted)}
+#v2HomeScreen .kd-v2-iconbtn{border-radius:8px;background:transparent}
+#v2HomeScreen .kd-v2-card,#v2HomeScreen .kd-v2-tile{border-radius:10px;padding:10px 12px;box-shadow:none}
+#v2HomeScreen .kd-v2-action{border-radius:8px;padding:10px 12px;margin-bottom:6px;font-size:14px;font-weight:600;justify-content:flex-start}
+#v2HomeScreen .kd-v2-action.primary{justify-content:center;letter-spacing:.005em}
+#v2HomeScreen .kd-product-editor{gap:8px}
+#v2HomeScreen .kd-product-editor h3{font-size:19px;line-height:1.22;margin:4px 0}
+#v2HomeScreen .kd-product-editor .kd-v2-card h3{font-size:14px;margin:0 0 8px}
+#v2HomeScreen .kd-product-editor label{font-size:12px;line-height:1.25}
+#v2HomeScreen .kd-product-editor .kd-product-grid{gap:8px;margin-top:6px}
+#v2HomeScreen .kd-product-editor input:not([type=checkbox]),#v2HomeScreen .kd-product-editor select{background:var(--vcard);border:1px solid var(--vline);border-radius:7px;height:44px;padding:6px 8px;font-size:16px;font-variant-numeric:tabular-nums}
+#v2HomeScreen .kd-product-editor .kd-product-sketch{margin-bottom:8px;border-radius:8px}
+#v2HomeScreen .kd-product-editor .kd-product-sketch svg{max-height:145px}
+#v2HomeScreen .kd-product-editor .kd-product-row{padding:5px 0;font-size:12px}
+#v2HomeScreen .kd-product-editor details>summary{font-size:14px;min-height:44px;gap:6px}
+#v2HomeScreen .kd-product-editor details:not([open]){padding-block:0}
+#v2HomeScreen .kd-v2-help{border:0;background:transparent;padding:0;color:var(--vmuted);font-size:12px}
+#v2HomeScreen .kd-v2-help>summary{font-size:12px!important;font-weight:500;min-height:32px}
+#v2HomeScreen .kd-v2-help p{margin:0 0 6px;font-size:12px}
+#v2HomeScreen .kd-v2-backlink{background:transparent;border:0;padding:6px 0;margin:0;color:var(--vacc);width:auto;justify-self:start}
+#v2HomeScreen .kd-v2-basket-link{width:auto;margin:0;padding:6px 10px;white-space:nowrap;background:var(--vcard);border-radius:8px;flex-shrink:0}
+#v2HomeScreen .kd-v2-editor-actions{position:sticky;bottom:0;z-index:5;background:var(--vbg);padding:8px 0 4px;border-top:1px solid var(--vline)}
+#v2HomeScreen .kd-v2-editor-actions .kd-v2-action{margin:0;min-height:48px!important}
+#v2HomeScreen [data-basket-lines]{display:grid;gap:8px}
+#v2HomeScreen [data-basket-line] p{margin:4px 0;font-size:14px}
+#v2HomeScreen [data-basket-line] small{font-size:12px}
+#v2HomeScreen [data-basket-line] .kd-v2-grid{margin-top:6px}
+#v2HomeScreen [data-basket-line] .kd-v2-action{margin:0;justify-content:center;background:transparent}
+#v2HomeScreen [data-basket-total]{font-size:12px;color:var(--vmuted)}
+#v2HomeScreen [data-basket-root]>.kd-v2-card{margin-top:10px}
+.kd-v2-local #surveyDetailsContent .kd-v2-saved{display:grid;gap:10px}
+.kd-v2-local #surveyDetailsContent [data-saved-basket-lines]{display:grid;gap:8px}
+.kd-v2-local #surveyDetailsContent [data-saved-basket-line]{margin:0;background:var(--kd-card);border:1px solid var(--kd-line);border-radius:10px;padding:12px;display:grid;gap:4px}
+.kd-v2-local #surveyDetailsContent [data-saved-basket-line] small{color:var(--kd-muted);font-size:13px}
+.kd-v2-local #surveyDetailsContent .kd-v2-saved .details-section{margin:0;padding:0}
+.kd-v2-local #surveyDetailsContent .kd-v2-saved h3{font-size:16px;margin:6px 0}
+.kd-v2-local #surveyDetailsContent .kd-v2-saved .notice{font-size:12px;padding:8px 10px;margin:0;border-radius:8px;background:var(--kd-soft);color:var(--kd-text)}
+.kd-v2-local #surveyDetailsContent [data-basket-proposal] .kd-v2-card{background:var(--kd-card);border:1px solid var(--kd-line);padding:12px;border-radius:10px;margin-top:8px}
+.kd-v2-local #surveyDetailsContent [data-basket-proposal] p{font-size:13px;line-height:1.4;margin:5px 0}
+.kd-v2-local #surveyDetailsContent [data-basket-proposal] h3{font-size:15px;margin:0 0 6px}
+@media(max-width:430px){#v2HomeScreen .kd-v2-basket-link{font-size:12px}#v2HomeScreen .kd-v2-head h2{font-size:12px}}
 `;
   host.append(style);
   const body=document.createElement('div');host.append(body);
@@ -263,10 +310,10 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f1f5f9;--kd-card:#fff;--kd-soft:#
     updateThemeButton();
     const isOwner=workspace==='owner'&&owner;
     body.innerHTML='<div class="kd-v2-head"><h2>'+(isOwner?'КД УПРАВЛЕНИЕ':'КД ЗАМЕРЩИК')+'</h2><button class="kd-v2-iconbtn" type="button" data-v2-action="theme" aria-label="Переключить тему">'+(theme==='dark'?'☀':'☾')+'</button>'+(owner?'<button class="kd-v2-iconbtn" type="button" data-v2-action="workspace" aria-label="Переключить рабочее пространство">⇄</button>':'')+'</div>'+
-    (productOpen?'<div data-product-editor-root></div><div class="kd-v2-card"><button type="button" class="kd-v2-action primary" data-basket-add>'+(editId?'Сохранить изменения в черновике':'Добавить в черновик сметы')+'</button><div data-basket-add-status role="status"></div></div>':basketOpen?'<div data-basket-root></div>':catalogOpen?'<button class="kd-v2-action kd-v2-back" type="button" data-v2-action="catalogBack">← Назад</button>'+catalogItems.map(([id,label,desc])=>btn(id,label,desc)).join(''):isOwner?'<div class="kd-v2-grid two">'+['Сумма заказов','К получению','Заказы в работе','Активные клиенты'].map(x=>'<div class="kd-v2-card"><small>'+x+'</small><strong>—</strong></div>').join('')+'</div><div class="kd-v2-card kd-v2-panel"><b>Требует внимания</b><small>Рабочие показатели ещё не подключены.</small></div><h3>Управление предприятием</h3><div class="kd-v2-grid">'+ownerItems.map(tile).join('')+'</div><div class="kd-v2-card kd-v2-panel"><b>КД — Умный помощник</b><small>Скоро · подсказки по управлению</small><button class="kd-v2-question" data-v2-action="tasks">Что сделать сегодня?</button><button class="kd-v2-question" data-v2-action="wallet">Кто должен деньги?</button><button class="kd-v2-question" data-v2-action="orders">Какие заказы требуют внимания?</button></div>':
+    (productOpen?'<div data-product-editor-root></div><div class="kd-v2-editor-actions"><button type="button" class="kd-v2-action primary" data-basket-add>'+(editId?'Сохранить изменения':'Добавить в смету')+'</button><div data-basket-add-status role="status"></div></div>':basketOpen?'<div data-basket-root></div>':catalogOpen?'<button class="kd-v2-action kd-v2-back" type="button" data-v2-action="catalogBack">← Назад</button>'+catalogItems.map(([id,label,desc])=>btn(id,label,desc)).join(''):isOwner?'<div class="kd-v2-grid two">'+['Сумма заказов','К получению','Заказы в работе','Активные клиенты'].map(x=>'<div class="kd-v2-card"><small>'+x+'</small><strong>—</strong></div>').join('')+'</div><div class="kd-v2-card kd-v2-panel"><b>Требует внимания</b><small>Рабочие показатели ещё не подключены.</small></div><h3>Управление предприятием</h3><div class="kd-v2-grid">'+ownerItems.map(tile).join('')+'</div><div class="kd-v2-card kd-v2-panel"><b>КД — Умный помощник</b><small>Скоро · подсказки по управлению</small><button class="kd-v2-question" data-v2-action="tasks">Что сделать сегодня?</button><button class="kd-v2-question" data-v2-action="wallet">Кто должен деньги?</button><button class="kd-v2-question" data-v2-action="orders">Какие заказы требуют внимания?</button></div>':
     btn('quick','Быстрый расчёт',owner?'Действующий калькулятор откатных ворот':'Выбрать изделие · без заказа',true)+btn('measure','Новый замер объекта','Создать карточку объекта')+'<h3>Работа с клиентами</h3><div class="kd-v2-grid two">'+surveyItems.map(tile).join('')+'</div>'+btn('threeD','3D-конструктор','Модель участка и изделий'))+'<div class="kd-v2-card kd-v2-detail" role="status" hidden></div>';
     if(!basketOpen&&!editId){
-      const link=document.createElement('button');link.type='button';link.className='kd-v2-action';link.dataset.v2Action='basket';link.textContent='Черновик сметы · '+basket.length+' изд.';body.children[0].after(link);
+      const link=document.createElement('button');link.type='button';link.className='kd-v2-action kd-v2-basket-link';link.dataset.v2Action='basket';link.textContent='Смета · '+basket.length;link.setAttribute('aria-label','Черновик сметы · '+basket.length+' изд.');if(productOpen||catalogOpen)body.children[0].append(link);else body.children[0].after(link);
     }
     if(basketStorageError){const note=document.createElement('p');note.className='kd-v2-note';note.textContent='Локальное сохранение недоступно: черновик может исчезнуть при обновлении.';body.children[0].after(note)}
     if(basketOpen){
@@ -277,7 +324,7 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f1f5f9;--kd-card:#fff;--kd-soft:#
       });
       if(saveBasket&&basket.length){
         const panel=document.createElement('div');panel.className='kd-v2-card kd-product-editor';
-        panel.innerHTML='<h3>Сохранить в замер</h3><small>Только локальный черновик. Выберите существующего тестового клиента или оставьте без клиента.</small><label><span>Карточка клиента</span><select data-basket-client disabled><option value="">Без клиента</option></select></label><button class="kd-v2-action primary" type="button" data-basket-save disabled>Сохранить черновик в замер</button><div role="status" data-basket-save-status></div>';
+        panel.innerHTML='<h3>Сохранить замер</h3><label><span>Клиент (необязательно)</span><select data-basket-client disabled><option value="">Без клиента</option></select></label><button class="kd-v2-action primary" type="button" data-basket-save disabled>Сохранить замер</button><div role="status" data-basket-save-status></div>';
         body.querySelector('[data-basket-root]').append(panel);
         const select=panel.querySelector('select'),button=panel.querySelector('button'),status=panel.querySelector('[data-basket-save-status]');
         Promise.resolve().then(()=>listBasketClients?.()).then(clients=>{
@@ -327,6 +374,22 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f1f5f9;--kd-card:#fff;--kd-soft:#
         onBack:backToCatalogue,
         onLegacy:()=>{if(editId){backToCatalogue();return}productOpen=false;catalogOpen=false;render();navigate('surveys');newSurvey()}
       });
+    }
+    if(productOpen){
+      const editor=body.querySelector('[data-product-editor-root]');
+      for(const back of editor.querySelectorAll('section.kd-product-editor>button[data-product-back],section.kd-product-editor>button[data-swing-back],section.kd-product-editor>button[data-art-back],section.kd-product-editor>button[data-art-fence-back],section.kd-product-editor>button[data-picket-back],section.kd-product-editor>button[data-profile-back],section.kd-product-editor>button[data-canopy-back]')){back.classList.add('kd-v2-backlink');back.textContent=editId?'← К смете':'← Каталог'}
+      const notes=[...editor.querySelectorAll('section.kd-product-editor>p.kd-v2-note')];
+      if(notes.length){const help=document.createElement('details');help.className='kd-v2-help';const heading=document.createElement('summary');heading.textContent='Справка и ограничения';help.append(heading);for(const note of notes)help.append(note);editor.querySelector('section.kd-product-editor')?.append(help)}
+      for(const [selector,label] of [['[data-swing-plan]','Габариты и материалы'],['[data-profile-plan]','Материалы и раскрой'],['[data-canopy-plan]','Материалы'],['[data-picket-plan]','Материалы'],['[data-art-fence-plan]','Габариты и количество']]){
+        const plan=editor.querySelector(selector),card=plan?.closest('.kd-v2-card');
+        if(!card||card.tagName==='DETAILS'||card.querySelector('input,select,button'))continue;
+        const details=document.createElement('details');details.className=card.className;details.dataset.kdMaterialDetails='';
+        const title=document.createElement('summary');title.textContent=label;details.append(title);
+        for(const node of [...card.childNodes])if(node.nodeName!=='H3')details.append(node);
+        card.replaceWith(details);
+      }
+      // Move reset to the end, visually secondary; keep original handlers.
+      for(const reset of editor.querySelectorAll('button[data-swing-reset],button[data-profile-reset],button[data-art-fence-reset],button[data-picket-reset],button[data-canopy-reset],button[data-product-reset]'))reset.classList.add('kd-v2-backlink');
     }
   }
   function pending(label){const detail=body.querySelector('.kd-v2-detail');detail.textContent=label;detail.hidden=false;detail.scrollIntoView({block:'nearest'});}
