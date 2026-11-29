@@ -2803,3 +2803,34 @@ test('owner stock shows order demand without movements and saves isolated stock 
   await board.locator('[data-stock-close]').click();await open();await board.locator('[data-stock-tab="training"]').click();await expect(metric('onHand')).toHaveText('7 шт.');await expect(metric('reserved')).toHaveText('1 шт.');await expect(board.locator('[data-stock-history] summary')).toHaveText('Журнал движений · 4');
  }finally{await context.setOffline(false)}
 });
+
+
+test('finance keeps draft plans separate from debt and checks synthetic receipts and refunds',async({page})=>{
+ await login(page,'admin');
+ const r=await page.evaluate(async()=>{
+  const {draftFinanceQueue,newTrainingFinance,changeTrainingFinance,trainingFinanceSummary,restoreTrainingFinance}=await import('./v2-finance-training.js');
+  const now='2026-12-20T10:00:00.000Z',today='2026-12-20',owner={id:'admin',role:'owner'};
+  const orders=[{id:'order1',configurationRevision:1,contractStatus:'signed',canIssueContract:true,finance:{totalKop:100000,actualPaidKop:50000,profit:999,plannedPayments:[{id:'p1',label:'Аванс',dueDate:'2026-12-01',amountKop:50000}]},source:{clientId:'secret'}}];
+  const draft=draftFinanceQueue(orders,owner,today);
+  let s=newTrainingFinance(now),n=0,rejected=0;
+  const step=(action,amountKop,occurredDate,extra={})=>{s=changeTrainingFinance(s,{expectedRevision:s.revision,event:{id:'e'+(++n),action,amountKop,occurredDate,method:'bank',at:now,...extra}})};
+  const fail=f=>{try{f()}catch{rejected++}};
+  step('receipt',5000000,'2026-12-02',{installmentId:'advance'});
+  fail(()=>step('receipt',1,'2026-12-03',{installmentId:'advance'}));
+  step('expense',2000000,'2026-12-05',{category:'materials'});
+  step('refund',1000000,'2026-12-07',{reference:'e1',reason:'Учебный возврат'});
+  fail(()=>step('receipt',1000000,'2026-12-03',{installmentId:'advance'}));
+  fail(()=>step('refund',4000001,'2026-12-08',{reference:'e1',reason:'test'}));
+  step('receipt',1000000,'2026-12-08',{installmentId:'advance'});
+  step('expenseReturn',500000,'2026-12-10',{reference:'e3',reason:'Учебный возврат поставщика'});
+  fail(()=>step('expenseReturn',2000000,'2026-12-11',{reference:'e3',reason:'test'}));
+  fail(()=>step('receipt',1,'2026-12-21',{installmentId:'balance'}));
+  fail(()=>changeTrainingFinance(s,{expectedRevision:0,event:s.events[0]}));
+  const restored=restoreTrainingFinance(s);
+  return {draft,foreign:draftFinanceQueue(orders,{id:'w',role:'welder'},today),final:trainingFinanceSummary(restored,today),before:trainingFinanceSummary(restored,'2026-12-04'),rejected,privateFields:JSON.stringify(draft).includes('secret')||JSON.stringify(draft).includes('"profit":')};
+ });
+ expect(r.draft[0]).toMatchObject({approvedTotalKop:null,actualPaidKop:null,debtKop:null,overdueKop:null,profitKop:null,knownPlanSubtotalKop:50000,canPostPayment:false,canConfirmHandover:false,plannedPayments:[{scheduleState:'pastPlanDate'}]});
+ expect(r.final).toMatchObject({netPaidKop:5000000,debtKop:5000000,overdueKop:5000000,netCashExpensesKop:1500000,cashFlowKop:3500000,profitKop:null});
+ expect(r.before).toMatchObject({netPaidKop:5000000,netCashExpensesKop:0,overdueKop:0});
+ expect(r).toMatchObject({rejected:6,foreign:[],privateFields:false});
+});
