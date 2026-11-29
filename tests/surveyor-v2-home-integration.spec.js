@@ -205,6 +205,7 @@ test('v2 theme can be changed on existing screens without returning home',async(
 test('v2 3D controls follow palette without replacing the drawing canvas',async({page})=>{
   test.setTimeout(90000);
   await page.goto('/kuznechny-dvorik-gates/surveyor-test/?ui=v2');
+  await page.evaluate(()=>localStorage.setItem('kd-v2-home-theme','dark'));
   await expect(page.locator('#loginForm button[type="submit"]')).toBeEnabled({timeout:20000});
   await page.locator('#loginInput').fill('zamer');
   await page.locator('#passwordInput').fill('1234');
@@ -424,7 +425,8 @@ test('phone home and catalogue avoid roadmap clutter and label unfinished module
   await home.locator('[data-v2-action="catalog"]').click();
   await expect(page.locator('#screenTitle')).toHaveText('Каталог изделий');
   await expect(home.locator('h3')).toHaveCount(0);
-  await expect(home.locator('[data-v2-action="frames"]')).toContainText('предварительные материалы');
+  await expect(home.locator('[data-v2-action="frames"]')).toContainText('Распашные');
+  await expect(home.locator('.kd-v2-catalog-grid button')).toHaveCount(7);
   await expect(home.locator('[data-v2-action="catalogBack"]')).toHaveText('← Назад');
 });
 
