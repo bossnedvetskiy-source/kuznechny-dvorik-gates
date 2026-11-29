@@ -2235,3 +2235,25 @@ test('site volume uses the same placed XY points and calculated heights without 
  expect(r.m.surfaces.filter(s=>s.key==='f:А').every(s=>s.points.every(p=>p.zMm===0||p.zMm===1800))).toBe(true);
  expect(r.m.canReleaseProduction).toBe(false);
 });
+
+test('offline saved geometry print preview is isolated from prices and includes measured site plan',async({page,context})=>{
+ test.setTimeout(90000);await login(page,'zamer');const home=page.locator('#v2HomeScreen');
+ await expect.poll(()=>page.evaluate(async()=>Boolean((await navigator.serviceWorker.getRegistration('./'))?.active)),{timeout:20000}).toBe(true);
+ await page.reload();await expect(home).toBeVisible({timeout:20000});await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller)),{timeout:15000}).toBe(true);
+ await context.setOffline(true);
+ try{
+  await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="pickets"]').click();await home.locator('[data-basket-add]').click();
+  const plan=home.locator('[data-basket-site-plan]');await plan.locator('summary').click();for(const k of ['xMm','yMm','angleDeg'])await plan.locator('[data-site-field="'+k+'"]').fill('0');await plan.locator('[data-site-apply]').click();
+  await home.locator('[data-basket-back]').click();await home.locator('[data-v2-action="sliding"]').click();await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+  const dialog=page.locator('#surveyDetailsDialog');await dialog.locator('[data-geometry-print]').click();const print=page.locator('#kd-geometry-print');
+  await expect(print).toBeVisible();await expect(print.locator('[data-print-geometry-item]')).toHaveCount(2);await expect(print.locator('[data-print-site] [data-site-plan]')).toBeVisible();
+  await expect(print).toContainText('НЕ ДЛЯ ПРОИЗВОДСТВА И МОНТАЖА');await expect(print.locator('[data-geometry-print-sheet]')).not.toContainText('₽');await expect(print.locator('[data-geometry-print-sheet] button')).toHaveCount(0);
+  await expect(print.locator('.kd-print-warning')).toHaveCount(4);
+  await page.emulateMedia({media:'print'});
+  await expect(print.locator('[data-print-controls]')).toBeHidden();await expect(dialog).toBeHidden();await expect(print.locator('[data-print-site] [data-site-plan]')).toBeVisible();
+  await page.emulateMedia({media:'screen'});
+  await page.evaluate(()=>{window.print=()=>{document.documentElement.dataset.testPrint='called'}});
+  await print.locator('[data-geometry-print-now]').click();await expect(page.locator('html')).toHaveAttribute('data-test-print','called');
+  await print.locator('[data-geometry-print-close]').click();await expect(print).toHaveCount(0);await expect(dialog).toBeVisible();await expect(dialog.locator('[data-saved-basket-line]')).toHaveCount(2);
+ }finally{await context.setOffline(false)}
+});

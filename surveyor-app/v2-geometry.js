@@ -130,3 +130,79 @@ export function mountSavedGeometry(root,items,{onEdit=null}={}){
   root.append(details);
  }
 }
+
+// Print from normalized saved inputs, not from screenshots, customer prices
+// or the current expanded/collapsed DOM. Nothing is written to storage.
+export function mountGeometryPrintSheet(root,items){
+ root.replaceChildren();
+ const add=(parent,tag,value)=>{const e=document.createElement(tag);if(value!==undefined)e.textContent=value;parent.append(e);return e};
+ add(root,'h1','КД Управление · размерные схемы');
+ add(root,'p','ПРЕДВАРИТЕЛЬНО · НЕ ДЛЯ ПРОИЗВОДСТВА И МОНТАЖА').className='kd-print-warning';
+ add(root,'p','Размеры в миллиметрах. Масштаб условный. Монтажные зазоры и фактические узлы не подтверждены.');
+ const manifest=objectGeometryManifest(items);
+ for(const [i,entry] of manifest.entries.entries()){
+  const section=add(root,'section');section.dataset.printGeometryItem=entry.itemId;
+  add(section,'h2','Позиция '+(i+1)+' · '+(adapters[entry.kind]?.label||'Изделие'));
+  add(section,'p','ПРЕДВАРИТЕЛЬНО · НЕ ДЛЯ ПРОИЗВОДСТВА И МОНТАЖА').className='kd-print-warning';
+  if(entry.error){add(section,'p','Схема недоступна: '+entry.error);continue}
+  try{
+   const {kind,draft,adapter}=inputFor(items[i]);
+   const content=add(section,'div');
+   if(kind==='artGates'||kind==='artFences')mountArtDimensionSheet(content,kind,draft,{live:true});
+   else adapter.mount(content,draft);
+   for(const control of content.querySelectorAll('button,input,select,textarea,[data-swing-volume-views]'))control.remove();
+   for(const details of content.querySelectorAll('details'))details.open=true;
+  }catch(e){add(section,'p','Схема недоступна: '+e.message)}
+ }
+}
+export function openGeometryPrint(items,placements,renderSite){
+ if(document.getElementById('kd-geometry-print'))return;
+ // Use an independent printable dialog, with the page still intact underneath.
+ const dialog=document.createElement('dialog');dialog.id='kd-geometry-print';dialog.setAttribute('aria-label','Предварительные чертежи');
+ const style=document.createElement('style');
+ style.textContent=`
+#kd-geometry-print{width:min(94vw,850px);max-height:92vh;padding:16px;overflow:auto;background:white;color:#172033;border:1px solid #cbd5e1;border-radius:12px;box-sizing:border-box}
+#kd-geometry-print *{box-sizing:border-box}
+#kd-geometry-print{--kd-text:#172033;--kd-muted:#475569;--kd-card:#fff;--kd-line:#cbd5e1;--kd-soft:#f8fafc;--text:#172033;--muted:#475569;--surface:#fff;--line:#cbd5e1;color-scheme:light}
+#kd-geometry-print .kd-product-row{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid #e2e8f0;padding:5px 0;overflow-wrap:anywhere}
+#kd-geometry-print .kd-v2-note,#kd-geometry-print small{color:#475569}
+#kd-geometry-print figure{margin:8px 0 12px}
+#kd-geometry-print [data-geometry-print-sheet]{overflow-wrap:anywhere}
+#kd-geometry-print h1{font-size:21px}#kd-geometry-print h2{font-size:17px}
+#kd-geometry-print [data-print-geometry-item],#kd-geometry-print [data-print-site]{border-top:1px solid #cbd5e1;margin-top:16px;padding-top:8px}
+#kd-geometry-print .kd-print-warning{font-weight:700;color:#991b1b}
+#kd-geometry-print svg{max-width:100%;height:auto;display:block}
+#kd-geometry-print [data-print-controls]{display:flex;gap:8px;flex-wrap:wrap;position:sticky;top:0;background:white;padding:6px 0;z-index:1}
+#kd-geometry-print [data-print-controls] button{min-height:44px;padding:8px 16px}
+@media print{
+ @page{size:A4 portrait;margin:12mm}
+ html:has(#kd-geometry-print[open]),body:has(#kd-geometry-print[open]){overflow:visible!important;height:auto!important;background:white!important;color:black!important}
+ body:has(#kd-geometry-print[open]) > :not(#kd-geometry-print){display:none!important}
+ #kd-geometry-print[open]{display:block!important;position:static!important;inset:auto!important;margin:0!important;border:0!important;padding:0!important;width:100%!important;max-width:none!important;height:auto!important;max-height:none!important;overflow:visible!important;color:black!important;background:white!important}
+ #kd-geometry-print::backdrop{display:none!important}
+ #kd-geometry-print [data-print-controls]{display:none!important}
+ #kd-geometry-print figure,#kd-geometry-print svg{break-inside:avoid;page-break-inside:avoid}
+ #kd-geometry-print h2,#kd-geometry-print h3,#kd-geometry-print h4{break-after:avoid}
+ #kd-geometry-print [data-print-geometry-item],#kd-geometry-print [data-print-site]{break-before:page}
+ #kd-geometry-print [data-print-geometry-item]:first-of-type{break-before:auto}
+ #kd-geometry-print [data-print-geometry-item] figure,#kd-geometry-print [data-print-site] svg{max-height:180mm}
+ #kd-geometry-print .kd-product-row{break-inside:avoid}
+ #kd-geometry-print .kd-print-warning{color:black!important}
+}`;
+ dialog.append(style);
+ const controls=document.createElement('div');controls.dataset.printControls='';dialog.append(controls);
+ const button=(label,key,action)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.dataset[key]='';b.onclick=action;controls.append(b);return b};
+ button('Печать / PDF','geometryPrintNow',()=>window.print());
+ button('Закрыть','geometryPrintClose',()=>dialog.close());
+ const sheet=document.createElement('div');sheet.dataset.geometryPrintSheet='';dialog.append(sheet);
+ mountGeometryPrintSheet(sheet,items);
+ if(placements.length){
+  const site=document.createElement('section');site.dataset.printSite='';const h=document.createElement('h2');h.textContent='Общий план объекта';site.append(h);
+  const warning=document.createElement('p');warning.className='kd-print-warning';warning.textContent='ПРЕДВАРИТЕЛЬНО · НЕ ДЛЯ ПРОИЗВОДСТВА И МОНТАЖА';site.append(warning);
+  const view=document.createElement('div');site.append(view);renderSite(view,items,placements);
+  for(const b of view.querySelectorAll('button,[data-site-volume-panel]'))b.remove();
+  sheet.append(site);
+ }
+ dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+ document.body.append(dialog);dialog.showModal();
+}
