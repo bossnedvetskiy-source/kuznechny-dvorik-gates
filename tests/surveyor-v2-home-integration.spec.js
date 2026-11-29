@@ -60,7 +60,7 @@ test('v2 unified navigation is role-aware and theme follows existing screens',as
   await nav.locator('[data-screen="clients"]:visible').click();
   await expect(page.locator('#clientsScreen')).toBeVisible();
   await expect(nav.locator('[aria-current="page"]')).toHaveText('Клиенты');
-  await expect(page.locator('#mainView')).toHaveCSS('background-color','rgb(244, 245, 247)');
+  await expect(page.locator('#mainView')).toHaveCSS('background-color','rgb(243, 245, 248)');
   await nav.locator('[data-screen="v2Home"]').click();
   await home.locator('[data-v2-action="ruler"]').click();
   await expect(nav.locator('button:visible b')).toHaveText(['Главная','Расчёты','Клиенты','Ещё']);
@@ -76,11 +76,11 @@ test('v2 compact survey card and forms follow both themes without losing fields'
   await expect(home).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-kd-theme','dark');
   await home.locator('[data-v2-action="measure"]').click();
-  await expect(page.locator('#surveyDialog .sheet')).toHaveCSS('background-color','rgb(20, 24, 30)');
+  await expect(page.locator('#surveyDialog .sheet')).toHaveCSS('background-color','rgb(22, 28, 37)');
   await page.locator('#surveyAddress').fill('Тестовый объект');
   await page.locator('#saveSurveyBtn').click();
   await expect(page.locator('#surveyDetailsDialog')).toBeVisible();
-  await expect(page.locator('#surveyDetailsDialog .sheet')).toHaveCSS('background-color','rgb(20, 24, 30)');
+  await expect(page.locator('#surveyDetailsDialog .sheet')).toHaveCSS('background-color','rgb(22, 28, 37)');
   await expect(page.locator('.v3-product-tile')).toHaveCount(4);
   await expect(page.locator('.v3-product-tile').first()).toHaveCSS('min-height','86px');
   await page.locator('#closeDetailsBtn').click();
@@ -88,7 +88,7 @@ test('v2 compact survey card and forms follow both themes without losing fields'
   await home.locator('[data-v2-action="theme"]').click();
   await page.locator('.kd-v2-nav[data-screen="surveys"]').click();
   await page.locator('.survey-card').first().click();
-  await expect(page.locator('#surveyDetailsDialog .sheet')).toHaveCSS('background-color','rgb(244, 245, 247)');
+  await expect(page.locator('#surveyDetailsDialog .sheet')).toHaveCSS('background-color','rgb(243, 245, 248)');
   await expect(page.locator('#surveyDetailsContent')).toContainText('Тестовый объект');
   await expect(page.locator('.v3-product-tile')).toHaveCount(4);
   expect(await page.locator('#surveyDetailsDialog .sheet').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
@@ -194,7 +194,7 @@ test('v2 theme can be changed on existing screens without returning home',async(
   await expect(page.locator('#clientsScreen')).toBeVisible();
   await page.getByRole('button',{name:'Включить светлую тему'}).click();
   await expect(page.locator('html')).toHaveAttribute('data-kd-theme','light');
-  await expect(page.locator('#mainView')).toHaveCSS('background-color','rgb(244, 245, 247)');
+  await expect(page.locator('#mainView')).toHaveCSS('background-color','rgb(243, 245, 248)');
   await expect(page.locator('#clientsScreen')).toBeVisible();
   await page.getByRole('button',{name:'Включить тёмную тему'}).click();
   await expect(page.locator('html')).toHaveAttribute('data-kd-theme','dark');
@@ -214,7 +214,7 @@ test('v2 3D controls follow palette without replacing the drawing canvas',async(
   await page.locator('[data-v2-action="threeD"]').click();
   await expect(page.locator('#threeDScreen')).toBeVisible();
   await expect(page.locator('#kd3dRoot [data-stats]')).toContainText('Пролётов',{timeout:20000});
-  await expect(page.locator('#kd3dRoot .kd3d-top')).toHaveCSS('background-color','rgb(30, 36, 44)');
+  await expect(page.locator('#kd3dRoot .kd3d-top')).toHaveCSS('background-color','rgb(34, 44, 57)');
   await page.getByRole('button',{name:'Включить светлую тему'}).click();
   await expect(page.locator('#kd3dRoot .kd3d-top')).toHaveCSS('background-color','rgb(255, 255, 255)');
   await expect(page.locator('#threeDScreen')).toBeVisible();
@@ -1375,4 +1375,24 @@ test('compact redesign keeps dimensions accessible and technical data collapsed 
  await expect(dialog.locator('[data-saved-basket-line]').nth(1)).toContainText('13000');
  await dialog.getByText('Комплектация',{exact:true}).click();
  await expect(dialog.locator('[data-proposal-status]')).toContainText('Выпуск КП и ТЗ заблокирован');
+});
+
+
+test('approved workspace tokens, task-first home and seven product entries',async({page})=>{
+  await login(page,'zamer');
+  const home=page.locator('#v2HomeScreen');
+  await expect(home.locator('.kd-v2-workday')).toHaveText('Сегодня');
+  const primary=home.locator('.kd-v2-start .primary');
+  await expect(primary).toHaveAttribute('data-v2-action','measure');
+  await expect(primary).toHaveCSS('background-color','rgb(143, 184, 255)');
+  await expect(primary).toHaveCSS('color','rgb(20, 33, 58)');
+  await home.locator('[data-v2-action="theme"]').click();
+  await expect(primary).toHaveCSS('background-color','rgb(36, 84, 174)');
+  await expect(primary).toHaveCSS('color','rgb(255, 255, 255)');
+  await home.locator('[data-v2-action="quick"]').click();
+  await expect(home.locator('.kd-v2-catalog-grid button')).toHaveCount(7);
+  await home.locator('[data-v2-action="frames"]').click();
+  const field=home.locator('.kd-product-editor input[type=number]:visible').first();
+  await expect(field).toHaveCSS('height','48px');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
 });

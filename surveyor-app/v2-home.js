@@ -107,7 +107,7 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f1f5f9;--kd-card:#fff;--kd-soft:#
 .kd-v2-local #mainView :is(#surveysScreen,#clientsScreen,#settingsScreen,#teamScreen) :is(h2,h3,.card-name,.client-name,.order-number,.empty-state h3,.searchbox input){color:var(--kd-text)!important;font-family:system-ui,sans-serif!important}
 .kd-v2-local #mainView :is(#surveysScreen,#clientsScreen,#settingsScreen,#teamScreen) :is(.muted,.card-address,.client-meta,.sync-row,.v3-hero p,.survey-card-total span,.survey-card-variants span){color:var(--kd-muted)!important;border-color:var(--kd-line)!important}
 .kd-v2-local #mainView :is(#surveysScreen,#clientsScreen) :is(.type-badge,.v3-open-survey,.client-phone,.segmented-btn.active){background:var(--kd-soft)!important;color:var(--kd-accent)!important;border-color:var(--kd-line)!important}
-.kd-v2-local #mainView :is(#surveysScreen,#clientsScreen) :is(#newSurveyBtn,#newClientBtn){background:var(--kd-primary)!important;color:#fff!important;border-color:var(--kd-primary)!important}
+.kd-v2-local #mainView :is(#surveysScreen,#clientsScreen) :is(#newSurveyBtn,#newClientBtn){background:var(--kd-primary)!important;color:var(--kd-on-primary)!important;border-color:var(--kd-primary)!important}
 .kd-v2-local #mainView :is(#surveysScreen,#clientsScreen) .searchbox input{background:transparent!important}
 .kd-v2-local #mainView :is(#surveysScreen,#clientsScreen) .searchbox input::placeholder{color:var(--kd-muted)!important}
 .kd-v2-local #mainView .nav-btn:focus-visible,.kd-v2-local #mainView .btn:focus-visible{outline:3px solid var(--kd-accent);outline-offset:2px}
@@ -119,13 +119,13 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f1f5f9;--kd-card:#fff;--kd-soft:#
 .kd-v2-local :is(#surveyDialog,#clientDialog,#employeeDialog,#surveyDataDialog,#calculationPickerDialog,#surveyDetailsDialog) .sheet-head{background:var(--kd-bg)!important;border-color:var(--kd-line)!important}
 .kd-v2-local :is(#surveyDialog,#clientDialog,#employeeDialog,#surveyDataDialog,#calculationPickerDialog,#surveyDetailsDialog) :is(h2,h3,.field>span,.eyebrow){font-family:system-ui,sans-serif!important;color:var(--kd-text)!important}
 .kd-v2-local :is(#surveyDialog,#clientDialog,#employeeDialog,#surveyDataDialog,#calculationPickerDialog,#surveyDetailsDialog) :is(.field input,.field textarea,.field select,.icon-btn,.btn-secondary){background:var(--kd-card)!important;color:var(--kd-text)!important;border:1px solid var(--kd-line)!important}
-.kd-v2-local :is(#surveyDialog,#clientDialog,#employeeDialog,#surveyDataDialog,#calculationPickerDialog,#surveyDetailsDialog) .btn-primary{background:var(--kd-primary)!important;color:#fff!important;border-color:var(--kd-primary)!important;box-shadow:none!important}
+.kd-v2-local :is(#surveyDialog,#clientDialog,#employeeDialog,#surveyDataDialog,#calculationPickerDialog,#surveyDetailsDialog) .btn-primary{background:var(--kd-primary)!important;color:var(--kd-on-primary)!important;border-color:var(--kd-primary)!important;box-shadow:none!important}
 .kd-v2-local #surveyDetailsDialog :is(.v3-survey-head,.v3-product-tile,.calculation-section,.calculation-card,.v3-extra,.v3-preview-bar,.calculation-empty,.v3-note){background:var(--kd-card)!important;color:var(--kd-text)!important;border-color:var(--kd-line)!important;box-shadow:none!important}
 .kd-v2-local #surveyDetailsDialog :is(.v3-category-icon,.v3-edit-link,.calculation-edit-btn,.v3-add-more,.calculation-card-tags>span){background:var(--kd-soft)!important;color:var(--kd-accent)!important;border-color:var(--kd-line)!important}
 .kd-v2-local #surveyDetailsDialog :is(.v3-address b,.v3-product-label b,.calculation-card-copy>b,.calculation-section .section-head h3,.v3-preview-bar b){color:var(--kd-text)!important;font-family:system-ui,sans-serif!important}
 .kd-v2-local #surveyDetailsDialog :is(.v3-address span,.v3-survey-meta,.v3-product-hint,.v3-product-label small,.calculation-card-lines>span,.calculation-card-copy>small,.calculation-card-price small,.v3-preview-bar small,.estimate-help,.v3-saved-count){color:var(--kd-muted)!important}
 .kd-v2-local #surveyDetailsDialog :is(.v3-product-arrow,.calculation-card-price>b,.v3-extra summary span){color:var(--kd-accent)!important}
-.kd-v2-local #surveyDetailsDialog .calculation-show-btn{background:var(--kd-primary)!important;color:white!important;border-color:var(--kd-primary)!important}
+.kd-v2-local #surveyDetailsDialog .calculation-show-btn{background:var(--kd-primary)!important;color:var(--kd-on-primary)!important;border-color:var(--kd-primary)!important}
 .kd-v2-local #surveyDetailsDialog .v3-product-tile{grid-template-columns:58px minmax(0,1fr) 20px!important;min-height:86px!important;gap:10px!important;padding:10px!important;border-radius:14px!important}
 .kd-v2-local #surveyDetailsDialog .v3-category-icon{width:58px!important;height:58px!important;border-radius:12px!important}
 .kd-v2-local #surveyDetailsDialog .v3-category-icon svg{max-width:48px;max-height:48px}
@@ -142,7 +142,7 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f1f5f9;--kd-card:#fff;--kd-soft:#
 .kd-v2-local :is(#ownerQuickScreen,#surveyDetailsDialog) :is(.ownerq-field input,.ownerq-field select,.owner-expense-field input,.owner-profile-row input){background:var(--kd-bg)!important;color:var(--kd-text)!important;border-color:var(--kd-line)!important}
 .kd-v2-local :is(#ownerQuickScreen,#surveyDetailsDialog) :is(.owner-detail-tabs,.ownerq-modes){background:var(--kd-soft)!important}
 .kd-v2-local :is(#ownerQuickScreen,#surveyDetailsDialog) :is(.owner-detail-tabs button,.ownerq-modes button){color:var(--kd-muted)!important}
-.kd-v2-local :is(#ownerQuickScreen,#surveyDetailsDialog) :is(.owner-detail-tabs button.active,.ownerq-modes button.active){background:var(--kd-primary)!important;color:white!important}
+.kd-v2-local :is(#ownerQuickScreen,#surveyDetailsDialog) :is(.owner-detail-tabs button.active,.ownerq-modes button.active){background:var(--kd-primary)!important;color:var(--kd-on-primary)!important}
 .kd-v2-local #surveyDetailsDialog .owner-table-scroll th{background:var(--kd-soft)!important;color:var(--kd-text)!important}
 .kd-v2-local #surveyDetailsDialog .owner-table-scroll :is(th,td){border-color:var(--kd-line)!important}
 .kd-v2-local #planDialog,.kd-v2-local #planDialog .plan-sheet{background:var(--kd-bg)!important;color:var(--kd-text)!important;border-color:var(--kd-line)!important}
@@ -154,7 +154,7 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f1f5f9;--kd-card:#fff;--kd-soft:#
 .kd-v2-local #planDialog :is(.plan-summary b,.plan-fast-add-plus,.plan-fast-add-chevron){color:var(--kd-accent)!important}
 .kd-v2-local #planDialog :is(.plan-inline-measure input,.plan-inline-material select,.plan-quick-distance input,.plan-line-settings-body input,.plan-bottom-sheet input,.plan-bottom-sheet select){background:var(--kd-bg)!important;color:var(--kd-text)!important;border-color:var(--kd-line)!important}
 .kd-v2-local #planDialog .plan-footer{background:var(--kd-bg)!important}
-.kd-v2-local #planDialog #savePlanBtn{background:var(--kd-primary)!important;border-color:var(--kd-primary)!important;color:white!important;box-shadow:none!important}
+.kd-v2-local #planDialog #savePlanBtn{background:var(--kd-primary)!important;border-color:var(--kd-primary)!important;color:var(--kd-on-primary)!important;box-shadow:none!important}
 
 /* Shared shell controls; leave WebGL canvas, drawing sheets and warning
    semantics unchanged. The full calculator redesign belongs to stages 2–3. */
@@ -171,7 +171,7 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f1f5f9;--kd-card:#fff;--kd-soft:#
 .kd-v2-local #threeDScreen :is(.kd3d-editor-head h3,.kd3d-product-head strong,.kd3d-compact-head strong,.kd3d-compact-current,.kd3d-sides-head strong,.kd3d-side-line [data-side],.kd3d-gate-toggle strong,.kd3d-stats b){color:var(--kd-text)!important}
 .kd-v2-local #threeDScreen :is(.kd3d-mode,.kd3d-scope,.kd3d-compact-kind-tabs,.kd3d-compact-segment>div,.kd3d-compact-side-tabs button,.kd3d-compact-number,.kd3d-product-note,.kd3d-compact-help,.kd3d-compact-empty,.kd3d-gate-note){background:var(--kd-soft)!important;color:var(--kd-text)!important;border-color:var(--kd-line)!important}
 .kd-v2-local #threeDScreen :is(.kd3d-mode button,.kd3d-scope button,.kd3d-compact-kind-tabs button,.kd3d-compact-segment button){color:var(--kd-muted)!important}
-.kd-v2-local #threeDScreen :is(.kd3d-mode button.active,.kd3d-scope button[aria-pressed=true],.kd3d-compact-side-tabs button[aria-pressed=true],.kd3d-compact-kind-tabs button[aria-pressed=true],.kd3d-compact-segment button[aria-pressed=true]){background:var(--kd-primary)!important;border-color:var(--kd-primary)!important;color:white!important}
+.kd-v2-local #threeDScreen :is(.kd3d-mode button.active,.kd3d-scope button[aria-pressed=true],.kd3d-compact-side-tabs button[aria-pressed=true],.kd3d-compact-kind-tabs button[aria-pressed=true],.kd3d-compact-segment button[aria-pressed=true]){background:var(--kd-primary)!important;border-color:var(--kd-primary)!important;color:var(--kd-on-primary)!important}
 .kd-v2-local #threeDScreen :is(.kd3d-fields input,.kd3d-select-label select,.kd3d-product-type select,.kd3d-product-fields input,.kd3d-product-fields select,.kd3d-side-quick input,.kd3d-side-quick select,.kd3d-compact-field select,.kd3d-gate-fields input:not([type=checkbox]),.kd3d-gate-fields select,.kd3d-builtin-fields input:not([type=checkbox])){background:var(--kd-bg)!important;color:var(--kd-text)!important;border-color:var(--kd-line)!important}
 .kd-v2-local #threeDScreen .kd3d-compact-field input{color:var(--kd-text)!important}
 @media(prefers-reduced-motion:reduce){.kd-v2-local #mainView .screen,.kd-v2-local #mainView .btn,.kd-v2-local .kd-v2-home *{animation:none!important;transition:none!important}}
@@ -210,8 +210,8 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f1f5f9;--kd-card:#fff;--kd-soft:#
 @media(min-width:700px){.kd-v2-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.kd-v2-grid.two{grid-template-columns:repeat(4,minmax(0,1fr))}.kd-v2-tile{min-height:105px!important}}
 
 /* Mobile-first workbench. Controls remain 44px or larger; no hidden warnings. */
-html.kd-v2-local{--kd-bg:#14181e;--kd-card:#1e242c;--kd-soft:#29323d;--kd-text:#f2f4f7;--kd-muted:#b6c0cd;--kd-line:#39434f;--kd-accent:#9bbdf8;--kd-primary:#285cc7}
-html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f4f5f7;--kd-card:#fff;--kd-soft:#e9edf2;--kd-text:#192332;--kd-muted:#536173;--kd-line:#d9e0e8;--kd-accent:#244b97;--kd-primary:#285cc7}
+html.kd-v2-local{--kd-bg:#161c25;--kd-card:#222c39;--kd-soft:#2f3c50;--kd-text:#f1f5fb;--kd-muted:#b5c3d4;--kd-line:#3d4a5b;--kd-accent:#a7c6ff;--kd-primary:#8fb8ff;--kd-on-primary:#14213a;--kd-danger:#ffafb1;--kd-success:#9de3c1}
+html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#eaf0f7;--kd-text:#182536;--kd-muted:#53657a;--kd-line:#dce3eb;--kd-accent:#234d96;--kd-primary:#2454ae;--kd-on-primary:#fff;--kd-danger:#a3222d;--kd-success:#176647}
 #v2HomeScreen.kd-v2-home{--vbg:var(--kd-bg);--vcard:var(--kd-card);--vtext:var(--kd-text);--vmuted:var(--kd-muted);--vline:var(--kd-line);--vacc:var(--kd-accent);--vprimary:var(--kd-primary);padding:10px 12px 12px;border-radius:0;font-family:system-ui,sans-serif;font-size:14px;line-height:1.4}
 #v2HomeScreen .kd-v2-head{margin:0 0 10px;gap:6px}
 #v2HomeScreen .kd-v2-head h2{font-size:14px;font-weight:650;letter-spacing:.03em;color:var(--vmuted)}
@@ -261,6 +261,31 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f4f5f7;--kd-card:#fff;--kd-soft:#
 .kd-v2-local #surveyDetailsContent [data-basket-proposal] p{font-size:13px;line-height:1.4;margin:5px 0}
 .kd-v2-local #surveyDetailsContent [data-basket-proposal] h3{font-size:15px;margin:0 0 6px}
 @media(max-width:430px){#v2HomeScreen .kd-v2-basket-link{font-size:12px}#v2HomeScreen .kd-v2-head h2{font-size:12px}}
+/* Shared workspace design tokens and controls; v2 only. */
+#v2HomeScreen.kd-v2-home{font-size:15px;line-height:1.5;padding:16px}
+#v2HomeScreen .kd-v2-head h2{font-size:14px;line-height:1.25}
+#v2HomeScreen .kd-v2-card,#v2HomeScreen .kd-v2-tile{border-radius:12px}
+#v2HomeScreen .kd-v2-action{border-radius:9px}
+#v2HomeScreen .kd-v2-action.primary{background:var(--kd-primary);color:var(--kd-on-primary);border-color:var(--kd-primary);min-height:48px!important}
+#v2HomeScreen .kd-v2-action.primary small{color:inherit}
+#v2HomeScreen .kd-v2-action.primary svg{stroke:currentColor}
+#v2HomeScreen .kd-product-editor .kd-product-grid{gap:10px}
+#v2HomeScreen .kd-product-editor label{font-size:13px}
+#v2HomeScreen .kd-product-editor input:not([type=checkbox]),#v2HomeScreen .kd-product-editor select{height:48px;border-radius:8px;color:var(--vtext)}
+#v2HomeScreen .kd-product-editor :is(input,select,summary):focus-visible{outline:3px solid var(--kd-primary);outline-offset:2px}
+#v2HomeScreen .kd-product-editor .kd-product-sketch{border-radius:10px}
+#v2HomeScreen .kd-v2-catalog-grid{gap:10px}
+#v2HomeScreen .kd-v2-catalog-grid .kd-v2-action{min-height:112px!important;padding:12px;gap:8px}
+#v2HomeScreen .kd-v2-catalog-grid svg{width:28px;height:28px}
+#v2HomeScreen .kd-v2-catalog-grid b{font-size:15px}
+#v2HomeScreen .kd-v2-catalog-grid small{font-size:13px}
+#v2HomeScreen .kd-v2-workday{font-size:24px;line-height:1.2;margin:8px 0 12px;letter-spacing:-.025em}
+#v2HomeScreen .kd-v2-start{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#v2HomeScreen .kd-v2-start .kd-v2-action{margin:0;min-width:0}
+#v2HomeScreen .kd-v2-start .primary{grid-column:1/-1;min-height:54px!important}
+#v2HomeScreen .kd-v2-start .kd-v2-action:not(.primary){flex-direction:column;align-items:flex-start;gap:4px;min-height:76px!important}
+#v2HomeScreen .kd-v2-start .kd-v2-action small{font-size:12px}
+@media(max-width:360px){#v2HomeScreen.kd-v2-home{padding:10px}#v2HomeScreen .kd-v2-catalog-grid .kd-v2-action{padding:10px}#v2HomeScreen .kd-v2-catalog-grid b{font-size:14px}}
 `;
   host.append(style);
   const body=document.createElement('div');host.append(body);
@@ -295,7 +320,7 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f4f5f7;--kd-card:#fff;--kd-soft:#
   const surveyItems=[['catalog','Каталог'],['calc','Мои расчёты'],['clients','Клиенты'],['calendar','Календарь'],['file','Предложения'],['check','Договоры']];
   const upcoming=new Set(['tasks','orders','factory','calendar','truck','stock','ads','star','chart','file','check']);
   const tile=([id,label])=>'<button class="kd-v2-tile" type="button" data-v2-action="'+id+'">'+icon(id)+'<span>'+label+'</span>'+(upcoming.has(id)?'<small class="kd-v2-soon">Скоро</small>':'')+'</button>';
-  const btn=(id,label,desc,primary=false)=>'<button class="kd-v2-action'+(primary?' primary':'')+'" type="button" data-v2-action="'+id+'">'+icon(id)+'<span><b>'+label+'</b><small>'+desc+'</small></span></button>';
+  const btn=(id,label,desc,primary=false)=>'<button class="kd-v2-action'+(primary?' primary':'')+'" type="button" data-v2-action="'+id+'">'+icon(id)+'<span><b>'+label+'</b>'+(desc?'<small>'+desc+'</small>':'')+'</span></button>';
   const catalogItems=[
     ['artGates','Кованые ворота Арт.','38 моделей'],
     ['artFences','Кованые заборы Арт.','По секциям'],
@@ -317,7 +342,7 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f4f5f7;--kd-card:#fff;--kd-soft:#
     const isOwner=workspace==='owner'&&owner;
     body.innerHTML='<div class="kd-v2-head"><h2>'+(isOwner?'КД УПРАВЛЕНИЕ':'КД ЗАМЕРЩИК')+'</h2><button class="kd-v2-iconbtn" type="button" data-v2-action="theme" aria-label="Переключить тему">'+(theme==='dark'?'☀':'☾')+'</button>'+(owner?'<button class="kd-v2-iconbtn" type="button" data-v2-action="workspace" aria-label="Переключить рабочее пространство">⇄</button>':'')+'</div>'+
     (productOpen?'<div data-product-editor-root></div><div class="kd-v2-editor-actions"><button type="button" class="kd-v2-action primary" data-basket-add>'+(editId?'Сохранить изменения':'Добавить в смету')+'</button><div data-basket-add-status role="status"></div></div>':basketOpen?'<div data-basket-root></div>':catalogOpen?'<button class="kd-v2-action kd-v2-back" type="button" data-v2-action="catalogBack">← Назад</button>'+'<div class="kd-v2-catalog-grid">'+catalogItems.map(([id,label,desc])=>btn(id,label,desc)).join('')+'</div>':isOwner?'<div class="kd-v2-grid two">'+['Сумма заказов','К получению','Заказы в работе','Активные клиенты'].map(x=>'<div class="kd-v2-card"><small>'+x+'</small><strong>—</strong></div>').join('')+'</div><div class="kd-v2-card kd-v2-panel"><b>Требует внимания</b><small>Рабочие показатели ещё не подключены.</small></div><h3>Управление предприятием</h3><div class="kd-v2-grid">'+ownerItems.map(tile).join('')+'</div><div class="kd-v2-card kd-v2-panel"><b>КД — Умный помощник</b><small>Скоро · подсказки по управлению</small><button class="kd-v2-question" data-v2-action="tasks">Что сделать сегодня?</button><button class="kd-v2-question" data-v2-action="wallet">Кто должен деньги?</button><button class="kd-v2-question" data-v2-action="orders">Какие заказы требуют внимания?</button></div>':
-    btn('quick','Быстрый расчёт',owner?'Действующий калькулятор откатных ворот':'Выбрать изделие · без заказа',true)+btn('measure','Новый замер объекта','Создать карточку объекта')+'<h3>Работа с клиентами</h3><div class="kd-v2-grid two">'+surveyItems.map(tile).join('')+'</div>'+btn('threeD','3D-конструктор','Модель участка и изделий'))+'<div class="kd-v2-card kd-v2-detail" role="status" hidden></div>';
+    '<h3 class="kd-v2-workday">Сегодня</h3><div class="kd-v2-start">'+btn('measure','Новый замер объекта','',true)+btn('quick','Быстрый расчёт',owner?'Откатные ворота':'Без заказа')+btn('calc','Мои замеры','Продолжить работу')+'</div><h3>Работа с клиентами</h3><div class="kd-v2-grid two">'+surveyItems.filter(([id])=>id!=='calc').map(tile).join('')+'</div>'+btn('threeD','3D-конструктор','Модель участка и изделий'))+'<div class="kd-v2-card kd-v2-detail" role="status" hidden></div>';
     if(!basketOpen&&!editId){
       const link=document.createElement('button');link.type='button';link.className='kd-v2-action kd-v2-basket-link';link.dataset.v2Action='basket';link.textContent='Смета · '+basket.length;link.setAttribute('aria-label','Черновик сметы · '+basket.length+' изд.');if(productOpen||catalogOpen)body.children[0].append(link);else body.children[0].after(link);
     }
