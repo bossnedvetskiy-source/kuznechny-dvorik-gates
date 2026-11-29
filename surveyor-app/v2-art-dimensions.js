@@ -36,21 +36,23 @@ function drawEnvelope(root,title,w,h){
  const cy=(d+b)/2;node('text',{x:dx+14,y:cy,'text-anchor':'middle','font-size':13,fill:'#000',transform:'rotate(-90 '+(dx+14)+' '+cy+')'},fmt(h));
  node('text',{x:210,y:235,'text-anchor':'middle','font-size':12,fill:'#475569'},'Габарит, не контур ковки');
 }
-export function mountArtDimensionSheet(root,kind,draft){
+export function mountArtDimensionSheet(root,kind,draft,{live=false}={}){
  root.replaceChildren();
  try{
   const m=kind==='artGates'?artGateDimensionModel(draft):kind==='artFences'?artFenceDimensionModel(draft):null;
   if(!m)throw Error('Неизвестный вид изделия');
   element(root,'h4',m.article||'Модель секции не указана');
-  element(root,'p','Предварительные габариты по сохранённому замеру, мм. Рисунок ковки, раскрой и монтажные зазоры не утверждены. Не для производства.','kd-v2-note');
+  element(root,'p',(live?'Предварительные габариты по текущим размерам, мм. ':'Предварительные габариты по сохранённому замеру, мм. ')+'Рисунок ковки, раскрой и монтажные зазоры не утверждены. Не для производства.','kd-v2-note');
   if(kind==='artGates'){
    // The catalogue reference is separate from the drawing and never resized
    // to represent the requested dimensions. Missing offline photo is nonfatal.
+   if(!live){
    const photo=element(root,'figure');photo.style.cssText='margin:8px 0';
    const img=element(photo,'img');img.alt='Фото образца '+m.article;img.style.cssText='display:block;width:100%;max-width:320px;max-height:180px;object-fit:contain';
    const caption=element(photo,'figcaption','Фото образца, не масштабный чертёж');
    img.onerror=()=>{img.onerror=null;img.hidden=true;caption.textContent='Фото образца отсутствует в локальном кеше. Размеры доступны.'};
    img.src='../catalog/'+m.imageName;
+   }
    for(const e of m.envelopes)drawEnvelope(root,e.kind==='gate'?'Ворота':'Калитка',e.widthMm,e.heightMm);
   }else{
    drawEnvelope(root,'Секция',m.sectionWidthMm,m.heightMm);

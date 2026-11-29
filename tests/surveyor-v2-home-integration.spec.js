@@ -2001,3 +2001,35 @@ test('stage 3 sliding dimensions update in the existing editor offline without s
   await expect(width).toHaveValue('4500');await expect(height).toHaveValue('1800');await expect(sketch).toContainText('6 750 × 1 740 мм');
  }finally{await context.setOffline(false)}
 });
+
+test('stage 3 live Art dimensions follow editor input offline without creating surveys or assuming existing supports',async({page,context})=>{
+ test.setTimeout(90000);await login(page,'zamer');const home=page.locator('#v2HomeScreen');
+ await expect.poll(()=>page.evaluate(async()=>Boolean((await navigator.serviceWorker.getRegistration('./'))?.active)),{timeout:20000}).toBe(true);
+ await page.reload();await expect(home).toBeVisible({timeout:20000});
+ await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller)),{timeout:15000}).toBe(true);
+ await context.setOffline(true);
+ try{
+  await home.locator('[data-v2-action="catalog"]').click();
+  await home.locator('[data-v2-action="artGates"]').click();await home.locator('[data-art-article="Арт.6"]').click();
+  const gate=home.locator('[data-art-live-details]'),gateSheet=gate.locator('[data-art-live-sheet]'),gateWidth=home.locator('[data-art-field="gateWidthMm"]');
+  await gate.locator('summary').click();await expect(gateSheet.locator('[data-art-envelope="Ворота"]')).toContainText('3 400');
+  await gateWidth.fill('3851');await expect(gateSheet.locator('[data-art-envelope="Ворота"]')).toContainText('3 851');
+  await expect(gateSheet).toContainText('Не для производства');await expect(gateSheet.locator('img')).toHaveCount(0);
+  await gateWidth.fill('0');await expect(gateSheet.locator('svg')).toHaveCount(0);await expect(gateSheet).toContainText('Эскиз недоступен');
+  await gateWidth.fill('3851');await home.locator('[data-art-back]').click();await home.locator('[data-v2-action="artFences"]').click();
+  const field=k=>home.locator('[data-art-fence-field="'+k+'"]'),fence=home.locator('[data-art-fence-live-details]'),sheet=fence.locator('[data-art-fence-live-sheet]');
+  await fence.locator('summary').click();await field('sectionWidthMm').fill('1250');await field('count').fill('3');
+  await expect(sheet.locator('[data-art-dimension="outer"]')).toContainText('Нужны размеры готовых опор');
+  await expect(home.locator('[data-art-fence-sketch] svg')).toHaveAttribute('aria-label',/расположение готовых опор неизвестно/);
+  await expect(sheet.locator('svg')).toHaveCount(1);await field('supportMode').selectOption('new');
+  await expect(sheet.locator('[data-art-dimension="outer"]')).toContainText('4 070');await expect(sheet.locator('svg')).toHaveCount(2);
+  await field('supportMode').selectOption('mixed');await field('manualNewPosts').fill('1');
+  await expect(sheet.locator('svg')).toHaveCount(1);await expect(sheet.locator('[data-art-dimension="outer"]')).toContainText('Нужны размеры готовых опор');
+  await field('count').fill('0');await expect(sheet.locator('svg')).toHaveCount(0);await expect(home.locator('[data-art-fence-sketch] svg')).toHaveCount(0);
+  await field('count').fill('3');
+  for(const w of [320,390,430,768,1280]){await page.setViewportSize({width:w,height:844});expect(await home.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)}
+  await page.setViewportSize({width:390,height:844});await home.locator('[data-art-fence-back]').click();await page.locator('.kd-v2-nav[data-screen="surveys"]').click();await expect(page.locator('#surveyList .survey-card')).toHaveCount(0);
+  await page.reload();await expect(home).toBeVisible({timeout:20000});await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="artFences"]').click();await expect(field('sectionWidthMm')).toHaveValue('1250');await expect(field('count')).toHaveValue('3');
+  await home.locator('[data-art-fence-back]').click();await home.locator('[data-v2-action="artGates"]').click();await expect(gateWidth).toHaveValue('3851');
+ }finally{await context.setOffline(false)}
+});

@@ -24,6 +24,10 @@ const select=(key,label,options)=>'<label><span>'+label+'</span><select data-art
 const check=(key,label)=>'<label class="kd-product-check"><input type="checkbox" data-art-fence-field="'+key+'"><span>'+label+'</span></label>';
 function sketch(p){
  if(!p)return '';
+ if(p.outerLengthMm===null){
+  const scale=Math.min(290/p.sectionWidthMm,100/p.heightMm),w=p.sectionWidthMm*scale,h=p.heightMm*scale;
+  return '<svg viewBox="0 0 340 154" role="img" aria-label="Габарит секции; расположение готовых опор неизвестно"><rect x="'+((340-w)/2)+'" y="'+(125-h)+'" width="'+w+'" height="'+h+'" fill="none" stroke="#536273" stroke-dasharray="4 3"/><text x="170" y="147" text-anchor="middle" font-size="11" fill="#536273">'+p.count+' секц. × '+p.sectionWidthMm+' мм</text></svg>';
+ }
  const n=Math.min(p.count,4),size=p.configuration.postSizeMm,span=p.sectionWidthMm;
  const scale=Math.min(310/(n*span+(n+1)*size),110/p.heightMm),w=span*scale,h=p.heightMm*scale,sw=size*scale;
  const left=(340-(n*w+(n+1)*sw))/2,y=130-h;
@@ -34,9 +38,16 @@ function sketch(p){
  }
  return '<svg viewBox="0 0 340 154" role="img" aria-label="Условные прямые пролёты без рисунка ковки">'+elements+'<text x="170" y="147" text-anchor="middle" font-size="11" fill="#536273">'+p.count+' секц. × '+p.sectionWidthMm+' мм</text></svg>';
 }
-export function mountArtFenceEditor(root,{draft,onDraft,onBack,onReset}={}){
+export function mountArtFenceEditor(root,{draft,onDraft,onBack,onReset,renderDimensions}={}){
  const state={...ART_FENCE_DEFAULTS,...draft};
  root.innerHTML='<section class="kd-product-editor" aria-label="Кованые заборы Арт."><button class="kd-v2-action" type="button" data-art-fence-back>← К каталогу</button><h3>Кованые заборы Арт.</h3><p class="kd-v2-note">Прямой участок с одинаковыми секциями. Стандарт из объявлений: 1000 × 1700 мм. Ширина секции — между столбами; монтажные зазоры пока не рассчитаны.</p><div class="kd-v2-card"><div class="kd-product-sketch" data-art-fence-sketch></div><label><span>Артикул / обозначение модели (вручную)</span><input data-art-fence-field="article" type="text" maxlength="80" placeholder="Из каталога секций"></label><div class="kd-product-grid">'+number('sectionWidthMm','Ширина секции, мм')+number('heightMm','Высота, мм')+number('count','Количество секций')+select('supportMode','Опоры',[['existing','Готовые'],['new','Все новые'],['mixed','Часть новых']])+'<div data-art-fence-post-size>'+select('postSizeMm','Размер новых столбов',[['60','60×60'],['80','80×80'],['100','100×100']])+'</div><label data-art-fence-new-count><span>Новых столбов, шт.</span><input type="number" min="0" step="1" inputmode="numeric" data-art-fence-field="manualNewPosts"></label></div></div><div class="kd-v2-card"><h3>Комплектация</h3>'+select('fill','Заполнение',[['sheet','С профнастилом'],['open','Открытая ковка']])+check('paint','Покраска')+check('install','Монтаж')+'</div><div data-art-fence-errors role="status"></div><div class="kd-v2-card"><h3>Габариты и количество</h3><div data-art-fence-plan></div></div><div class="kd-v2-card" role="status"><small>Артикул и цена требуют подтверждения. Площадь предварительная.</small></div><button class="kd-v2-action" type="button" data-art-fence-reset>Сбросить параметры</button></section>';
+ let live=null,sheet=null;
+ if(renderDimensions){
+  live=document.createElement('details');live.dataset.artFenceLiveDetails='';
+  const summary=document.createElement('summary');summary.textContent='Размерный чертёж';sheet=document.createElement('div');sheet.dataset.artFenceLiveSheet='';live.append(summary,sheet);
+  root.querySelector('[data-art-fence-sketch]').parentElement.append(live);
+  live.addEventListener('toggle',()=>{if(live.open)renderDimensions(sheet,state);else sheet.replaceChildren()});
+ }
  const fields=[...root.querySelectorAll('[data-art-fence-field]')];
  for(const el of fields){const key=el.dataset.artFenceField;if(el.type==='checkbox')el.checked=state[key];else el.value=state[key]}
  function show(){
@@ -45,6 +56,7 @@ export function mountArtFenceEditor(root,{draft,onDraft,onBack,onReset}={}){
   root.querySelector('[data-art-fence-new-count]').hidden=state.supportMode!=='mixed';
   root.querySelector('[data-art-fence-errors]').textContent=errors.join(' ');
   root.querySelector('[data-art-fence-sketch]').innerHTML=sketch(plan);
+  if(live?.open)renderDimensions(sheet,state);
   const rows=plan?[['Секций, шт.',plan.count],['Сумма ширин проёмов, мм',plan.openingSumMm],['Площадь секций, м²',fmt(plan.sectionAreaM2)],['Всего опор, шт.',plan.supports],['Новых столбов, шт.',plan.newPosts],['Готовых опор, шт.',plan.existingPosts],['Длина с опорами, мм',plan.outerLengthMm??'Нужны размеры готовых опор']]:[];
   const out=root.querySelector('[data-art-fence-plan]');out.replaceChildren();
   for(const [label,value] of rows){const row=document.createElement('div'),name=document.createElement('span'),v=document.createElement('b');row.className='kd-product-row';name.textContent=label;v.textContent=String(value);row.append(name,v);out.append(row)}

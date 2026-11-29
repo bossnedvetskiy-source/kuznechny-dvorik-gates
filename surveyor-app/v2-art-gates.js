@@ -387,7 +387,7 @@ const money=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0}).format(n
 const img=name=>'../catalog/'+name;
 // Built site publishes /catalog; repository-only test server may expose /assets/catalog.
 function setArtPhoto(picture,name){picture.onerror=()=>{picture.onerror=null;picture.src='../assets/catalog/'+name};picture.src=img(name);}
-export function mountArtGateCatalog(root,{onBack,onLegacy,draft,onDraft,onQuote}={}){
+export function mountArtGateCatalog(root,{onBack,onLegacy,draft,onDraft,onQuote,renderDimensions}={}){
  let selected=ART_GATE_CATALOG.find(x=>x.article===draft?.article)||null;
  let dimensions={...ART_GATE_STANDARD,...draft?.dimensions};
  let query='',options={installation:draft?.options?.installation===true,posts:draft?.options?.posts===true},revision=0;
@@ -413,6 +413,8 @@ export function mountArtGateCatalog(root,{onBack,onLegacy,draft,onDraft,onQuote}
   const button=detail.querySelector('[data-art-calculate]');
   if(button){try{artGateRequest(selected.article,dimensions,options);button.disabled=!onQuote}catch{button.disabled=true}}
   detail.querySelector('[data-art-result]')?.replaceChildren();
+  const live=detail.querySelector('[data-art-live-details]');
+  if(live?.open)renderDimensions(live.querySelector('[data-art-live-sheet]'),{article:selected.article,dimensions,options});
   onDraft?.({article:selected.article,dimensions:{...dimensions},options:{...options}});
  }
  function renderSelection(){
@@ -427,6 +429,12 @@ export function mountArtGateCatalog(root,{onBack,onLegacy,draft,onDraft,onQuote}
    const l=document.createElement('label'),s=document.createElement('span'),i=document.createElement('input');s.textContent=label;i.type='number';i.step='1';i.min=String(ART_LIMITS[key][0]);i.max=String(ART_LIMITS[key][1]);i.inputMode='numeric';i.dataset.artField=key;i.value=dimensions[key];l.append(s,i);grid.append(l);
   }
   detail.append(grid);
+  if(renderDimensions){
+   const live=document.createElement('details');live.dataset.artLiveDetails='';
+   const summary=document.createElement('summary');summary.textContent='Размерный чертёж';
+   const sheet=document.createElement('div');sheet.dataset.artLiveSheet='';live.append(summary,sheet);detail.append(live);
+   live.addEventListener('toggle',()=>{if(live.open)renderDimensions(sheet,{article:selected.article,dimensions,options});else sheet.replaceChildren()});
+  }
   const price=document.createElement('p');price.dataset.artPrice='';price.setAttribute('aria-live','polite');detail.append(price);
   for(const [key,label] of [['installation','Монтаж'],['posts','Новые усиленные столбы']]){
    const l=document.createElement('label'),i=document.createElement('input'),s=document.createElement('span');l.className='kd-product-check';i.type='checkbox';i.dataset.artOption=key;i.checked=options[key];s.textContent=label;l.append(i,s);detail.append(l);
