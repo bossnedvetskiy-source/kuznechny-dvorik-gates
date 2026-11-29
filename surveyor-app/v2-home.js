@@ -11,8 +11,8 @@ import {mountProductEditor,SLIDING_DEFAULTS} from './v2-product-editor.js';
 export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTargets,saveQuote,saveBasket,listBasketClients,quoteSwing,saveSwing,quoteArtGate,openSavedQuote}) {
   const owner=role==='owner';
   let workspace=owner?'owner':'surveyor';
-  let theme='dark';
-  try{theme=localStorage.getItem('kd-v2-home-theme')==='light'?'light':'dark'}catch{}
+  let theme='light';
+  try{theme=localStorage.getItem('kd-v2-home-theme')==='dark'?'dark':'light'}catch{}
   const root=document.documentElement;
   const main=document.querySelector('#mainView');
   const bottom=main.querySelector('.bottom-nav');
