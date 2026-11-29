@@ -32,6 +32,14 @@ test('gate calculator result returns into the same survey card', async ({page}) 
   }
   await page.addInitScript(() => {
     localStorage.setItem('kuzdvor-dev-access-v1','1');
+    // Observation only. No registration waits, fake navigation or retries.
+    if(navigator.serviceWorker)navigator.serviceWorker.addEventListener('controllerchange',()=>{
+      const script=navigator.serviceWorker.controller?.scriptURL;
+      if(script){const u=new URL(script);console.info('KD worker controller '+u.pathname+' query='+Boolean(u.search))}
+    });
+  });
+  page.on('console',message=>{
+    if(message.text().startsWith('KD worker controller '))note('worker-controller',page.url(),message.text());
   });
 
   await page.goto('/kuznechny-dvorik-gates/dev-tools/');

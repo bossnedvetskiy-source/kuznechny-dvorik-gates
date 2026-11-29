@@ -164,3 +164,32 @@ test('cross-calculator offline navigation works inside the installed DEV work PW
   await page.goto('/kuznechny-dvorik-gates/dev-tools/', {waitUntil:'domcontentloaded'});
   await expect(page.locator('#loginView')).toBeVisible();
 });
+
+
+test('DEV catalogue and surveyor shell register the same canonical root worker',async({page})=>{
+ test.setTimeout(90000);
+ await page.addInitScript(()=>{
+  localStorage.setItem('kuzdvor-dev-access-v1','1');
+  if(!navigator.serviceWorker)return;
+  const original=ServiceWorkerContainer.prototype.register;
+  ServiceWorkerContainer.prototype.register=function(script,options){
+   const url=new URL(String(script),location.href);
+   const scope=new URL(options?.scope||'./',location.href);
+   (window.__kdWorkerRequests ||= []).push({path:url.pathname,query:url.search,scope:scope.pathname});
+   return original.call(this,script,options);
+  };
+ });
+ const root='/kuznechny-dvorik-gates/';
+ const expected={path:root+'site-sw.js',query:'',scope:root};
+ await page.goto(root+'dev-tools/');
+ await expect.poll(()=>page.evaluate(()=>window.__kdWorkerRequests||[]),{timeout:20000}).toContainEqual(expected);
+ await page.goto(root+'surveyor-gates/?surveyor=1&survey=sv_test-registration');
+ await expect.poll(()=>page.evaluate(()=>window.__kdWorkerRequests||[]),{timeout:20000}).toContainEqual(expected);
+ expect(await page.evaluate(()=>window.__kdWorkerRequests.filter(x=>x.scope==='/kuznechny-dvorik-gates/').every(x=>x.query===''&&x.path==='/kuznechny-dvorik-gates/site-sw.js'))).toBe(true);
+ await expect.poll(()=>page.evaluate(async()=>{
+  const reg=await navigator.serviceWorker.getRegistration('/kuznechny-dvorik-gates/');
+  return reg?.active?new URL(reg.active.scriptURL).pathname+new URL(reg.active.scriptURL).search:null;
+ }),{timeout:30000}).toBe(root+'site-sw.js');
+ const bundle=await page.request.get(root+'site.bundle.js');
+ expect(bundle.ok()).toBe(true);expect(await bundle.text()).not.toContain(root+'site-sw.js?build=');
+});

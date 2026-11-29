@@ -606,6 +606,14 @@ if (!siteBundle.includes(devMenuSource)) throw new Error('DEV app menu link was 
 siteBundle = siteBundle
   .replace(devMenuSource, devMenuTarget)
   .replaceAll('kuzdvor-catalog-controller-reload-', 'kuzdvor-dev-catalog-controller-reload-');
+// The staff shell and public calculators share one DEV scope. Registering
+// the same script with and without ?build creates competing worker updates.
+// Keep one canonical URL; byte changes and updateViaCache:none still update it.
+// Do not change production offline-app.js or disable the worker.
+const catalogueWorkerWithBuild = `'${BASE}/site-sw.js?build='+encodeURIComponent(APP_BUILD)`;
+const catalogueWorkerCanonical = JSON.stringify(BASE+'/site-sw.js');
+if (!siteBundle.includes(catalogueWorkerWithBuild)) throw Error('DEV catalogue worker registration marker missing');
+siteBundle=siteBundle.replaceAll(catalogueWorkerWithBuild,catalogueWorkerCanonical);
 await writeFile(siteBundlePath, siteBundle, 'utf8');
 
 // Keep DEV storage completely separate even if the two builds are later served
