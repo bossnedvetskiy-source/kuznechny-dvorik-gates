@@ -2375,3 +2375,25 @@ test('demo tariff store rejects stale revisions and duplicate codes',async({page
   return {stale,duplicate,latest:store.latest().entries[0].rateKop};
  });expect(result).toEqual({stale:true,duplicate:true,latest:0});
 });
+
+test('scenario wages and price use explicit inputs and never issue a quote',async({page})=>{
+ await login(page,'admin');
+ const r=await page.evaluate(async()=>{
+ const {wageScenario,priceScenario}=await import('./v2-scenario-pricing.js');
+ const wages=wageScenario([{unit:'hour',quantity100:250,rateKop:40000},{unit:'job',quantity100:100,rateKop:100000}]);
+ const price=priceScenario(1000000,3000,1000,10000);
+ return {wages,price,missing:wageScenario([{unit:'hour',quantity100:null,rateKop:0}]).totalKop,missingPrice:priceScenario(null,0,0,100).priceKop,loss:priceScenario(100000,0,10000,1).resultKop};
+ });expect(r.wages.totalKop).toBe(200000);expect(r.price).toMatchObject({beforeDiscountKop:1300000,afterDiscountKop:1170000,priceKop:1170000,resultKop:170000,canIssue:false});expect(r.missing).toBeNull();expect(r.missingPrice).toBeNull();expect(r.loss).toBe(-100000);
+});
+test('owner scenario recalculates revenue after costs change with explicit markup and discount',async({page})=>{
+ await login(page,'admin');const home=page.locator('#v2HomeScreen');
+ await home.locator('[data-v2-action="economics"]').click();await home.locator('[data-v2-action="frames"]').click();await home.locator('[data-basket-add]').click();
+ const panel=home.locator('[data-owner-economics]');await panel.locator(':scope > summary').click();const item=panel.locator('[data-economics-item]');await item.locator(':scope > summary').click();
+ const field=k=>item.locator('[data-economics-field="'+k+'"]');
+ for(const k of ['materials','wages','processing','overhead','installation','delivery','other'])await field(k).fill('0');
+ await field('materials').fill('1000');await item.locator('summary').filter({hasText:'Зарплата, наценка и скидка'}).click();
+ await item.locator('[data-scenario-markup]').fill('30');await item.locator('[data-scenario-discount]').fill('10');await item.locator('[data-scenario-rounding]').selectOption('100');await item.locator('[data-use-price-scenario]').check();
+ const revenue=panel.locator('[data-economics-total] [data-economics-metric="revenue"]');await expect(revenue).toContainText(/1\s*170,00/);
+ await field('materials').fill('2000');await expect(revenue).toContainText(/2\s*340,00/);
+ await field('materials').fill('');await expect(revenue).toHaveText('—');
+});
