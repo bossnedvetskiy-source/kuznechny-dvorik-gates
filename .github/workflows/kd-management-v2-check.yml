@@ -44,9 +44,9 @@ jobs:
             echo "::endgroup::"
           done
           exit "$failed"
-      - name: Verify marketing and quality model contracts
+      - name: Verify marketing quality and assistant model contracts
         if: success() || failure()
-        run: node --test scripts/test-kd-v2-marketing-report.mjs scripts/test-kd-v2-quality-training.mjs
+        run: node --test scripts/test-kd-v2-marketing-report.mjs scripts/test-kd-v2-quality-training.mjs scripts/test-kd-v2-owner-agenda.mjs scripts/test-kd-v2-manual-tasks.mjs
       - name: Check backend syntax
         if: success() || failure()
         run: |
