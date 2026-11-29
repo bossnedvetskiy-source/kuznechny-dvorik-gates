@@ -1099,11 +1099,11 @@ test('multi-product basket preserves input-only lines, independent editing and t
  await home.locator('[data-basket-edit]').first().click();
  await home.locator('[data-swing-field="gateWidthMm"]').fill('3.6');
  await home.locator('[data-basket-add]').click();
- await expect(home.locator('[data-basket-line]').first()).toContainText('3600');
+ await expect(home.locator('[data-basket-line]').first()).toContainText('3,6');
  await home.locator('[data-basket-edit]').first().click();
  await home.locator('[data-swing-field="gateWidthMm"]').fill('3.7');
  await home.locator('[data-swing-back]').click();
- await expect(home.locator('[data-basket-line]').first()).toContainText('3600');
+ await expect(home.locator('[data-basket-line]').first()).toContainText('3,6');
  await page.reload();
  await expect(home).toBeVisible({timeout:20000});
  await home.locator('[data-v2-action="basket"]').click();
@@ -1176,7 +1176,7 @@ test('basket saves a single local survey linked to a test client and restores wi
  await home.locator('[data-swing-field="gateWidthMm"]').fill('3.7');
  await home.locator('[data-basket-add]').click();
  await home.locator('[data-basket-save]').click();
- await expect(dialog.locator('[data-saved-basket-line]').first()).toContainText('3700');
+ await expect(dialog.locator('[data-saved-basket-line]').first()).toContainText('3,7');
  const data=await page.evaluate(async()=>{
   const db=await new Promise((resolve,reject)=>{const q=indexedDB.open('kd-surveyor-stage1');q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});
   const all=store=>new Promise((resolve,reject)=>{const q=db.transaction(store).objectStore(store).getAll();q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});
@@ -1321,7 +1321,7 @@ test('all seven editors save configured products into one local survey',async({p
  await home.locator('[data-profile-field="lengthMm"]').fill('13');
  await home.locator('[data-basket-add]').click();
  await home.locator('[data-basket-save]').click();
- await expect(dialog.locator('[data-saved-basket-line]').nth(5)).toContainText('13000');
+ await expect(dialog.locator('[data-saved-basket-line]').nth(5)).toContainText('13');
 });
 
 test('removing the last line of a restored basket starts a new survey identity',async({page})=>{
@@ -1342,7 +1342,7 @@ test('removing the last line of a restored basket starts a new survey identity',
  await home.locator('[data-swing-field="gateWidthMm"]').fill('3.9');
  await home.locator('[data-basket-add]').click();
  await home.locator('[data-basket-save]').click();
- await expect(dialog.locator('[data-saved-basket-line]')).toContainText('3900');
+ await expect(dialog.locator('[data-saved-basket-line]')).toContainText('3,9');
  const surveys=await page.evaluate(async()=>{
   const db=await new Promise((resolve,reject)=>{const q=indexedDB.open('kd-surveyor-stage1');q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});
   const rows=await new Promise((resolve,reject)=>{const q=db.transaction('surveys').objectStore('surveys').getAll();q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});db.close();return rows;
@@ -1385,7 +1385,7 @@ test('compact redesign keeps dimensions accessible and technical data collapsed 
  const dialog=page.locator('#surveyDetailsDialog');
  await expect(dialog.locator('[data-saved-basket-line]')).toHaveCount(2);
  await expect(dialog.locator('[data-saved-basket-line]').nth(1)).toContainText('Забор из профнастила');
- await expect(dialog.locator('[data-saved-basket-line]').nth(1)).toContainText('13000');
+ await expect(dialog.locator('[data-saved-basket-line]').nth(1)).toContainText('13');
  await dialog.getByText('Комплектация',{exact:true}).click();
  await expect(dialog.locator('[data-proposal-status]')).toContainText('Выпуск КП и ТЗ заблокирован');
 });
@@ -1436,7 +1436,7 @@ test('new object entry starts with product, creates no empty survey and resumes 
   await page.reload();
   await expect(home.locator('.kd-v2-start [data-v2-action="measure"]')).toContainText('Продолжить черновик');
   await home.locator('.kd-v2-start [data-v2-action="measure"]').click();
-  await expect(home.locator('[data-basket-line]')).toContainText('4200');
+  await expect(home.locator('[data-basket-line]')).toContainText('4,2');
   await home.locator('[data-basket-back]').click();
   await home.locator('[data-v2-action="frames"]').click();
   await home.locator('[data-basket-add]').click();
@@ -1527,11 +1527,11 @@ test('clearing a basket preserves saved object and creates independent next iden
  await login(page,'zamer');const home=page.locator('#v2HomeScreen'),dialog=page.locator('#surveyDetailsDialog');
  await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="frames"]').click();
  await home.locator('[data-swing-field="gateWidthMm"]').fill('3.7');await home.locator('[data-basket-add]').click();
- await home.locator('[data-basket-save]').click();await expect(dialog.locator('[data-saved-basket-line]')).toContainText('3700');
+ await home.locator('[data-basket-save]').click();await expect(dialog.locator('[data-saved-basket-line]')).toContainText('3,7');
  await dialog.locator('[data-restore-basket]').click();
  await home.locator('[data-basket-edit]').first().click();
  page.once('dialog',d=>d.accept());await home.locator('[data-editor-clear]').click();
- await home.locator('[data-swing-back]').click();await expect(home.locator('[data-basket-line]')).toContainText('3700');
+ await home.locator('[data-swing-back]').click();await expect(home.locator('[data-basket-line]')).toContainText('3,7');
  page.once('dialog',d=>d.dismiss());await home.locator('[data-basket-clear]').click();
  await expect(home.locator('[data-basket-line]')).toHaveCount(1);
  page.once('dialog',d=>d.accept());await home.locator('[data-basket-clear]').click();
@@ -1540,7 +1540,7 @@ test('clearing a basket preserves saved object and creates independent next iden
  await expect(home.locator('[data-basket-line]')).toHaveCount(0);
  await home.locator('[data-basket-back]').click();await home.locator('[data-v2-action="frames"]').click();
  await home.locator('[data-swing-field="gateWidthMm"]').fill('3.9');await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
- await expect(dialog.locator('[data-saved-basket-line]')).toContainText('3900');
+ await expect(dialog.locator('[data-saved-basket-line]')).toContainText('3,9');
  await page.locator('#closeDetailsBtn').click();await page.locator('.kd-v2-nav[data-screen="surveys"]').click();
  await expect(page.locator('#surveyList .survey-card')).toHaveCount(2);
  // The list intentionally does not show individual product dimensions.
@@ -1568,13 +1568,13 @@ test('system Back navigates within v2 and preserves new input, basket and sessio
  await home.locator('[data-basket-add]').click();await expect(home.locator('[data-basket-line]')).toHaveCount(1);
  await home.locator('[data-basket-edit]').first().click();await home.locator('[data-swing-field="gateWidthMm"]').fill('3.75');
  page.once('dialog',d=>d.dismiss());await back();await expect(home.locator('[data-swing-field="gateWidthMm"]')).toHaveValue('3.75');
- page.once('dialog',d=>d.accept());await back();await expect(home.locator('[data-basket-line]')).toContainText('3650');
+ page.once('dialog',d=>d.accept());await back();await expect(home.locator('[data-basket-line]')).toContainText('3,65');
  await back();await expect(home.locator('.kd-v2-workday')).toBeVisible();
  await home.locator('[data-v2-action="clients"]').click();await expect(page.locator('#clientsScreen')).toBeVisible();
  await back();await expect(home).toBeVisible();
  await back();await expect(home.locator('.kd-v2-detail')).toContainText('Вы на главной');
  expect(page.url()).toBe(url);await expect(page.locator('#loginView')).toBeHidden();
- await home.locator('[data-v2-action="basket"]').click();await expect(home.locator('[data-basket-line]')).toContainText('3650');
+ await home.locator('[data-v2-action="basket"]').click();await expect(home.locator('[data-basket-line]')).toContainText('3,65');
  await home.locator('[data-basket-save]').click();await expect(page.locator('#surveyDetailsDialog')).toBeVisible();
  await back();await expect(page.locator('#surveyDetailsDialog')).not.toBeVisible();
  await back();await expect(home).toBeVisible();
@@ -1602,7 +1602,7 @@ test('offline multi-item basket and unapplied edit recover after session storage
   await expect(page.locator('#networkBadge')).toContainText('Офлайн');await home.locator('.kd-v2-start [data-v2-action="measure"]').click();
   await expect(home.locator('[data-basket-line]')).toHaveCount(2);await expect(home.locator('[data-basket-save]')).toHaveCount(0);
   await home.locator('[data-basket-resume-edit]').click();await expect(home.locator('[data-swing-field="gateWidthMm"]')).toHaveValue('3.75');
-  await home.locator('[data-basket-add]').click();await expect(home.locator('[data-basket-line]').first()).toContainText('3750');
+  await home.locator('[data-basket-add]').click();await expect(home.locator('[data-basket-line]').first()).toContainText('3,75');
   expect((await read()).id).toBe(before.id);await home.locator('[data-basket-save]').click();
   await expect(page.locator('#surveyDetailsDialog [data-saved-basket-line]')).toHaveCount(2);
   await expect(page.locator('#surveyDetailsDialog')).toContainText('3750');
@@ -2952,4 +2952,21 @@ test('metre site placement editor preserves untouched legacy fractional coordina
  expect(result.rejected.writes).toBe(2);
  expect(result.rejected.saved).toEqual(result.edited);
  expect(result.rejected.status).toContain('0,001 м');
+});
+
+
+test('measured sizes use metres in basket and proposal without altering millimetre source',async({page})=>{
+ await login(page,'zamer');
+ const result=await page.evaluate(async()=>{
+  const {basketLine}=await import('./v2-basket.js');
+  const {prepareProposal}=await import('./v2-proposal-preparation.js');
+  const {SWING_DEFAULTS}=await import('./v2-swing-frame.js');
+  const input={...SWING_DEFAULTS,gateWidthMm:3651,wicketWidthMm:950};
+  const line=basketLine('frames',input),proposal=prepareProposal([{id:'qa-frame',kind:'frames',draft:input}]);
+  return {summary:line.summary,details:proposal.lines[0].details,source:line.draft,price:proposal.totalRub,release:proposal.canReleaseProduction};
+ });
+ expect(result.summary).toBe('Ворота 3,651 × 1,8 м · Калитка 0,95 × 1,8 м');
+ expect(result.details).toContainEqual(['Ворота','3,651 × 1,8 м']);
+ expect(result.source.gateWidthMm).toBe(3651);expect(result.source.wicketWidthMm).toBe(950);
+ expect(result.price).toBeNull();expect(result.release).toBe(false);
 });

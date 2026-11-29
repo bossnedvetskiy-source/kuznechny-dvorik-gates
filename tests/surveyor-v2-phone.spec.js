@@ -165,7 +165,7 @@ test('phone multi-product basket remains local, restores same survey, and blocks
  await home.locator('[data-swing-field="gateWidthMm"]').fill('3.7');
  await home.locator('[data-basket-add]').click();
  await home.locator('[data-basket-save]').click();
- await expect(dialog.locator('[data-saved-basket-line]').first()).toContainText('3700');
+ await expect(dialog.locator('[data-saved-basket-line]').first()).toContainText('3,7');
  const rows=await page.evaluate(async()=>{
   const db=await new Promise((resolve,reject)=>{const q=indexedDB.open('kd-v2-phone-demo-v1');q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});
   const rows=await new Promise((resolve,reject)=>{const q=db.transaction('surveys').objectStore('surveys').getAll();q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});db.close();return rows;

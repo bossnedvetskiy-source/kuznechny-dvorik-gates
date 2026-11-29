@@ -1,3 +1,4 @@
+import {measuredMetres,measuredSize} from './v2-dimension-units.js';
 import {SLIDING_DEFAULTS,slidingQuoteMm,PRODUCT_TYPES} from './v2-product-editor.js';
 import {SWING_DEFAULTS,swingFramePlan} from './v2-swing-frame.js';
 import {ART_GATE_STANDARD,artGateRequest} from './v2-art-gates.js';
@@ -8,7 +9,7 @@ import {CANOPY_DEFAULTS,canopyPlan} from './v2-canopy.js';
 import {normalizeBasketDraft,BASKET_LIMIT} from './v2-basket-input.js';
 export {normalizeBasketDraft,BASKET_LIMIT};
 const plain=v=>v&&typeof v==='object'&&!Array.isArray(v);
-const dims=(w,h)=>Number(w)+' × '+Number(h)+' мм';
+const dims=measuredSize;
 export function basketLine(kind,input){
  const draft=normalizeBasketDraft(kind,input);
  let q,summary='',referenceRub=null,warning='';
@@ -23,7 +24,7 @@ export function basketLine(kind,input){
    summary=[draft.product!=='wicket'?'Ворота '+dims(draft.gateWidthMm,draft.gateHeightMm):'',draft.product!=='gate'?'Калитка '+dims(draft.wicketWidthMm,draft.wicketHeightMm):''].filter(Boolean).join(' · ');break;
   case 'artGates':summary=draft.article+' · '+dims(draft.dimensions.gateWidthMm,draft.dimensions.gateHeightMm)+' · калитка '+dims(draft.dimensions.wicketWidthMm,draft.dimensions.wicketHeightMm);break;
   case 'artFences':q=artFencePlan(draft);summary=Number(draft.count)+' секц. · '+dims(draft.sectionWidthMm,draft.heightMm)+(draft.article?' · '+draft.article:'');if(!draft.article.trim())warning='Уточнить модель секции';break;
-  case 'pickets':q=picketSitePlan(draft.sides,draft.corners);summary=Object.keys(draft.sides).length+' сторон · '+Object.values(draft.sides).reduce((n,s)=>n+Number(s.lengthMm),0)+' мм';if(q.summary&&!q.summary.approved)warning='Подтвердить раскладку без подрезки';break;
+  case 'pickets':q=picketSitePlan(draft.sides,draft.corners);summary=Object.keys(draft.sides).length+' сторон · '+measuredMetres(Object.values(draft.sides).reduce((n,s)=>n+Number(s.lengthMm),0))+' м';if(q.summary&&!q.summary.approved)warning='Подтвердить раскладку без подрезки';break;
   case 'profileFence':q=profileFencePlan(draft);summary=dims(draft.lengthMm,draft.heightMm);break;
   case 'canopy':q=canopyPlan(draft);summary=dims(draft.widthMm,draft.lengthMm)+' · '+draft.coverage;break;
  }

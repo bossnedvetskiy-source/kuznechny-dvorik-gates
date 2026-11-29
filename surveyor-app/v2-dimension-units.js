@@ -17,3 +17,7 @@ export function dimensionInputAttrs(inMetres,defaultAttrs){
 }
 export const displayDimension=(key,value,keys)=>keys.includes(key)?formatMetres(value):value;
 export const readDimension=(key,value,keys)=>keys.includes(key)?parseMetres(value):value;
+
+// Human-facing measured dimensions, not fabrication dimensions or engine values.
+export const measuredMetres=mm=>formatMetres(mm).replace('.',',');
+export const measuredSize=(widthMm,heightMm)=>measuredMetres(widthMm)+' × '+measuredMetres(heightMm)+' м';

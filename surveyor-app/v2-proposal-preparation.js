@@ -1,3 +1,4 @@
+import {measuredMetres,measuredSize} from './v2-dimension-units.js';
 import {requestEstimate} from './v2-estimate-quote.js';
 import {basketLine,readBasket} from './v2-basket.js';
 import {PRODUCT_TYPES} from './v2-product-editor.js';
@@ -5,19 +6,19 @@ import {ART_GATE_CATALOG} from './v2-art-gates.js';
 // Internal preparation only. Contract approval and release are NOT implemented here.
 const yn=v=>v?'Да':'Нет';
 const scope=v=>v==='included'?'С монтажом':v==='excluded'?'Без монтажа':'Уточнить';
-const mm=(w,h)=>w+' × '+h+' мм';
-const opening=(g,w)=>'Ворота '+g+' мм; калитка '+w+' мм (0 — нет)';
+const size=measuredSize;
+const opening=(g,w)=>'Ворота '+measuredMetres(g)+' м; калитка '+measuredMetres(w)+' м (0 — нет)';
 const fillNames={none:'Без заполнения',sheet:'Профнастил',single:'Односторонний штакетник',chess:'Штакетник шахматка',vertical:'Вертикальный штакетник',horizontal:'Горизонтальный штакетник',prof:'Профнастил',jalousie:'Жалюзи'};
 const fill=v=>fillNames[v]||v;
 function specs(kind,d){
  switch(kind){
- case 'artGates':return [['Артикул',d.article],['Ворота',mm(d.dimensions.gateWidthMm,d.dimensions.gateHeightMm)],['Калитка',mm(d.dimensions.wicketWidthMm,d.dimensions.wicketHeightMm)],['Новые усиленные столбы',yn(d.options.posts)],['Монтаж',yn(d.options.installation)]];
- case 'artFences':return [['Модель',d.article||'Не выбрана'],['Секции',d.count+' × '+mm(d.sectionWidthMm,d.heightMm)],['Заполнение',d.fill==='sheet'?'Профнастил':'Открытая ковка'],['Опоры',({existing:'Готовые',new:'Новые',mixed:'Смешанные'})[d.supportMode]],['Покраска',yn(d.paint)],['Монтаж',yn(d.install)]];
- case 'frames':return [['Изделие',({set:'Комплект',gate:'Ворота',wicket:'Калитка'})[d.product]],...(d.product!=='wicket'?[['Ворота',mm(d.gateWidthMm,d.gateHeightMm)]]:[]),...(d.product!=='gate'?[['Калитка',mm(d.wicketWidthMm,d.wicketHeightMm)],['Тип калитки',d.wicketType==='builtIn'?'Встроенная':'Отдельная']]:[]),['Профиль каркаса',d.profile],['Заполнение',fill(d.fill)],['Покраска',yn(d.paint)],['Петли / замок / засовы (выбор)',[d.hinges,d.lock,d.bolts].map(yn).join(' / ')],['Монтаж',({none:'Без монтажа',set:'Ворота и калитка',gate:'Только ворота',wicket:'Только калитка',builtIn:'Встроенная калитка'})[d.installation]||'Уточнить']];
- case 'sliding':return [['Проём',mm(d.widthMm,d.heightMm)],['Хвостовик',d.tail==='square'?'Квадратный':'Треугольный'],['Тип каркаса',fill(d.frame)],['Заполнение',yn(d.fill&&d.frame!=='jalousie')],['Встроенная калитка',d.builtInWicket?d.builtInWidthMm+' мм':'Нет'],['Покраска',yn(d.paint)],['Автоматика',yn(d.auto)],['Монтаж',yn(d.install)]];
- case 'pickets':return Object.entries(d.sides).flatMap(([id,s])=>[['Сторона '+id,mm(s.lengthMm,s.heightMm)],['Заполнение '+id,({'vertical-single':'Вертикальный односторонний','vertical-double':'Вертикальная шахматка','horizontal-double':'Горизонтальная шахматка'})[s.type]],['Опоры '+id,s.post],['Проёмы '+id,opening(s.gateMm,s.wicketMm)],['Подгонка зазора '+id,yn(s.fit)]]);
- case 'profileFence':return [['Участок',mm(d.lengthMm,d.heightMm)],['Укладка',d.sheetMode==='continuous'?'Столбы сзади':'Между столбами'],['Лист, полная / рабочая ширина',d.fullMm+' / '+d.workingMm+' мм'],['Столбы',d.post],['Прожилины на пролёт',d.rails],['Проёмы',opening(d.gateMm,d.wicketMm)],['Монтаж',scope(d.installationScope)]];
- case 'canopy':return [['Размер по опорам',mm(d.widthMm,d.lengthMm)],['Высота столбов над землёй',d.visibleHeightMm+' мм'],['Кровля',d.coverage],['Ферма',d.trussType],['Профиль',d.materialMode],['Покраска',yn(d.paint)],['Столбы',yn(d.postsNeeded)],['Установка опор',d.installType],['Монтаж',scope(d.installationScope)]];
+ case 'artGates':return [['Артикул',d.article],['Ворота',size(d.dimensions.gateWidthMm,d.dimensions.gateHeightMm)],['Калитка',size(d.dimensions.wicketWidthMm,d.dimensions.wicketHeightMm)],['Новые усиленные столбы',yn(d.options.posts)],['Монтаж',yn(d.options.installation)]];
+ case 'artFences':return [['Модель',d.article||'Не выбрана'],['Секции',d.count+' × '+size(d.sectionWidthMm,d.heightMm)],['Заполнение',d.fill==='sheet'?'Профнастил':'Открытая ковка'],['Опоры',({existing:'Готовые',new:'Новые',mixed:'Смешанные'})[d.supportMode]],['Покраска',yn(d.paint)],['Монтаж',yn(d.install)]];
+ case 'frames':return [['Изделие',({set:'Комплект',gate:'Ворота',wicket:'Калитка'})[d.product]],...(d.product!=='wicket'?[['Ворота',size(d.gateWidthMm,d.gateHeightMm)]]:[]),...(d.product!=='gate'?[['Калитка',size(d.wicketWidthMm,d.wicketHeightMm)],['Тип калитки',d.wicketType==='builtIn'?'Встроенная':'Отдельная']]:[]),['Профиль каркаса',d.profile],['Заполнение',fill(d.fill)],['Покраска',yn(d.paint)],['Петли / замок / засовы (выбор)',[d.hinges,d.lock,d.bolts].map(yn).join(' / ')],['Монтаж',({none:'Без монтажа',set:'Ворота и калитка',gate:'Только ворота',wicket:'Только калитка',builtIn:'Встроенная калитка'})[d.installation]||'Уточнить']];
+ case 'sliding':return [['Проём',size(d.widthMm,d.heightMm)],['Хвостовик',d.tail==='square'?'Квадратный':'Треугольный'],['Тип каркаса',fill(d.frame)],['Заполнение',yn(d.fill&&d.frame!=='jalousie')],['Встроенная калитка',d.builtInWicket?measuredMetres(d.builtInWidthMm)+' м':'Нет'],['Покраска',yn(d.paint)],['Автоматика',yn(d.auto)],['Монтаж',yn(d.install)]];
+ case 'pickets':return Object.entries(d.sides).flatMap(([id,s])=>[['Сторона '+id,size(s.lengthMm,s.heightMm)],['Заполнение '+id,({'vertical-single':'Вертикальный односторонний','vertical-double':'Вертикальная шахматка','horizontal-double':'Горизонтальная шахматка'})[s.type]],['Опоры '+id,s.post],['Проёмы '+id,opening(s.gateMm,s.wicketMm)],['Подгонка зазора '+id,yn(s.fit)]]);
+ case 'profileFence':return [['Участок',size(d.lengthMm,d.heightMm)],['Укладка',d.sheetMode==='continuous'?'Столбы сзади':'Между столбами'],['Лист, полная / рабочая ширина',d.fullMm+' / '+d.workingMm+' мм'],['Столбы',d.post],['Прожилины на пролёт',d.rails],['Проёмы',opening(d.gateMm,d.wicketMm)],['Монтаж',scope(d.installationScope)]];
+ case 'canopy':return [['Размер по опорам',size(d.widthMm,d.lengthMm)],['Высота столбов над землёй',measuredMetres(d.visibleHeightMm)+' м'],['Кровля',d.coverage],['Ферма',d.trussType],['Профиль',d.materialMode],['Покраска',yn(d.paint)],['Столбы',yn(d.postsNeeded)],['Установка опор',d.installType],['Монтаж',scope(d.installationScope)]];
  }
  return [];
 }
