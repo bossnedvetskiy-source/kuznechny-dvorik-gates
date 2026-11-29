@@ -189,7 +189,18 @@ export function mountSitePlacementEditor(root,items,initial,{onChange,onEdit=nul
   catch(e){status.textContent=e.message}
  }
  select.onchange=()=>{status.textContent='';show()};
- apply.onclick=()=>{if(disabled)return;if([x,y,angle].some(e=>e.value.trim()==='')){status.textContent='Введите все три значения.';return}const [itemId,sideId]=select.value.split(':');commit([...placements.filter(p=>key(p)!==select.value),{itemId,sideId,xMm:Number(parseMetres(x.value)),yMm:Number(parseMetres(y.value)),angleDeg:Number(angle.value)}])};
+ apply.onclick=()=>{
+  if(disabled)return;
+  if([x,y,angle].some(e=>e.value.trim()==='')){status.textContent='Введите все три значения.';return}
+  const previous=placements.find(p=>key(p)===select.value);
+  // Unchanged legacy coordinates can contain fractional millimetres. Keep their
+  // original numeric value when only the angle or the other coordinate changes.
+  const read=(field,old)=>old!==undefined&&field.value===formatMetres(old)?old:Number(parseMetres(field.value));
+  const xMm=read(x,previous?.xMm),yMm=read(y,previous?.yMm);
+  if(!Number.isFinite(xMm)||!Number.isFinite(yMm)){status.textContent='Укажите X и Y в метрах с точностью до 0,001 м.';return}
+  const [itemId,sideId]=select.value.split(':');
+  commit([...placements.filter(p=>key(p)!==select.value),{itemId,sideId,xMm,yMm,angleDeg:Number(angle.value)}]);
+ };
  remove.onclick=()=>{if(!disabled)commit(placements.filter(p=>key(p)!==select.value))};
  for(const e of [select,x,y,angle,apply])e.disabled=disabled;
  show();
