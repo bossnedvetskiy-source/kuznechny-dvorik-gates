@@ -80,11 +80,12 @@ export function mountSwingFrameEditor(root,{draft,onDraft,onBack,onReset,onQuote
     '<div class="kd-v2-card"><div class="kd-product-sketch" data-swing-sketch></div><div class="kd-product-grid">'+
     '<label><span>Изделие</span><select data-swing-field="product"><option value="set">Ворота с калиткой</option><option value="gate">Только ворота</option><option value="wicket">Только калитка</option></select></label>'+
     '<label data-swing-wicket-type><span>Тип калитки</span><select data-swing-field="wicketType"><option value="separate">Отдельная</option><option value="builtIn">Встроенная</option></select></label>'+
+    '</div><div class="kd-product-grid" data-swing-gate>'+num('gateWidthMm','Проём ворот, мм')+num('gateHeightMm','Высота ворот, мм')+'</div>'+
+    '<div class="kd-product-grid" data-swing-wicket>'+num('wicketWidthMm','Проём калитки, мм')+num('wicketHeightMm','Высота калитки, мм')+'</div><details data-swing-advanced><summary>Профиль и зазоры</summary><div class="kd-product-grid">'+
     '<label><span>Основной профиль</span><select data-swing-field="profile"><option value="40x25x2">40×25×2</option><option value="40x40x2">40×40×2</option><option value="60x40x2">60×40×2</option></select></label>'+
     '<label><span>Зазоры</span><select data-swing-field="gapMode"><option value="sideClearance">По проёму: 60 / 40 мм</option><option value="excel">Из Excel: 20 / 10 мм</option></select></label>'+
     '<label><span>Схема диагонали</span><select data-swing-field="diagonal"><option value="40x25x2">По Excel / основной профиль</option><option value="25x25x1.5">25×25×1,5 (предварительно)</option></select></label>'+
-    '</div><div class="kd-product-grid" data-swing-gate>'+num('gateWidthMm','Проём ворот, мм')+num('gateHeightMm','Высота ворот, мм')+'</div>'+
-    '<div class="kd-product-grid" data-swing-wicket>'+num('wicketWidthMm','Проём калитки, мм')+num('wicketHeightMm','Высота калитки, мм')+'</div></div>'+
+    '</div></details></div>'+
     '<div class="kd-v2-card"><h3>Комплектация</h3><div class="kd-product-checks">'+check('paint','Покраска')+check('hinges','Петли')+check('lock','Замок с ручками')+check('bolts','Засовы и штыри')+check('posts','Столбы 80×80×3')+'</div></div>'+
     '<div class="kd-v2-card" data-swing-workbook-options><h3>Заполнение и дополнительные услуги</h3><div class="kd-product-grid">'+
     '<label><span>Заполнение</span><select data-swing-field="fill"><option value="none">Без заполнения</option><option value="single">Односторонний</option><option value="chess">Шахматка</option><option value="horizontal">Горизонтальный</option><option value="sheet">Профнастил</option></select></label>'+
@@ -94,7 +95,7 @@ export function mountSwingFrameEditor(root,{draft,onDraft,onBack,onReset,onQuote
     '<label><span>Установка</span><select data-swing-field="installation"><option value="none">Без установки</option><option value="set">Ворота + калитка</option><option value="gate">Только ворота</option><option value="wicket">Только калитка</option><option value="builtIn">Ворота со встроенной калиткой</option></select></label>'+
     check('link','Со связкой')+'</div><div data-swing-fill-plan></div></div>'+
     '<div data-swing-errors role="status"></div><div class="kd-v2-card"><h3>Габариты и материалы</h3><div data-swing-plan></div><p class="kd-v2-note">Предварительный расход по геометрии. Для комплекта по Excel — распределение по хлыстам 6 м без ширины реза. Не карта резки. Технологические припуски и длина столбов не рассчитаны.</p></div>'+
-    '<div class="kd-v2-card" data-swing-price><b>Стоимость пока не рассчитана</b><small>Тарифы серийных каркасов требуют сверки. Параметры можно сохранить в черновик сметы; подтверждение цены — отдельно.</small></div>'+
+    '<div class="kd-v2-card" data-swing-price><small>Цена — после утверждения тарифов</small></div>'+
     (onQuote?'<div class="kd-v2-card"><b>ТЕСТОВЫЙ РЕЖИМ</b><p class="kd-v2-note">Условные тарифы, не коммерческое предложение. Фурнитура по полной комплектации Excel. Только новый тестовый замер.</p><button type="button" class="kd-v2-action" data-swing-demo-quote>Рассчитать на условных тарифах</button><div data-swing-demo-result role="status"></div><button type="button" class="kd-v2-action primary" data-swing-demo-save hidden>Сохранить новый тестовый замер</button></div>':'')+
     '<button type="button" class="kd-v2-action" data-swing-reset>Сбросить параметры</button></section>';
   for(const el of root.querySelectorAll('[data-swing-field]')){const k=el.dataset.swingField;if(el.type==='checkbox')el.checked=state[k];else el.value=state[k];}
