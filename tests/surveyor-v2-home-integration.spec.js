@@ -27,14 +27,15 @@ test('owner local v2 home uses existing screens and no fabricated KPIs',async({p
   await expect(page.locator('#ownerQuickScreen')).toBeVisible();
 });
 
-test('surveyor local v2 home opens actual new survey, owner controls absent',async({page})=>{
+test('surveyor local v2 home retains legacy new survey through list, owner controls absent',async({page})=>{
   await login(page,'zamer');
   const home=page.locator('#v2HomeScreen');
   await expect(home).toBeVisible();
   await expect(home.locator('h2')).toHaveText('КД ЗАМЕРЩИК');
   await expect(home.locator('[data-v2-action="workspace"]')).toHaveCount(0);
   await expect(home.locator('[data-v2-action="wallet"]')).toHaveCount(0);
-  await home.locator('[data-v2-action="measure"]').click();
+  await page.locator('.kd-v2-nav[data-screen="surveys"]').click();
+  await page.locator('#newSurveyBtn').click();
   await expect(page.locator('#surveyDialog')).toBeVisible();
   await page.locator('#saveSurveyBtn').click();
   await expect(page.locator('#surveyDetailsDialog')).toBeVisible();
@@ -75,7 +76,8 @@ test('v2 compact survey card and forms follow both themes without losing fields'
   const home=page.locator('#v2HomeScreen');
   await expect(home).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-kd-theme','dark');
-  await home.locator('[data-v2-action="measure"]').click();
+  await page.locator('.kd-v2-nav[data-screen="surveys"]').click();
+  await page.locator('#newSurveyBtn').click();
   await expect(page.locator('#surveyDialog .sheet')).toHaveCSS('background-color','rgb(22, 28, 37)');
   await page.locator('#surveyAddress').fill('Тестовый объект');
   await page.locator('#saveSurveyBtn').click();
@@ -172,7 +174,8 @@ test('v2 test PWA reopens authenticated offline and retains a locally saved surv
     await page.reload({waitUntil:'domcontentloaded'});
     await expect(page.locator('#v2HomeScreen')).toBeVisible({timeout:20000});
     await expect(page.locator('#networkBadge')).toContainText('Офлайн');
-    await page.locator('[data-v2-action="measure"]').click();
+    await page.locator('.kd-v2-nav[data-screen="surveys"]').click();
+    await page.locator('#newSurveyBtn').click();
     await page.locator('#surveyAddress').fill('Тест офлайн v2');
     await page.locator('#saveSurveyBtn').click();
     await expect(page.locator('#surveyDetailsDialog')).toBeVisible();
@@ -1395,4 +1398,41 @@ test('approved workspace tokens, task-first home and seven product entries',asyn
   const field=home.locator('.kd-product-editor input[type=number]:visible').first();
   await expect(field).toHaveCSS('height','48px');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+});
+
+
+test('new object entry starts with product, creates no empty survey and resumes one draft',async({page})=>{
+  await login(page,'zamer');
+  const home=page.locator('#v2HomeScreen');
+  const count=()=>page.evaluate(async()=>{
+    const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('kd-surveyor-stage1');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
+    try{return await new Promise((resolve,reject)=>{const r=db.transaction('surveys').objectStore('surveys').count();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}finally{db.close()}
+  });
+  const before=await count();
+  await home.locator('.kd-v2-start [data-v2-action="measure"]').click();
+  await expect(home.locator('.kd-v2-catalog-grid button')).toHaveCount(7);
+  await expect(page.locator('#surveyDialog')).not.toBeVisible();
+  expect(await count()).toBe(before);
+  await home.locator('[data-v2-action="catalogBack"]').click();
+  expect(await count()).toBe(before);
+  await home.locator('.kd-v2-start [data-v2-action="measure"]').click();
+  await home.locator('[data-v2-action="sliding"]').click();
+  await expect(home.locator('[data-product-add]')).toBeHidden();
+  await expect(home.locator('[data-product-legacy]')).toBeHidden();
+  await home.locator('[data-product-field="widthMm"]').fill('4200');
+  await home.locator('[data-basket-add]').click();
+  await expect(home.locator('[data-basket-line]')).toHaveCount(1);
+  expect(await count()).toBe(before);
+  await page.reload();
+  await expect(home.locator('.kd-v2-start [data-v2-action="measure"]')).toContainText('Продолжить черновик');
+  await home.locator('.kd-v2-start [data-v2-action="measure"]').click();
+  await expect(home.locator('[data-basket-line]')).toContainText('4200');
+  await home.locator('[data-basket-back]').click();
+  await home.locator('[data-v2-action="frames"]').click();
+  await home.locator('[data-basket-add]').click();
+  await expect(home.locator('[data-basket-line]')).toHaveCount(2);
+  expect(await count()).toBe(before);
+  await home.locator('[data-basket-save]').click();
+  await expect(page.locator('#surveyDetailsDialog [data-saved-basket-line]')).toHaveCount(2);
+  expect(await count()).toBe(before+1);
 });

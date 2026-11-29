@@ -23,7 +23,7 @@ export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTarg
   oldNav.forEach(btn=>btn.classList.add('kd-v2-legacy-nav'));
   root.classList.add('kd-v2-local');
   let currentScreen='v2Home';
-  let catalogOpen=false;
+  let catalogOpen=false,objectMode=false;
   let productOpen=false, productDraft=null, swingDraft=null, artDraft=null, artFenceDraft=null,picketDraft=null,profileFenceDraft=null,canopyDraft=null;
   // Per-user, per-tab, customer quote inputs only; never store names, prices or owner costs.
   const draftKey=userId?'kd-v2-sliding-draft-v1:'+String(userId):null;
@@ -332,7 +332,7 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
   ];
   function syncHeading(){
     if(topBrand)topBrand.textContent=currentScreen==='v2Home'?'Тестовая версия · DEV':(workspace==='owner'&&owner?'КД Управление · DEV':'КД Замерщик · DEV');
-    if(currentScreen==='v2Home'&&topTitle)topTitle.textContent=productOpen?'Быстрый расчёт':basketOpen?'Черновик сметы':catalogOpen?'Каталог изделий':'Главная';
+    if(currentScreen==='v2Home'&&topTitle)topTitle.textContent=productOpen?(objectMode?'Параметры изделия':'Быстрый расчёт'):basketOpen?'Черновик сметы':catalogOpen?(objectMode?'Новый замер · изделия':'Каталог изделий'):'Главная';
   }
   function render(){
     syncHeading();
@@ -341,8 +341,8 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
     updateThemeButton();
     const isOwner=workspace==='owner'&&owner;
     body.innerHTML='<div class="kd-v2-head"><h2>'+(isOwner?'КД УПРАВЛЕНИЕ':'КД ЗАМЕРЩИК')+'</h2><button class="kd-v2-iconbtn" type="button" data-v2-action="theme" aria-label="Переключить тему">'+(theme==='dark'?'☀':'☾')+'</button>'+(owner?'<button class="kd-v2-iconbtn" type="button" data-v2-action="workspace" aria-label="Переключить рабочее пространство">⇄</button>':'')+'</div>'+
-    (productOpen?'<div data-product-editor-root></div><div class="kd-v2-editor-actions"><button type="button" class="kd-v2-action primary" data-basket-add>'+(editId?'Сохранить изменения':'Добавить в смету')+'</button><div data-basket-add-status role="status"></div></div>':basketOpen?'<div data-basket-root></div>':catalogOpen?'<button class="kd-v2-action kd-v2-back" type="button" data-v2-action="catalogBack">← Назад</button>'+'<div class="kd-v2-catalog-grid">'+catalogItems.map(([id,label,desc])=>btn(id,label,desc)).join('')+'</div>':isOwner?'<div class="kd-v2-grid two">'+['Сумма заказов','К получению','Заказы в работе','Активные клиенты'].map(x=>'<div class="kd-v2-card"><small>'+x+'</small><strong>—</strong></div>').join('')+'</div><div class="kd-v2-card kd-v2-panel"><b>Требует внимания</b><small>Рабочие показатели ещё не подключены.</small></div><h3>Управление предприятием</h3><div class="kd-v2-grid">'+ownerItems.map(tile).join('')+'</div><div class="kd-v2-card kd-v2-panel"><b>КД — Умный помощник</b><small>Скоро · подсказки по управлению</small><button class="kd-v2-question" data-v2-action="tasks">Что сделать сегодня?</button><button class="kd-v2-question" data-v2-action="wallet">Кто должен деньги?</button><button class="kd-v2-question" data-v2-action="orders">Какие заказы требуют внимания?</button></div>':
-    '<h3 class="kd-v2-workday">Сегодня</h3><div class="kd-v2-start">'+btn('measure','Новый замер объекта','',true)+btn('quick','Быстрый расчёт',owner?'Откатные ворота':'Без заказа')+btn('calc','Мои замеры','Продолжить работу')+'</div><h3>Работа с клиентами</h3><div class="kd-v2-grid two">'+surveyItems.filter(([id])=>id!=='calc').map(tile).join('')+'</div>'+btn('threeD','3D-конструктор','Модель участка и изделий'))+'<div class="kd-v2-card kd-v2-detail" role="status" hidden></div>';
+    (productOpen?'<div data-product-editor-root></div><div class="kd-v2-editor-actions"><button type="button" class="kd-v2-action primary" data-basket-add>'+(editId?'Сохранить изменения':objectMode?'Добавить изделие':'Добавить в смету')+'</button><div data-basket-add-status role="status"></div></div>':basketOpen?'<div data-basket-root></div>':catalogOpen?'<button class="kd-v2-action kd-v2-back" type="button" data-v2-action="catalogBack">← Назад</button>'+'<div class="kd-v2-catalog-grid">'+catalogItems.map(([id,label,desc])=>btn(id,label,desc)).join('')+'</div>':isOwner?'<div class="kd-v2-grid two">'+['Сумма заказов','К получению','Заказы в работе','Активные клиенты'].map(x=>'<div class="kd-v2-card"><small>'+x+'</small><strong>—</strong></div>').join('')+'</div><div class="kd-v2-card kd-v2-panel"><b>Требует внимания</b><small>Рабочие показатели ещё не подключены.</small></div><h3>Управление предприятием</h3><div class="kd-v2-grid">'+ownerItems.map(tile).join('')+'</div><div class="kd-v2-card kd-v2-panel"><b>КД — Умный помощник</b><small>Скоро · подсказки по управлению</small><button class="kd-v2-question" data-v2-action="tasks">Что сделать сегодня?</button><button class="kd-v2-question" data-v2-action="wallet">Кто должен деньги?</button><button class="kd-v2-question" data-v2-action="orders">Какие заказы требуют внимания?</button></div>':
+    '<h3 class="kd-v2-workday">Сегодня</h3><div class="kd-v2-start">'+btn('measure',basket.length?'Продолжить черновик':'Новый замер объекта',basket.length?basket.length+' изд. в смете':'',true)+btn('quick','Быстрый расчёт',owner?'Откатные ворота':'Без заказа')+btn('calc','Мои замеры','Продолжить работу')+'</div><h3>Работа с клиентами</h3><div class="kd-v2-grid two">'+surveyItems.filter(([id])=>id!=='calc').map(tile).join('')+'</div>'+btn('threeD','3D-конструктор','Модель участка и изделий'))+'<div class="kd-v2-card kd-v2-detail" role="status" hidden></div>';
     if(!basketOpen&&!editId){
       const link=document.createElement('button');link.type='button';link.className='kd-v2-action kd-v2-basket-link';link.dataset.v2Action='basket';link.textContent='Смета · '+basket.length;link.setAttribute('aria-label','Черновик сметы · '+basket.length+' изд.');if(productOpen||catalogOpen)body.children[0].append(link);else body.children[0].after(link);
     }
@@ -373,7 +373,7 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
             const saved=await saveBasket(snapshot,id,client);
             if(!panel.isConnected)return;
             // Clear only after a successful persistent write.
-            basket=[];basketId=crypto.randomUUID();basketClientId='';persistBasket();basketOpen=false;render();
+            basket=[];basketId=crypto.randomUUID();basketClientId='';persistBasket();basketOpen=false;objectMode=false;render();
             try{await openSavedQuote?.(saved)}catch{navigate('surveys')}
           }catch(error){if(panel.isConnected)status.textContent=error.message||'Не удалось сохранить'}
           finally{basketSaving=false;if(panel.isConnected){button.disabled=false;select.disabled=false}}
@@ -392,12 +392,12 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
     }else if(productOpen==='artGates'){
       mountArtGateCatalog(body.querySelector('[data-product-editor-root]'),{draft:draftFor(artDraft),onDraft:value=>changeDraft(value=>{artDraft=value},value),onQuote:quoteArtGate,onBack:backToCatalogue});
     }else if(productOpen==='frames'){
-      mountSwingFrameEditor(body.querySelector('[data-product-editor-root]'),{draft:draftFor(swingDraft),onDraft:value=>changeDraft(saveSwingDraft,value),onQuote:quoteSwing,onSave:saveSwing&&!editId?async input=>{const id=await saveSwing(input);saveSwingDraft(null);productOpen=false;catalogOpen=false;render();await openSavedQuote?.(id)}:null,onReset:()=>resetDraft(saveSwingDraft),onBack:backToCatalogue});
+      mountSwingFrameEditor(body.querySelector('[data-product-editor-root]'),{draft:draftFor(swingDraft),onDraft:value=>changeDraft(saveSwingDraft,value),onQuote:quoteSwing,onSave:saveSwing&&!editId&&!objectMode?async input=>{const id=await saveSwing(input);saveSwingDraft(null);productOpen=false;catalogOpen=false;render();await openSavedQuote?.(id)}:null,onReset:()=>resetDraft(saveSwingDraft),onBack:backToCatalogue});
     }else if(productOpen){
       mountProductEditor(body.querySelector('[data-product-editor-root]'),{
         draft:draftFor(productDraft),onDraft:value=>changeDraft(saveProductDraft,value),onReset:()=>resetDraft(saveProductDraft),
         listTargets:listQuoteTargets,
-        onSave:saveQuote&&!editId?async(input,targetId)=>{
+        onSave:saveQuote&&!editId&&!objectMode?async(input,targetId)=>{
           const id=await saveQuote(input,targetId);
           saveProductDraft(null);productOpen=false;catalogOpen=false;render();
           try{await openSavedQuote?.(id)}catch(error){console.warn('Saved quote could not open',error);navigate('surveys')}
@@ -408,6 +408,7 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
     }
     if(productOpen){
       const editor=body.querySelector('[data-product-editor-root]');
+      if(objectMode){for(const el of editor.querySelectorAll('[data-product-add],[data-product-legacy],[data-swing-demo-save],[data-v2-action="measure"]')){el.hidden=true;if(el.parentElement?.getAttribute('role')==='status'&&el.dataset.v2Action==='measure')el.parentElement.hidden=true;}}
       for(const back of editor.querySelectorAll('section.kd-product-editor>button[data-product-back],section.kd-product-editor>button[data-swing-back],section.kd-product-editor>button[data-art-back],section.kd-product-editor>button[data-art-fence-back],section.kd-product-editor>button[data-picket-back],section.kd-product-editor>button[data-profile-back],section.kd-product-editor>button[data-canopy-back]')){back.classList.add('kd-v2-backlink');back.textContent=editId?'← К смете':'← Каталог'}
       const notes=[...editor.querySelectorAll('section.kd-product-editor>p.kd-v2-note')];
       if(notes.length){const help=document.createElement('details');help.className='kd-v2-help';const heading=document.createElement('summary');heading.textContent='Справка и ограничения';help.append(heading);for(const note of notes)help.append(note);editor.querySelector('section.kd-product-editor')?.append(help)}
@@ -430,7 +431,7 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
     if(action==='workspace'&&owner){clearEdit();basketOpen=false;productOpen=false;catalogOpen=false;workspace=workspace==='owner'?'surveyor':'owner';render();syncNav();return}
     if(action==='ruler'&&owner){clearEdit();basketOpen=false;productOpen=false;catalogOpen=false;workspace='surveyor';render();syncNav();return}
     if(action==='basket'){openBasket();return}
-    if(action==='catalog'){clearEdit();basketOpen=false;productOpen=false;catalogOpen=true;render();return}
+    if(action==='catalog'){objectMode=false;clearEdit();basketOpen=false;productOpen=false;catalogOpen=true;render();return}
     if(action==='catalogBack'){catalogOpen=false;render();return}
     if(action==='artFences'){productOpen='artFences';catalogOpen=false;render();return}
     if(action==='profileFence'){productOpen='profileFence';catalogOpen=false;render();return}
@@ -450,8 +451,17 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
     }
     if(action==='estimateEconomy'&&owner){navigate('owner');return}
     if(action==='quick'&&owner){navigate('ownerQuick');return}
-    if(action==='quick'){productOpen=false;catalogOpen=true;render();return}
-    if(action==='measure'){if(editId){backToCatalogue();return}navigate('surveys');newSurvey();return}
+    if(action==='quick'){objectMode=false;productOpen=false;catalogOpen=true;render();return}
+    if(action==='measure'){
+      if(editId){backToCatalogue();return}
+      if(e.target.closest('.kd-v2-start')){
+        objectMode=true;
+        if(basket.length){openBasket();return}
+        clearEdit();basketOpen=false;productOpen=false;catalogOpen=true;render();return;
+      }
+      // Explicit legacy entry from the existing forged catalogue remains available.
+      navigate('surveys');newSurvey();return;
+    }
     if(action==='threeD'){open3D();return}
     pending('Раздел пока не подключён. Его реализация предусмотрена утверждённой дорожной картой.');
   });
@@ -481,5 +491,5 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
     if(focusedTarget)navNodes.find(n=>n.dataset.screen===focusedTarget)?.focus({preventScroll:true});
   }
   render();syncNav();
-  return {onScreen:syncNav,restoreBasket(items,id,clientId){if(basketSaving)return false;const restored=readBasket(items);if(!restored.length||restored.length!==items.length)return false;if(basket.length&&!window.confirm('Заменить текущую корзину сохранённым черновиком?'))return false;basket=restored;basketId=id;basketClientId=clientId;persistBasket();openBasket();return true},destroy(){if(topBrand)topBrand.textContent=originalBrand;saveProductDraft(null);saveSwingDraft(null);basket=[];persistBasket();clearEdit();host.remove();globalTheme.remove();navNodes.forEach(n=>n.remove());oldNav.forEach(btn=>btn.classList.remove('kd-v2-legacy-nav'));root.classList.remove('kd-v2-local');delete root.dataset.kdTheme;}};
+  return {onScreen:syncNav,restoreBasket(items,id,clientId){if(basketSaving)return false;const restored=readBasket(items);if(!restored.length||restored.length!==items.length)return false;if(basket.length&&!window.confirm('Заменить текущую корзину сохранённым черновиком?'))return false;basket=restored;basketId=id;basketClientId=clientId;objectMode=true;persistBasket();openBasket();return true},destroy(){if(topBrand)topBrand.textContent=originalBrand;saveProductDraft(null);saveSwingDraft(null);basket=[];persistBasket();clearEdit();host.remove();globalTheme.remove();navNodes.forEach(n=>n.remove());oldNav.forEach(btn=>btn.classList.remove('kd-v2-legacy-nav'));root.classList.remove('kd-v2-local');delete root.dataset.kdTheme;}};
 }
