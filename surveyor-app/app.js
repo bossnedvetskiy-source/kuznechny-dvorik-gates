@@ -2017,6 +2017,17 @@ async function openSurveyDetails(id, {openExtra=false} = {}) {
         root.querySelector('.kd-v2-saved').append(details);
       }
     }
+    const canopies=survey.configuration.basketDraft.items.filter(row=>row.kind==='canopy');
+    if(canopies.length){
+      const {mountCanopyDimensionSheet}=await import('./v2-canopy.js');
+      for(const row of canopies){
+        const details=document.createElement('details');details.className='details-section';details.dataset.savedCanopyDrawing=row.id;
+        const summary=document.createElement('summary');summary.textContent='Размерная схема · навес';
+        const content=document.createElement('div');details.append(summary,content);
+        details.addEventListener('toggle',()=>{if(details.open&&!content.childElementCount)mountCanopyDimensionSheet(content,row.draft)});
+        root.querySelector('.kd-v2-saved').append(details);
+      }
+    }
     root.querySelector('[data-restore-basket]').disabled=survey.createdBy!==currentUser?.id||!v2Home||API_ENABLED;
     root.querySelector('[data-restore-basket]').onclick=()=>restoreV2Basket(survey.id);
     const prep=document.createElement('details');prep.className='details-section';const title=document.createElement('summary');title.textContent='Комплектация';const content=document.createElement('div');content.dataset.basketProposal='';prep.append(title,content);root.querySelector('.kd-v2-saved').append(prep);

@@ -18,11 +18,77 @@ export function canopyPlan(input={}){
  if(c.postLen>6)return invalid('Столб длиннее стандартного хлыста — отдельный расчёт.');
  const spec=G.productionSpec(g,c.trussCount),roof=c.coverageData;
  const rows=c.materialRows.map(({name,used,sticks,buy,note})=>({name,used,sticks,buy,note}));
- const p={widthMm:G.mm(g.widthM),postSpanMm:G.mm(g.widthPostsM),lengthMm:Number(s.lengthMm),areaM2:c.area,trusses:c.trussCount,posts:c.totalPosts,newPosts:c.newPosts,existingPosts:c.existingPosts,postLengthMm:G.mm(c.postLen),postStepMm:G.mm(c.clearPostStep),beams:c.beamCount,lagLines:c.lagLines,lagStepMm:G.mm(c.lagStep),profile:g.chordProfile,webProfile:g.webProfile,roof:{type:s.coverage,arcMm:G.mm(roof.coverArcM),lengthMm:G.mm(roof.coverLengthM)},materials:rows,spec};
+ const p={dimensionSource:{visibleHeightMm:G.mm(c.visibleHeightM),postWidthMm:G.mm(c.p.postWidth),postsPerSide:c.postsPerSide,clearPostStepMm:c.clearPostStep*1000,roofWidthMm:G.mm(g.widthM+2*c.p.polyOverhang),coverage:c.coverage,installType:c.installType,beamsExisting:c.beamsExisting},widthMm:G.mm(g.widthM),postSpanMm:G.mm(g.widthPostsM),lengthMm:Number(s.lengthMm),areaM2:c.area,trusses:c.trussCount,posts:c.totalPosts,newPosts:c.newPosts,existingPosts:c.existingPosts,postLengthMm:G.mm(c.postLen),postStepMm:G.mm(c.clearPostStep),beams:c.beamCount,lagLines:c.lagLines,lagStepMm:G.mm(c.lagStep),profile:g.chordProfile,webProfile:g.webProfile,roof:{type:s.coverage,arcMm:G.mm(roof.coverArcM),lengthMm:G.mm(roof.coverLengthM)},materials:rows,spec};
  if(s.coverage==='Поликарбонат')Object.assign(p.roof,{strips:roof.strips,buyMeters:roof.buyMeters,buyCounts:{...roof.buyCounts},connectors:roof.connectors,endProfiles:roof.endProfiles,areaM2:roof.polyArea});
  if(s.coverage==='Профнастил')Object.assign(p.roof,{sheetsAcross:roof.sheetsAcross,parts:roof.parts,partLengthMm:G.mm(roof.partLength),totalParts:roof.totalParts,areaM2:roof.buyArea});
  // No cost or private economics from legacy engine escape this boundary.
  return {errors:[],plan:p,total:null};
+}
+// A derived dimension view only. Neither load calculations nor tube cut angles
+// are established by the legacy geometric/pricing engine.
+export function canopyDimensionModel(input={}){
+ const q=canopyPlan(input);
+ if(q.errors.length||!q.plan)throw Error(q.errors.join(' ')||'Проверьте геометрию');
+ const p=q.plan,d=p.spec.geometry,s=p.dimensionSource,G=window.TrussGeometry;
+ const arc=(chord,rise,offset)=>Array.from({length:65},(_,i)=>{
+  const local=chord*i/64;return {xMm:local+offset,yMm:G.arcY((local-chord/2)/1000,chord/1000,rise/1000)*1000};
+ });
+ const upper=arc(d.widthMm,d.riseMm,0),lower=[{xMm:0,yMm:0},...arc(d.innerChordMm,d.lowerRiseMm,d.endFlatMm),{xMm:d.widthMm,yMm:0}];
+ const members=p.spec.rows.filter(r=>!r.id.startsWith('P')).flatMap(r=>r.placements.map(v=>({id:r.id,profile:r.profile,from:v.from,to:v.to,axisLengthMm:r.lengthMm})));
+ const posts=[];
+ // Existing/mixed supports have unknown measured positions. Do not assign
+ // a new/existing status by index or silently assume their actual spacing.
+ const known=s.postsPerSide>0&&p.newPosts===p.posts;
+ if(known){
+  for(let i=0;i<s.postsPerSide;i++){
+   const fromMm=i*(s.postWidthMm+s.clearPostStepMm);
+   posts.push({fromMm,toMm:fromMm+s.postWidthMm});
+  }
+  if(Math.abs(posts.at(-1).toMm-p.lengthMm)>1e-5)throw Error('Длина ряда опор не совпадает с расчётом');
+ }
+ return {version:1,unit:'mm',status:'preliminary',canReleaseProduction:false,structuralVerified:false,installationVerified:false,
+  truss:{widthMm:d.widthMm,postSpanMm:d.postSpanMm,riseMm:d.riseMm,depthMm:d.heightMm,overhangMm:d.trussOverhangMm,upperRadiusMm:d.upperRadiusMm,lowerRadiusMm:d.lowerRadiusMm,upperArcMm:d.upperArcMm,lowerArcMm:d.lowerArcMm,upper,lower,members,count:p.trusses,type:p.spec.type},
+  lengthMm:p.lengthMm,visibleHeightMm:s.visibleHeightMm,postLengthMm:p.postLengthMm,postWidthMm:s.postWidthMm,postsPerSide:s.postsPerSide,posts:p.posts,newPosts:p.newPosts,existingPosts:p.existingPosts,clearPostStepMm:s.clearPostStepMm,nominalPostRow:known?posts:null,beamsToSupply:p.beams,beamsExisting:s.beamsExisting,lagLines:p.lagLines,lagArcStepMm:p.lagStepMm,
+  roof:s.coverage==='Без покрытия'?null:{type:s.coverage,widthMm:s.roofWidthMm,lengthMm:p.roof.lengthMm,arcMm:p.roof.arcMm}};
+}
+export function mountCanopyDimensionSheet(root,input){
+ root.replaceChildren();
+ const text=(parent,tag,value)=>{const e=document.createElement(tag);e.textContent=value;parent.append(e);return e};
+ try{
+  const m=canopyDimensionModel(input),t=m.truss;
+  text(root,'p','Предварительные размерные виды, мм. Геометрические оси профилей, не торцевые резы. Несущая способность, фундамент и монтаж не подтверждены. Не для производства.').className='kd-v2-note';
+  const row=(key,label,value)=>{const e=document.createElement('div');e.dataset.canopyDimension=key;e.className='kd-product-row';root.append(e);text(e,'span',label);text(e,'b',typeof value==='number'?fmt(value)+' мм':value)};
+  const makeSvg=(label,key)=>{
+   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.dataset.canopyDimensionView=key;svg.setAttribute('viewBox','0 0 440 270');svg.setAttribute('role','img');svg.setAttribute('aria-label',label);svg.style.cssText='width:100%;height:auto;display:block;background:white';root.append(svg);
+   return (tag,attrs,value)=>{const e=document.createElementNS(svg.namespaceURI,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));if(value!==undefined)e.textContent=value;svg.append(e);return e};
+  };
+  text(root,'h4','Ферма · вид спереди');
+  const node=makeSvg('Ферма по осям профилей','front'),scale=Math.min(340/t.widthMm,145/t.riseMm),a=(440-t.widthMm*scale)/2-8,y0=207,x=v=>a+v*scale,y=v=>y0-v*scale;
+  const line=(p,q)=>node('line',{x1:x(p.xMm),y1:y(p.yMm),x2:x(q.xMm),y2:y(q.yMm),stroke:'#334155','stroke-width':1.6});
+  for(const arc of [t.upper,t.lower])node('polyline',{points:arc.map(p=>x(p.xMm)+','+y(p.yMm)).join(' '),fill:'none',stroke:'#334155','stroke-width':2});
+  for(const v of t.members)line(v.from,v.to);
+  const black={stroke:'#000','stroke-width':.9,fill:'none'};
+  const dim=(l,r,py,edge,label)=>{const xa=x(l),xb=x(r);node('path',{d:'M'+xa+' '+edge+'V'+(py+5)+' M'+xb+' '+edge+'V'+(py+5)+' M'+xa+' '+py+'H'+xb,...black});node('text',{x:(xa+xb)/2,y:py-5,'text-anchor':'middle','font-size':12,fill:'#000'},label)};
+  dim(t.overhangMm,t.overhangMm+t.postSpanMm,228,y0+3,fmt(t.postSpanMm));dim(0,t.widthMm,254,y0+3,fmt(t.widthMm));
+  const dx=x(t.widthMm)+18,ty=y(t.riseMm);
+  node('path',{d:'M'+dx+' '+ty+'V'+y0+' M'+(dx-5)+' '+ty+'H'+(dx+5)+' M'+(dx-5)+' '+y0+'H'+(dx+5),...black});
+  node('text',{x:dx+12,y:(ty+y0)/2,'text-anchor':'middle','font-size':12,fill:'#000',transform:'rotate(-90 '+(dx+12)+' '+((ty+y0)/2)+')'},fmt(t.riseMm));
+  text(root,'h4','Продольный габарит');
+  const side=makeSvg('Продольный номинальный габарит, не монтажная раскладка ферм','side'),ss=Math.min(340/(m.roof?.lengthMm??m.lengthMm),145/m.visibleHeightMm),l=(440-m.lengthMm*ss)/2,b=l+m.lengthMm*ss,ground=205,top=ground-m.visibleHeightMm*ss;
+  side('rect',{x:l,y:top,width:b-l,height:ground-top,fill:'none',stroke:'#64748b','stroke-dasharray':'4 3'});
+  if(m.nominalPostRow)for(const p of m.nominalPostRow)side('rect',{x:l+p.fromMm*ss,y:top,width:(p.toMm-p.fromMm)*ss,height:ground-top,fill:'#64748b'});
+  side('path',{d:'M'+l+' 212V243 M'+b+' 212V243 M'+l+' 235H'+b,...black});
+  side('text',{x:220,y:229,'text-anchor':'middle',fill:'#000','font-size':12},fmt(m.lengthMm));
+  if(m.roof){const roofLeft=(440-m.roof.lengthMm*ss)/2,roofRight=440-roofLeft;side('path',{d:'M'+roofLeft+' '+(top-15)+'H'+roofRight,stroke:'#334155','stroke-width':2,fill:'none'});side('text',{x:220,y:top-22,'text-anchor':'middle','font-size':11,fill:'#000'},'Кровля '+fmt(m.roof.lengthMm)+' мм')}
+  text(root,'p',m.nominalPostRow?'Номинальный ряд новых одинаковых опор, два ряда. Положение ферм вдоль навеса не задано.':'Фактические координаты готовых опор не заданы; опоры не расставлены.').className='kd-v2-note';
+  row('post-span','Ширина по опорам',t.postSpanMm);row('truss-width','Ширина фермы',t.widthMm);row('rise','Подъём дуги',t.riseMm);row('truss-depth','Высота фермы',t.depthMm);row('radius','Радиус верхнего пояса по оси',t.upperRadiusMm);row('arc','Длина верхней дуги по оси',t.upperArcMm);
+  row('length','Длина навеса',m.lengthMm);row('visible-height','Видимая высота опор',m.visibleHeightMm);row('post-length','Длина столба по расчёту',m.posts?m.postLengthMm:'Опоры не предусмотрены');
+  row('trusses','Ферм',String(t.count));row('posts','Опоры всего / новые / готовые',m.posts+' / '+m.newPosts+' / '+m.existingPosts);
+  if(m.posts)row('post-clear','Номинальный шаг в свету',m.clearPostStepMm);
+  row('beams','Балки к комплектации',String(m.beamsToSupply));row('lag-lines','Рядов лаг',String(m.lagLines));row('lag-step','Шаг лаг по дуге',m.lagArcStepMm);
+  if(m.roof){row('roof-width','Кровля · хорда',m.roof.widthMm);row('roof-length','Кровля · длина',m.roof.lengthMm);row('roof-arc','Кровля · длина по дуге',m.roof.arcMm)}else row('roof','Кровля','Без покрытия');
+  text(root,'p','Свесы, форма дуги и закупочные размеры из текущего расчёта. Проверка снеговой и ветровой нагрузки, сечений, узлов крепления и основания обязательна отдельно.').className='kd-v2-note';
+ }catch(error){text(root,'p','Эскиз недоступен: '+error.message).setAttribute('role','status')}
 }
 const fmt=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3}).format(n);
 const num=(k,l)=>'<label><span>'+l+'</span><input type="number" step="1" inputmode="numeric" data-canopy-field="'+k+'"></label>';

@@ -1777,3 +1777,44 @@ test('stage 3 fence geometry preserves source span groups and opening positions 
   await expect(dialog.locator('[data-saved-basket-line]')).toHaveCount(2);
  }finally{await context.setOffline(false)}
 });
+
+
+test('stage 3 canopy views preserve calculated truss axes and roof dimensions offline',async({page,context})=>{
+ test.setTimeout(90000);await login(page,'zamer');const home=page.locator('#v2HomeScreen');
+ const results=await page.evaluate(async()=>{
+  const {canopyDimensionModel,canopyPlan}=await import('./v2-canopy.js');
+  const inputs=[{}, {coverage:'Профнастил'}, {coverage:'Без покрытия'}, {trussType:'Вертикальная'}, {trussType:'Усиленная'}, {existingPosts:2,beamsExisting:true}, {postsNeeded:false}, {installType:'Закладные'}];
+  let rejects=0;try{canopyDimensionModel({riseMm:100})}catch{rejects++}
+  return {models:inputs.map(input=>({m:canopyDimensionModel(input),p:canopyPlan(input).plan})),rejects};
+ });
+ expect(results.rejects).toBe(1);
+ for(const {m,p} of results.models){
+  expect(m.truss.widthMm).toBe(p.widthMm);expect(m.truss.postSpanMm).toBe(p.postSpanMm);expect(m.truss.count).toBe(p.trusses);
+  expect(m.truss.upperArcMm).toBe(p.spec.geometry.upperArcMm);
+  expect(m.truss.members.length).toBe(p.spec.membersPerTruss-2);
+  expect(m.posts).toBe(p.posts);expect(m.canReleaseProduction).toBe(false);expect(m.structuralVerified).toBe(false);
+  expect(JSON.stringify(m)).not.toMatch(/"cost"|"profit"|"price"/);
+  if(m.nominalPostRow)expect(m.nominalPostRow.at(-1).toMm).toBeCloseTo(m.lengthMm,5);
+ }
+ expect(results.models[0].m.truss.widthMm).toBe(3700);
+ expect(results.models[0].m.roof).toEqual({type:'Поликарбонат',widthMm:3900,lengthMm:8800,arcMm:results.models[0].p.roof.arcMm});
+ expect(results.models[0].m.postLengthMm).toBe(2800);expect(results.models[0].m.nominalPostRow).toHaveLength(4);
+ expect(results.models[2].m.roof).toBeNull();expect(results.models[5].m.nominalPostRow).toBeNull();expect(results.models[6].m.nominalPostRow).toBeNull();expect(results.models[7].m.postLengthMm).toBe(2100);
+ await expect.poll(()=>page.evaluate(async()=>Boolean((await navigator.serviceWorker.getRegistration('./'))?.active)),{timeout:20000}).toBe(true);
+ await page.reload();await expect(home).toBeVisible({timeout:20000});
+ await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller)),{timeout:15000}).toBe(true);
+ await context.setOffline(true);
+ try{
+  await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="canopy"]').click();
+  await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+  const dialog=page.locator('#surveyDetailsDialog'),view=dialog.locator('[data-saved-canopy-drawing]');
+  await view.locator('summary').click();await expect(view.locator('[data-canopy-dimension-view]')).toHaveCount(2);
+  await expect(view.locator('[data-canopy-dimension="truss-width"] b')).toHaveText('3 700 мм');
+  await expect(view.locator('[data-canopy-dimension="roof-length"] b')).toHaveText('8 800 мм');
+  await dialog.locator('[data-restore-basket]').click();await home.locator('[data-basket-edit]').first().click();
+  await home.locator('[data-canopy-field="coverage"]').selectOption('Без покрытия');
+  await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+  await view.locator('summary').click();await expect(view.locator('[data-canopy-dimension="roof"] b')).toHaveText('Без покрытия');
+  await expect(dialog.locator('[data-saved-basket-line]')).toHaveCount(1);
+ }finally{await context.setOffline(false)}
+});
