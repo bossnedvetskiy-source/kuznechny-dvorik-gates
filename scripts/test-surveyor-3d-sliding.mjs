@@ -303,3 +303,26 @@ for(const shape of ['square','triangle']){
 }
 material.dispose();
 console.log('Sliding gates 3D: both states/directions/shapes, full parking envelope, ground zones, SVG and collision warnings OK');
+
+
+// Existing pricing geometry is authoritative for these product views.
+const {slidingDimensionModel,slidingQuoteMm}=await import('../surveyor-app/v2-product-editor.js');
+for(const [widthMm,tailMm,frameLengthMm,beamLengthMm] of [[3351,1675.5,5026.5,6000],[4000,2000,6000,6000],[4499,1501,6000,6000],[4500,2250,6750,7000],[5000,2000,7000,7000]]){
+ for(const tail of ['square','triangle']){
+  const input={widthMm,heightMm:1800,tail},model=slidingDimensionModel(input),q=slidingQuoteMm(input);
+  assert.equal(model.openingMm,widthMm);assert.equal(model.tailMm,tailMm);
+  assert.equal(model.frameLengthMm,frameLengthMm);assert.equal(model.beamLengthMm,beamLengthMm);
+  assert.equal(model.frameHeightMm,1740);assert.equal(model.inputHeightMm,1800);
+  assert.equal(model.tailTopMm,tail==='square'?tailMm:300);
+  assert.equal(model.innerSegmentsMm.length,q.geometry.innerSegments.length);
+  assert.equal(model.installationVerified,false);assert.equal(model.canReleaseProduction,false);
+  assert(!JSON.stringify(model).includes('"total"'));
+ }
+}
+for(const [builtInMode,builtInOffsetMm,leftMm,rightMm] of [['center',0,1500,1500],['left',300,300,2700],['right',300,2700,300]]){
+ const model=slidingDimensionModel({widthMm:4000,heightMm:1800,builtInWicket:true,builtInMode,builtInOffsetMm});
+ assert.deepEqual(model.wicket,{widthMm:1000,leftMm,rightMm,clearHeightMm:1620});
+}
+assert.throws(()=>slidingDimensionModel({widthMm:0}),/Ширина/);
+assert.throws(()=>slidingDimensionModel({builtInWicket:true,builtInMode:'left',builtInOffsetMm:0}),/не помещается/);
+console.log('KD v2 sliding calculated dimension views: passed');

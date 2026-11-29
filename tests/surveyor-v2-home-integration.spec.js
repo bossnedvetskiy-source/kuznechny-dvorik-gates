@@ -1647,3 +1647,34 @@ test('stage 3 swing dimensions use calculated leaves, preserve clear openings an
  await expect(dialog.locator('[data-swing-envelope-leaf]').first()).toContainText('1 820');
  await expect(dialog.locator('[data-saved-basket-line]')).toHaveCount(1);
 });
+
+
+test('stage 3 sliding dimensions follow a saved draft across offline editing',async({page,context})=>{
+ test.setTimeout(90000);
+ await login(page,'zamer');const home=page.locator('#v2HomeScreen');
+ await expect.poll(()=>page.evaluate(async()=>Boolean((await navigator.serviceWorker.getRegistration('./'))?.active)),{timeout:20000}).toBe(true);
+ await page.reload();await expect(home).toBeVisible({timeout:20000});
+ await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller)),{timeout:15000}).toBe(true);
+ await context.setOffline(true);
+ try{
+  await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="sliding"]').click();
+  await home.locator('[data-product-field="widthMm"]').fill('4000');await home.locator('[data-product-field="heightMm"]').fill('1800');
+  await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+  const dialog=page.locator('#surveyDetailsDialog'),view=dialog.locator('[data-saved-sliding-drawing]');
+  await view.locator('summary').click();
+  await expect(view.locator('[data-sliding-dimension="opening"] b')).toHaveText('4 000 мм');
+  await expect(view.locator('[data-sliding-dimension="frame-height"] b')).toHaveText('1 740 мм');
+  await expect(view.locator('[data-sliding-dimension="tail"] b')).toHaveText('2 000 мм');
+  await expect(view.locator('[data-sliding-dimension="beam"] b')).toHaveText('6 000 мм');
+  await expect(view.locator('[data-sliding-dimension-svg]')).toBeVisible();
+  await dialog.locator('[data-restore-basket]').click();await home.locator('[data-basket-edit]').first().click();
+  await home.locator('[data-product-field="widthMm"]').fill('4500');await home.locator('[data-product-field="tail"]').selectOption('triangle');
+  await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+  await view.locator('summary').click();
+  await expect(view.locator('[data-sliding-dimension="full"] b')).toHaveText('6 750 мм');
+  await expect(view.locator('[data-sliding-dimension="beam"] b')).toHaveText('7 000 мм');
+  await expect(view.locator('[data-sliding-dimension="tail-top"] b')).toHaveText('300 мм');
+  await expect(dialog.locator('[data-saved-basket-line]')).toHaveCount(1);
+  await expect(dialog).toContainText('цены не подтверждены');
+ }finally{await context.setOffline(false)}
+});
