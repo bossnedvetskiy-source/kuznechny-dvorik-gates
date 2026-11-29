@@ -1892,10 +1892,10 @@ test('stage 3 explicit site placements preserve local lengths and do not mirror 
   expect(Math.hypot(side.end.xMm-side.start.xMm,side.end.yMm-side.start.yMm)).toBeCloseTo(side.lengthMm,5);
   for(const e of [...side.spans,...side.posts,...side.openings])expect(Math.hypot(e.to.xMm-e.from.xMm,e.to.yMm-e.from.yMm)).toBeCloseTo(e.widthMm,5);
  }
- expect(r.view.unplacedSides).toEqual([{itemId:'f1',sideId:'В',lengthMm:8000}]);
- expect(r.view.unplacedProducts.map(e=>e.itemId)).toEqual(['g1']);
+ expect(r.view.unplacedSides.filter(e=>e.itemId==='f1')).toEqual([{itemId:'f1',sideId:'В',lengthMm:8000}]);
+ expect(r.view.unplacedSides.some(e=>e.itemId==='g1'&&e.sideId==='gate')).toBe(true);expect(r.view.unplacedProducts).toEqual([]);
  expect(r.view.siteLayoutVerified).toBe(false);expect(r.view.canReleaseProduction).toBe(false);
- expect(r.empty.placed).toHaveLength(0);expect(r.empty.unplacedSides).toHaveLength(4);
+ expect(r.empty.placed).toHaveLength(0);expect(r.empty.unplacedSides.filter(e=>e.itemId!=='g1')).toHaveLength(4);
  expect(r.changed.placed[0].end.xMm).toBe(13000);
  expect(r.changed.placed[1].start.xMm).toBe(12000); // measured start does not silently move
 });
@@ -2166,4 +2166,49 @@ test('site plan opens the original side and opening fields and preserves other m
   await home.locator('[data-basket-save]').click();await saved.locator('summary').click();await expect(saved.locator('[data-site-placed]').first()).toContainText('13 000');
   await expect(dialog.locator('[data-saved-basket-line]')).toHaveCount(1);
  }finally{await context.setOffline(false)}
+});
+
+test('site plan allows explicit independent gate and canopy anchors without inventing installation geometry',async({page})=>{
+ await login(page,'zamer');
+ const r=await page.evaluate(async()=>{
+  const {siteGeometryView,mountSitePlan}=await import('./v2-site-geometry.js');
+  const items=[{id:'s',kind:'sliding',draft:{}},{id:'c',kind:'canopy',draft:{}},{id:'f',kind:'frames',draft:{}}];
+  const placements=[{itemId:'s',sideId:'gate',xMm:0,yMm:0,angleDeg:0},{itemId:'c',sideId:'footprint',xMm:1000,yMm:2000,angleDeg:90}];
+  const view=siteGeometryView(items,placements),root=document.createElement('div');mountSitePlan(root,items,placements);
+  return {view,polygons:root.querySelectorAll('[data-site-footprint]').length};
+ });
+ expect(r.view.placed).toHaveLength(2);expect(r.view.placed[0].label).toContain('откат и хвостовик не размещены');
+ expect(r.view.placed[0].footprint).toBeNull();expect(r.view.placed[1].footprint).toHaveLength(4);
+ expect(r.view.placed[1].footprint[1].yMm).toBeCloseTo(10400,5);
+ expect(r.view.placed[1].footprint[2].xMm).toBeCloseTo(-2400,5);expect(r.polygons).toBe(1);
+ expect(r.view.unplacedSides.some(s=>s.itemId==='f'&&s.sideId==='gate')).toBe(true);expect(r.view.siteLayoutVerified).toBe(false);
+});
+
+test('all product types have explicit independent anchors or a reason for missing geometry',async({page})=>{
+ await login(page,'zamer');
+ const r=await page.evaluate(async()=>{
+  const {siteGeometryView,normalizeSitePlacements,mountSitePlan}=await import('./v2-site-geometry.js');
+  const items=[
+   {id:'frames',kind:'frames',draft:{}},{id:'sliding',kind:'sliding',draft:{}},
+   {id:'artGate',kind:'artGates',draft:{article:'Арт.6'}},
+   {id:'artFence',kind:'artFences',draft:{count:3,supportMode:'new'}},
+   {id:'pickets',kind:'pickets',draft:{}},{id:'profile',kind:'profileFence',draft:{}},
+   {id:'canopy',kind:'canopy',draft:{}},{id:'existing',kind:'artFences',draft:{supportMode:'existing'}}
+  ];
+  const empty=siteGeometryView(items),placements=empty.unplacedSides.map((s,i)=>({itemId:s.itemId,sideId:s.sideId,xMm:i*10000,yMm:1000,angleDeg:0}));
+  const clean=normalizeSitePlacements(items,placements),view=siteGeometryView(items,clean);
+  const root=document.createElement('div');let targets=[];mountSitePlan(root,items,clean,{onEdit:t=>targets.push(t)});
+  root.querySelector('[data-site-edit-button="main"][data-site-item="canopy"]').click();
+  root.querySelector('[data-site-edit-button="wicket"][data-site-item="artGate"]').click();
+  return {empty,view,targets,rendered:root.querySelectorAll('[data-site-placed]').length};
+ });
+ expect(new Set(r.view.placed.map(p=>p.kind)).size).toBe(7);
+ expect(r.empty.unplacedProducts.map(p=>p.itemId)).toEqual(['existing']);
+ expect(r.view.unplacedSides).toHaveLength(0);
+ expect(r.rendered).toBe(r.view.placed.length);
+ expect(r.view.placed.filter(p=>p.itemId==='artGate').map(p=>p.sideId)).toEqual(['gate','wicket']);
+ expect(r.view.placed.find(p=>p.itemId==='artFence').posts).toHaveLength(4);
+ expect(r.view.placed.find(p=>p.itemId==='artFence').spans).toHaveLength(3);
+ expect(r.targets.map(t=>t.selector)).toEqual(['[data-canopy-field="widthMm"]','[data-art-field="wicketWidthMm"]']);
+ expect(r.view.canReleaseProduction).toBe(false);
 });
