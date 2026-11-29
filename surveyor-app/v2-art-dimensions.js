@@ -58,11 +58,11 @@ export function mountArtDimensionSheet(root,kind,draft){
    row(root,'new-posts','Новые / готовые опоры',m.newPosts+' / '+m.existingPosts);
    row(root,'outer','Наружная длина',m.outerLengthMm===null?'Нужны размеры готовых опор':fmt(m.outerLengthMm)+' мм');
    if(m.posts){
-    const n=Math.min(m.count,3),last=m.posts[n].toMm,scale=340/last,node=svg(root,'Фрагмент прямого участка с новыми одинаковыми опорами');
-    const h=Math.min(125,m.heightMm*scale),x=v=>40+v*scale,y=185-h;
+    const n=Math.min(m.count,3),last=m.posts[n].toMm,scale=Math.min(340/last,125/m.heightMm),node=svg(root,'Фрагмент прямого участка с новыми одинаковыми опорами');
+    const h=m.heightMm*scale,a=(420-last*scale)/2,b=a+last*scale,x=v=>a+v*scale,y=185-h;
     for(const p of m.posts.slice(0,n+1))node('rect',{x:x(p.fromMm),y,width:(p.toMm-p.fromMm)*scale,height:h,fill:'#64748b'});
     for(const p of m.sections.slice(0,n))node('rect',{x:x(p.fromMm),y,width:p.widthMm*scale,height:h,fill:'none',stroke:'#64748b','stroke-dasharray':'4 3'});
-    node('path',{d:'M40 190V218 M380 190V218 M40 210H380',stroke:'#000',fill:'none'});
+    node('path',{d:'M'+a+' 190V218 M'+b+' 190V218 M'+a+' 210H'+b,stroke:'#000',fill:'none'});
     node('text',{x:210,y:204,'text-anchor':'middle','font-size':12,fill:'#000'},fmt(last)+' мм');
     node('text',{x:210,y:236,'text-anchor':'middle','font-size':12,fill:'#475569'},'Показано '+n+' из '+m.count+' секций');
     element(root,'p','Прямой участок с одинаковыми новыми опорами. Положение по высоте и глубина столбов не определены.','kd-v2-note');
