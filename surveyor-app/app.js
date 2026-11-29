@@ -741,6 +741,7 @@ async function prepareV2Home() {
     const {createLocalOrderStore}=await import('./v2-order-store.js');
     const {createTrainingStore}=await import('./v2-production-store.js');
     const {createTrainingStockStore}=await import('./v2-stock-store.js');
+    const {createTrainingFinanceStore}=await import('./v2-finance-store.js');
     if(currentUser!==user||v2Home)return;
     const salesContext=workspace=>{
       const role=user.role==='owner'&&workspace==='owner'?'owner':'surveyor';
@@ -756,8 +757,9 @@ async function prepareV2Home() {
     const orderContext=workspace=>{const actor={id:user.id,role:user.role==='owner'&&workspace==='owner'?'owner':'surveyor'};return {actor,store:createLocalOrderStore(db,actor,()=>currentUser===user&&!API_ENABLED&&v2LocalPreviewEnabled())}};
     const productionContext=user.role==='owner'?()=>{const active=()=>currentUser===user&&!API_ENABLED&&v2LocalPreviewEnabled();const actor={id:user.id,role:'owner'};return {actor,store:createTrainingStore(db,actor,active),orderStore:createLocalOrderStore(db,actor,active)}}:null;
     const stockContext=user.role==='owner'?()=>{const active=()=>currentUser===user&&!API_ENABLED&&v2LocalPreviewEnabled();const actor={id:user.id,role:'owner'};return {actor,store:createTrainingStockStore(db,actor,active),orderStore:createLocalOrderStore(db,actor,active)}}:null;
+    const financeContext=user.role==='owner'?()=>{const active=()=>currentUser===user&&!API_ENABLED&&v2LocalPreviewEnabled();const actor={id:user.id,role:'owner'};return {actor,store:createTrainingFinanceStore(db,actor,active),orderStore:createLocalOrderStore(db,actor,active)}}:null;
     v2Home=mountV2Home({
-      salesContext,orderContext,productionContext,stockContext,
+      salesContext,orderContext,productionContext,stockContext,financeContext,
       role:user.role,userId:user.id,
       navigate:switchScreen,
       newSurvey:()=>$('#newSurveyBtn').click(),

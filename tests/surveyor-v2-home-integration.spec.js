@@ -376,7 +376,7 @@ test('v2 owner retains staff and estimate economy routes with correct labels',as
   const home=page.locator('#v2HomeScreen');
   await expect(home).toBeVisible();
   await home.getByRole('button',{name:'Финансы',exact:true}).click();
-  await expect(home.locator('.kd-v2-detail')).toContainText('Учёт фактических оплат и расходов появится на этапе 9');
+  await expect(home.locator('.kd-v2-detail')).toContainText('Реальные оплаты и расходы не подтверждены');
   await home.locator('[data-v2-action="estimateEconomy"]').click();
   await expect(page.locator('#ownerScreen')).toBeVisible();
   await expect(page.locator('#screenTitle')).toHaveText('Расчётная экономика');
@@ -2881,4 +2881,24 @@ test('training finance store restores events and rejects competing or stale oper
   return {committed:results.filter(x=>x.status==='fulfilled').length,rejected,other,events:saved.events.length,summary:trainingFinanceSummary(saved,'2026-12-02'),reset:reset.events.length,businessDate:financeBusinessDate(now)};
  });
  expect(r).toMatchObject({committed:1,rejected:3,other:null,events:1,summary:{netPaidKop:12345,profitKop:null},reset:0,businessDate:'2026-12-02'});
+});
+
+
+test('owner plans pickup and preserves separate training receipt offline',async({page,context})=>{
+ await login(page,'admin');const home=page.locator('#v2HomeScreen');
+ await home.locator('[data-v2-action="ruler"]').click();await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="frames"]').click();await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+ const detail=page.locator('#surveyDetailsDialog');await expect(detail).toBeVisible();await detail.evaluate(d=>d.close());await page.locator('.nav-btn[data-screen="v2Home"]:visible').click();
+ await home.locator('[data-v2-action="sales"]').click();const sales=page.locator('[data-sales-board]');await sales.locator('[data-sales-new]').click();await sales.locator('[data-sales-field="description"]').fill('Учебный самовывоз');
+ const select=sales.locator('[data-sales-field="surveyId"]');await expect(select.locator('option')).toHaveCount(2);await select.selectOption({index:1});await sales.locator('[data-sales-save]').click();await sales.locator('[data-sales-edit]').click();await sales.locator('[data-sales-create-order]').click();
+ const order=page.locator('[data-order-board]');await expect(order).toContainText('Производство: заблокировано');await order.locator('[data-order-close]').click();await home.locator('[data-v2-action="workspace"]').click();
+ const open=()=>home.locator('.kd-v2-tile[data-v2-action="truck"]').click();await open();const board=page.locator('[data-finance-board]');
+ const row=board.locator('[data-delivery-order]');await expect(row).toHaveCount(1);await row.locator('summary').click();
+ await row.locator('[data-delivery-mode]').selectOption('pickup');await row.locator('[data-delivery-date]').fill('2026-12-05');await row.locator('[data-delivery-responsible]').fill('Учебный исполнитель');
+ await context.setOffline(true);try{
+  await row.locator('[data-delivery-save]').click();await expect(row.locator('summary')).toContainText('2026-12-05');
+  await board.locator('[data-finance-tab="training"]').click();await board.locator('[data-finance-create]').click();await board.locator('[data-finance-amount]').fill('123,45');await board.locator('[data-finance-submit]').click();await expect(board.locator('[data-finance-status]')).toHaveText('Сохранено');
+  await expect(board.locator('[data-finance-metric="netPaidKop"]')).toContainText('123,45');await expect(board.locator('[data-finance-metric="profitKop"]')).toHaveText('Не определено');
+  await board.locator('[data-finance-close]').click();await open();await expect(row.locator('summary')).toContainText('2026-12-05');await board.locator('[data-finance-tab="training"]').click();await expect(board.locator('[data-finance-metric="netPaidKop"]')).toContainText('123,45');
+  await board.locator('[data-finance-tab="delivery"]').click();await row.locator('summary').click();await row.locator('[data-finance-open-order]').click();await expect(order).toContainText('Выдача: Самовывоз · 2026-12-05 · предварительно');await expect(order).toContainText('Фактически оплачено: нет данных');
+ }finally{await context.setOffline(false)}
 });

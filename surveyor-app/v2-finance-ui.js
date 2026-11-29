@@ -1,0 +1,98 @@
+import {draftFinanceQueue,trainingFinanceSummary,financeBusinessDate} from './v2-finance-training.js';
+import {draftFulfillmentQueue,FULFILLMENT_MODES} from './v2-order-draft.js';
+const money=n=>n===null?'Не определено':new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n/100);
+const actions={receipt:'Поступление',expense:'Расход',refund:'Возврат клиенту',expenseReturn:'Возврат расхода'};
+const categories={materials:'Материалы',wages:'Зарплата',processing:'Обработка',overhead:'Накладные',installation:'Монтаж',delivery:'Доставка',other:'Прочее'};
+const methods={cash:'Наличные',bank:'Банк',card:'Карта'};
+const amount=v=>{const s=v.trim().replace(',','.');if(!/^\d+(\.\d{1,2})?$/.test(s))throw Error('Введите сумму в рублях');const [w,f='']=s.split('.'),n=Number(w)*100+Number(f.padEnd(2,'0'));if(!Number.isSafeInteger(n)||n<=0)throw Error('Проверьте сумму');return n};
+export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrder,initialTab='delivery'}){
+ if(actor?.role!=='owner')throw Error('Раздел недоступен');
+ const add=(p,t,s)=>{const e=document.createElement(t);if(s!==undefined)e.textContent=s;p.append(e);return e};
+ const button=(p,s,key,fn)=>{const e=add(p,'button',s);e.type='button';e.className='kd-v2-action';e.dataset[key]='';e.onclick=fn;return e};
+ const root=add(dialog,'div');root.className='sheet kd-v2-sales';root.dataset.financeBoard='';
+ const head=add(root,'header');head.className='sheet-head';add(head,'h2','Доставка и финансы');
+ let tab=initialTab,orders=[],state=null,busy=false,dirty=false,epoch=0;
+ const close=()=>{if(!busy&&(!dirty||confirm('Закрыть без сохранения?')))dialog.close()};
+ button(head,'Закрыть','financeClose',close);dialog.addEventListener('cancel',e=>{e.preventDefault();close()});
+ add(root,'p','DEV · планы предварительные. Фактическая выдача и реальные деньги не подтверждаются.').className='kd-v2-note';
+ const status=add(root,'p');status.dataset.financeStatus='';status.setAttribute('role','status');
+ const body=add(root,'div');
+ const today=()=>financeBusinessDate(new Date().toISOString());
+ async function load(){
+  const t=++epoch;busy=true;dirty=false;body.replaceChildren();status.textContent='Загрузка…';
+  try{const [o,s]=await Promise.all([orderStore.list(),store.load()]);if(!dialog.isConnected||t!==epoch)return;orders=o;state=s;busy=false;render();status.textContent=''}
+  catch(e){if(dialog.isConnected&&t===epoch){busy=false;status.textContent=e.message;button(body,'Повторить','financeRetry',load)}}
+ }
+ async function commit(fn,kind){
+  if(busy)return;busy=true;status.textContent='Сохранение…';
+  const controls=[...body.querySelectorAll('input,select,button')],disabled=controls.map(x=>x.disabled);controls.forEach(x=>x.disabled=true);
+  try{const result=await fn();if(!dialog.isConnected)return;if(kind==='order')orders=orders.map(o=>o.id===result.id?result:o);else state=result;dirty=false;busy=false;render();status.textContent='Сохранено'}
+  catch(e){if(dialog.isConnected){busy=false;status.textContent=e.message;controls.forEach((x,i)=>x.disabled=disabled[i]);if(!body.querySelector('[data-finance-retry]'))button(body,'Обновить данные','financeRetry',()=>{if(!dirty||confirm('Обновить без сохранения?'))load()})}}
+  finally{busy=false}
+ }
+ function field(p,label,key,type,value=''){const l=add(p,'label');l.className='field';add(l,'span',label);const e=add(l,'input');e.type=type;e.value=value;e.dataset[key]='';e.oninput=()=>{dirty=true};return e}
+ function select(p,label,key,opts,value){const l=add(p,'label');l.className='field';add(l,'span',label);const e=add(l,'select');e.dataset[key]='';for(const [k,v] of opts)e.add(new Option(v,k));if(value!==undefined)e.value=value;e.onchange=()=>{dirty=true};return e}
+ function render(){
+  body.replaceChildren();
+  const tabs=add(body,'div');tabs.className='kd-v2-grid two';
+  for(const [key,label] of [['delivery','Календарь выдачи'],['plans','Платежи по заказам'],['training','Учебные финансы']]){
+   const b=button(tabs,label,'financeTab',()=>{if(!busy&&(!dirty||confirm('Перейти без сохранения?'))){dirty=false;tab=key;render();status.textContent=''}});b.dataset.financeTab=key;b.setAttribute('aria-pressed',String(tab===key));if(tab===key)b.classList.add('primary');
+  }
+  if(tab==='delivery'){
+   add(body,'h3','План выдачи · по датам');add(body,'p','Дата не является подтверждением готовности или передачи заказа.');
+   const queue=draftFulfillmentQueue(orders,actor);if(!queue.length)add(body,'p','Нет сохранённых заказов.');
+   for(const row of queue){
+    const c=add(body,'details');c.className='kd-v2-card';c.dataset.deliveryOrder=row.orderId;
+    add(c,'summary',(row.plan?.date||'Дата не назначена')+' · '+(row.plan?FULFILLMENT_MODES[row.plan.mode]:'Без плана')+' · версия '+row.configurationRevision);
+    if(row.status==='outdated')add(c,'p','Комплектация изменилась. Требуется обновить план.');
+    add(c,'p','Фактическая выдача заблокирована.');
+    const modes=Object.entries(FULFILLMENT_MODES).filter(([k])=>k!=='installation'||row.installationAvailable);
+    const mode=select(c,'Способ исполнения','deliveryMode',modes,modes.some(([k])=>k===row.plan?.mode)?row.plan.mode:'pickup');
+    const date=field(c,'Предварительная дата','deliveryDate','date',row.plan?.date||'');
+    const responsible=field(c,'Ответственный (черновик)','deliveryResponsible','text',row.plan?.responsible||'');responsible.maxLength=120;
+    const save=plan=>commit(()=>orderStore.save({id:row.orderId,expectedRevision:row.revision,now:new Date().toISOString(),operation:'fulfillment',plan}),'order');
+    button(c,'Сохранить план','deliverySave',()=>save({mode:mode.value,date:date.value||null,responsible:responsible.value})).classList.add('primary');
+    if(row.plan)button(c,'Снять план','deliveryClear',()=>{if(confirm('Снять предварительный план?'))save(null)});
+    if(openOrder)button(c,'Открыть заказ','financeOpenOrder',()=>{if(!dirty||confirm('Перейти без сохранения?'))openOrder(row.orderId)});
+   }return;
+  }
+  if(tab==='plans'){
+   add(body,'h3','Планы платежей');add(body,'p','Сумма договора, фактические оплаты, долг и прибыль не определены. Дата в прошлом не означает просроченную задолженность.');
+   const queue=draftFinanceQueue(orders,actor,today());if(!queue.length)add(body,'p','Нет сохранённых заказов.');
+   for(const row of queue){const c=add(body,'details');c.className='kd-v2-card';c.dataset.financeOrder=row.orderId;add(c,'summary','Заказ · версия '+row.configurationRevision);add(c,'p','Известная часть плана: '+money(row.knownPlanSubtotalKop));if(row.error)add(c,'p',row.error);
+    for(const p of row.plannedPayments)add(c,'p',p.label+' · '+money(p.amountKop)+' · '+(p.dueDate||'Без даты')+(p.scheduleState==='pastPlanDate'?' · Уточнить дату':''));
+    if(openOrder)button(c,'Открыть заказ','financeOpenOrder',()=>openOrder(row.orderId));
+   }return;
+  }
+  add(body,'h3','Учебный финансовый журнал');add(body,'p','Фиксированный условный счёт. Никаких реальных оплат, чеков или переводов.');
+  if(!state){button(body,'Создать учебный журнал','financeCreate',()=>commit(()=>store.create(new Date().toISOString()),'training'));return}
+  const s=trainingFinanceSummary(state,today());
+  const counts=add(body,'div');counts.className='kd-v2-grid two';
+  for(const [k,label] of [['totalKop','Учебный счёт'],['netPaidKop','Оплачено'],['debtKop','Долг'],['overdueKop','Просрочено'],['netCashExpensesKop','Денежные расходы'],['cashFlowKop','Денежный поток'],['profitKop','Прибыль']]){const c=add(counts,'div');c.className='kd-v2-card';add(c,'small',label);const v=add(c,'strong',money(s[k]));v.dataset.financeMetric=k}
+  const form=add(body,'section');form.className='kd-v2-card';
+  const action=select(form,'Операция','financeAction',Object.entries(actions),'receipt');
+  const fields=add(form,'div');
+  function renderFields(){
+   fields.replaceChildren();const a=action.value;
+   const value=field(fields,'Сумма, ₽','financeAmount','text');value.inputMode='decimal';
+   const date=field(fields,'Дата операции (Мелеуз)','financeDate','date',today());date.max=today();
+   const method=select(fields,'Способ','financeMethod',Object.entries(methods),'bank');
+   let related,reason;
+   if(a==='receipt')related=select(fields,'Платёж','financeRelated',s.installments.filter(p=>p.remainingKop>0).map(p=>[p.id,p.label+' · '+money(p.remainingKop)]));
+   else if(a==='expense')related=select(fields,'Статья','financeRelated',Object.entries(categories));
+   else{
+    const originals=state.events.filter(e=>e.action===(a==='refund'?'receipt':'expense')).map(e=>({e,remaining:e.amountKop-state.events.filter(x=>x.reference===e.id).reduce((n,x)=>n+x.amountKop,0)})).filter(x=>x.remaining>0);
+    related=select(fields,'Исходная операция','financeRelated',originals.map(x=>[x.e.id,x.e.occurredDate+' · '+money(x.remaining)]));
+    reason=field(fields,'Причина возврата','financeReason','text');reason.maxLength=250;
+   }
+   const submit=button(fields,'Сохранить учебную операцию','financeSubmit',()=>{try{
+    const event={id:crypto.randomUUID(),action:a,amountKop:amount(value.value),at:new Date().toISOString(),occurredDate:date.value,method:method.value};
+    if(a==='receipt')event.installmentId=related.value;else if(a==='expense')event.category=related.value;else{event.reference=related.value;event.reason=reason.value}
+    commit(()=>store.post({instanceId:state.instanceId,expectedRevision:state.revision,event}),'training');
+   }catch(e){status.textContent=e.message}});submit.classList.add('primary');if(!related.value)submit.disabled=true;
+  }
+  action.onchange=()=>{dirty=true;renderFields()};renderFields();
+  const history=add(body,'details');history.dataset.financeHistory='';add(history,'summary','Журнал · '+state.events.length);for(const e of state.events.slice().reverse())add(history,'p',e.occurredDate+' · '+actions[e.action]+' · '+money(e.amountKop)+(e.reason?' · '+e.reason:''));
+ }
+ dialog.addEventListener('close',()=>{++epoch;dialog.remove()},{once:true});load();
+}

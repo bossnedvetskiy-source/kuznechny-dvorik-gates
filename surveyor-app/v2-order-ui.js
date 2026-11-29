@@ -1,4 +1,4 @@
-import {orderDocumentDrafts} from './v2-order-draft.js';
+import {orderDocumentDrafts,FULFILLMENT_MODES} from './v2-order-draft.js';
 const format=n=>n===null?'Не определено':new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n/100);
 function amount(v){
  const s=v.trim().replace(',','.');
@@ -34,7 +34,7 @@ export function mountOrderBoard(dialog,{store,actor,initialId=null}){
   const documents=orderDocumentDrafts(order,actor);
   add(body,'h3','Черновик заказа · версия '+order.configurationRevision);
   const summary=add(body,'section');summary.className='kd-v2-card';
-  for(const s of ['Договор: не согласован','Производство: заблокировано','Выдача: не назначена','Стоимость: '+format(order.finance.totalKop),'Фактически оплачено: нет данных'])add(summary,'p',s);
+  for(const s of ['Договор: не согласован','Производство: заблокировано',order.fulfillmentPlan?'Выдача: '+FULFILLMENT_MODES[order.fulfillmentPlan.mode]+' · '+(order.fulfillmentPlan.date||'без даты')+(order.fulfillmentPlan.configurationRevision!==order.configurationRevision?' · уточнить':' · предварительно'):'Выдача: не назначена','Стоимость: '+format(order.finance.totalKop),'Фактически оплачено: нет данных'])add(summary,'p',s);
   const spec=add(body,'details');add(spec,'summary','Комплектация · '+order.source.items.length+' изделий');
   for(const row of documents.documents[1].lines){add(spec,'b',row.title);add(spec,'p',row.summary)}
   const docs=add(body,'details');add(docs,'summary','Документы · черновики');add(docs,'p',documents.watermark);
