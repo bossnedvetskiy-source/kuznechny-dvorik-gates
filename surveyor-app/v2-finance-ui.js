@@ -11,7 +11,7 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
  const button=(p,s,key,fn)=>{const e=add(p,'button',s);e.type='button';e.className='kd-v2-action';e.dataset[key]='';e.onclick=fn;return e};
  const root=add(dialog,'div');root.className='sheet kd-v2-sales';root.dataset.financeBoard='';
  const head=add(root,'header');head.className='sheet-head';add(head,'h2','Доставка и финансы');
- let tab=initialTab,orders=[],state=null,busy=false,dirty=false,epoch=0;
+ let tab=initialTab,orders=[],state=null,busy=false,dirty=false,epoch=0;const changedRows=new Set();
  const close=()=>{if(!busy&&(!dirty||confirm('Закрыть без сохранения?')))dialog.close()};
  button(head,'Закрыть','financeClose',close);dialog.addEventListener('cancel',e=>{e.preventDefault();close()});
  add(root,'p','DEV · планы предварительные. Фактическая выдача и реальные деньги не подтверждаются.').className='kd-v2-note';
@@ -33,7 +33,7 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
  function field(p,label,key,type,value=''){const l=add(p,'label');l.className='field';add(l,'span',label);const e=add(l,'input');e.type=type;e.value=value;e.dataset[key]='';e.oninput=()=>{dirty=true};return e}
  function select(p,label,key,opts,value){const l=add(p,'label');l.className='field';add(l,'span',label);const e=add(l,'select');e.dataset[key]='';for(const [k,v] of opts)e.add(new Option(v,k));if(value!==undefined)e.value=value;e.onchange=()=>{dirty=true};return e}
  function render(){
-  body.replaceChildren();
+  body.replaceChildren();changedRows.clear();
   const tabs=add(body,'div');tabs.className='kd-v2-grid two';
   for(const [key,label] of [['delivery','Календарь выдачи'],['plans','Платежи по заказам'],['training','Учебные финансы']]){
    const b=button(tabs,label,'financeTab',()=>{if(!busy&&(!dirty||confirm('Перейти без сохранения?'))){dirty=false;tab=key;render();status.textContent=''}});b.dataset.financeTab=key;b.setAttribute('aria-pressed',String(tab===key));if(tab===key)b.classList.add('primary');
@@ -50,7 +50,8 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
     const mode=select(c,'Способ исполнения','deliveryMode',modes,modes.some(([k])=>k===row.plan?.mode)?row.plan.mode:'pickup');
     const date=field(c,'Предварительная дата','deliveryDate','date',row.plan?.date||'');
     const responsible=field(c,'Ответственный (черновик)','deliveryResponsible','text',row.plan?.responsible||'');responsible.maxLength=120;
-    const save=plan=>commit(()=>orderStore.save({id:row.orderId,expectedRevision:row.revision,now:new Date().toISOString(),operation:'fulfillment',plan}),'order');
+    c.addEventListener('input',()=>changedRows.add(row.orderId));c.addEventListener('change',()=>changedRows.add(row.orderId));
+    const save=plan=>{if([...changedRows].some(id=>id!==row.orderId)&&!confirm('В других карточках есть несохранённые изменения. Сохранить только этот заказ и отбросить остальные изменения?'))return;commit(()=>orderStore.save({id:row.orderId,expectedRevision:row.revision,now:new Date().toISOString(),operation:'fulfillment',plan}),'order')};
     button(c,'Сохранить план','deliverySave',()=>save({mode:mode.value,date:date.value||null,responsible:responsible.value})).classList.add('primary');
     if(row.plan)button(c,'Снять план','deliveryClear',()=>{if(confirm('Снять предварительный план?'))save(null)});
     if(openOrder)button(c,'Открыть заказ','financeOpenOrder',()=>{if(!dirty||confirm('Перейти без сохранения?'))openOrder(row.orderId)});
