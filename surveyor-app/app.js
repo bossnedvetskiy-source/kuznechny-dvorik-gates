@@ -2013,6 +2013,11 @@ async function openSurveyDetails(id, {openExtra=false} = {}) {
     const print=document.createElement('button');print.type='button';print.className='btn btn-secondary btn-block';print.dataset.geometryPrint='';print.textContent='Печать чертежей / PDF';print.onclick=()=>{try{openGeometryPrint(survey.configuration.basketDraft.items,survey.configuration.basketDraft.sitePlacements===undefined?[]:survey.configuration.basketDraft.sitePlacements,mountSitePlan)}catch(e){showToast('Печать недоступна: '+e.message)}};root.querySelector('.kd-v2-saved').append(print);
     root.querySelector('[data-restore-basket]').disabled=survey.createdBy!==currentUser?.id||!v2Home||API_ENABLED;
     root.querySelector('[data-restore-basket]').onclick=()=>restoreV2Basket(survey.id);
+    if(v2Home&&!API_ENABLED&&v2LocalPreviewEnabled()&&!survey.archived&&survey.status==='draft'&&(survey.createdBy===currentUser?.id||currentUser?.role==='owner')){
+      const action=document.createElement('button');action.type='button';action.className='btn btn-primary btn-block';action.dataset.surveySales='';action.textContent='Оформить заявку по замеру';
+      action.onclick=async()=>{if(action.disabled)return;action.disabled=true;try{if(await v2Home.openSalesForSurvey(survey.id))$('#surveyDetailsDialog').close()}catch(e){showToast(e.message||'Заявка недоступна')}finally{action.disabled=false}};
+      root.querySelector('[data-restore-basket]').before(action);
+    }
     const prep=document.createElement('details');prep.className='details-section';const title=document.createElement('summary');title.textContent='Комплектация';const content=document.createElement('div');content.dataset.basketProposal='';prep.append(title,content);root.querySelector('.kd-v2-saved').append(prep);
     const {mountProposalPreparation}=await import('./v2-proposal-preparation.js');
     mountProposalPreparation(content,survey.configuration.basketDraft.items);

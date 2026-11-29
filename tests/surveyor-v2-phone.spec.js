@@ -353,3 +353,19 @@ test('two similar orders have distinct stable labels across local boards',async(
  }
  await home.locator('.kd-v2-tile[data-v2-action="tasks"]').click();const assistant=page.locator('[data-assistant-board]');for(const {label} of ids)await expect(assistant.locator('[data-assistant-task]').filter({hasText:'Проверить допуск в производство'}).filter({hasText:label})).toHaveCount(1);
 });
+
+
+test('saved survey opens contextual lead without duplicate or repeated selection',async({page})=>{
+ test.setTimeout(120000);
+ await page.goto('/kuznechny-dvorik-gates/kd-v2/');
+ await expect(page.locator('#loginForm button[type=submit]')).toBeEnabled({timeout:20000});
+ await page.locator('#loginInput').fill('admin');await page.locator('#passwordInput').fill('1234');await page.locator('#loginForm button[type=submit]').click();
+ const home=page.locator('#v2HomeScreen');await expect(home).toBeVisible({timeout:20000});await home.locator('[data-v2-action="ruler"]').click();
+ await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="frames"]').click();await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+ const detail=page.locator('#surveyDetailsDialog');await expect(detail).toBeVisible();await detail.locator('[data-survey-sales]').click();
+ const sales=page.locator('[data-sales-board]');await expect(sales.locator('[data-sales-save]')).toBeVisible();await expect(detail).not.toBeVisible();
+ const survey=sales.locator('[data-sales-field="surveyId"]'),client=sales.locator('[data-sales-field="clientId"]');const surveyId=await survey.inputValue();expect(surveyId).not.toBe('');await expect(survey).toBeDisabled();await expect(client).toBeDisabled();await expect(client).toHaveValue('');await expect(sales.locator('[data-sales-field="stage"]')).toHaveValue('measurement');
+ await sales.locator('[data-sales-field="description"]').fill('QA контекстный замер');await sales.locator('[data-sales-save]').click();await expect(sales.locator('[data-sales-create-order]')).toBeVisible();await expect(sales.locator('[data-sales-field="surveyId"]')).toHaveValue(surveyId);
+ await sales.locator('[data-sales-open-survey]').click();await expect(detail).toBeVisible();await expect(sales).not.toBeVisible();await detail.locator('[data-survey-sales]').click();await expect(sales.locator('[data-sales-create-order]')).toBeVisible();await expect(sales.locator('[data-sales-field="description"]')).toHaveValue('QA контекстный замер');await sales.locator('[data-sales-back]').click();await expect(sales.locator('[data-sales-record]')).toHaveCount(1);await expect(sales.locator('[data-sales-new]')).toHaveCount(0);
+ await sales.locator('[data-sales-record] [data-sales-edit]').click();await sales.locator('[data-sales-create-order]').click();const order=page.locator('[data-order-board]');await expect(order.locator('[data-order-identity]')).toBeVisible();await expect(order.locator('[data-order-save-number]')).toHaveCount(0);
+});

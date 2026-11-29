@@ -31,8 +31,9 @@ export function createLocalSalesStore(db,actor,isActive){
    });
   });
  }
- function save({id,expectedRevision,patch,now}){
+ function save({id,expectedRevision,patch,now,fromSurveyId=null}){
   if(!validId(id)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0||!patch||typeof patch!=='object'||Array.isArray(patch)||Object.keys(patch).some(k=>!editable.includes(k)))return Promise.reject(Error('Проверьте данные заявки'));
+  if(fromSurveyId!==null&&(!validId(fromSurveyId)||expectedRevision!==0||patch.surveyId!==fromSurveyId))return Promise.reject(Error('Проверьте исходный замер'));
   return run(['meta','clients','surveys'],'readwrite',(tx,request,done)=>{
    const meta=tx.objectStore('meta');
    request(meta.get(key(id)),entry=>{
@@ -44,11 +45,15 @@ export function createLocalSalesStore(db,actor,isActive){
      if(expectedRevision!==0)throw Error('Заявка не найдена. Обновите данные');
      next=normalizeSalesDraft({id,revision:1,createdBy:user.id,clientId:'',surveyId:'',stage:'new',source:'',description:'',nextContactDate:null,nextAction:'',lostReason:'',...patch,createdAt:now,updatedAt:now});
     }
-    const write=()=>{check();request(meta.put({key:key(id),value:next}),()=>done(structuredClone(next)))};
+    const write=()=>{check();const put=()=>request(meta.put({key:key(id),value:next}),()=>done(structuredClone(next)));
+     if(fromSurveyId===null){put();return}
+     request(meta.getAll(IDBKeyRange.bound(PREFIX,PREFIX+'\uffff')),rows=>{if(rows.some(r=>r.value?.surveyId===fromSurveyId&&r.value.id!==id))throw Error('Заявка по замеру уже существует. Закройте форму и откройте её снова.');put()});
+    };
     const client=()=>{if(!next.clientId){write();return}request(tx.objectStore('clients').get(next.clientId),c=>{if(!c||c.id!==next.clientId)throw Error('Клиент не найден');write()})};
     if(!next.surveyId){client();return}
     request(tx.objectStore('surveys').get(next.surveyId),s=>{
      if(!s||s.id!==next.surveyId||s.archived||(s.configuration?.testOnly===true||s.configuration?.calculations?.some?.(c=>c?.type==='simpleSwing'&&c?.payload?.test===true))||user.role!=='owner'&&s.createdBy!==user.id)throw Error('Замер недоступен');
+     if(fromSurveyId!==null&&(s.status!=='draft'||s.configuration?.basketDraft?.version!==1||!Array.isArray(s.configuration.basketDraft.items)||!s.configuration.basketDraft.items.length))throw Error('Черновик сметы недоступен');
      if((s.clientId||'')!==next.clientId)throw Error('Выберите клиента из связанного замера');
      client();
     });
