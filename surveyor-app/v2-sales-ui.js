@@ -3,7 +3,7 @@ const stages={new:'Новая',contact:'Контакт',measurement:'Замер'
 const contact={overdue:'Просрочено',today:'Сегодня',planned:'Запланировано',unscheduled:'Без даты',closed:'Закрыта'};
 const priority={overdue:0,today:1,planned:2,unscheduled:3,closed:4};
 function localDate(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
-export function mountSalesBoard(dialog,{store,listLinks,openSurvey}){
+export function mountSalesBoard(dialog,{store,listLinks,openSurvey,createOrder}){
  const add=(p,t,s)=>{const e=document.createElement(t);if(s!==undefined)e.textContent=s;p.append(e);return e};
  const button=(p,s,key,fn)=>{const e=add(p,'button',s);e.type='button';e.className='kd-v2-action';e.dataset[key]='';e.onclick=fn;return e};
  const root=add(dialog,'div');root.className='sheet kd-v2-sales';root.dataset.salesBoard='';
@@ -64,6 +64,7 @@ export function mountSalesBoard(dialog,{store,listLinks,openSurvey}){
   const linked=links.surveys.find(s=>s.id===record?.surveyId);
   const openLinked=async proposal=>{if(busy||dirty&&!window.confirm('Открыть сохранённый замер без несохранённых изменений?'))return;busy=true;try{await openSurvey(record.surveyId,{proposal});dialog.close()}catch(e){status.textContent=e.message}finally{busy=false}};
   if(linked){button(form,'Открыть связанный замер','salesOpenSurvey',()=>openLinked(false));if(linked.proposalAvailable)button(form,'Открыть черновик комплектации КП','salesOpenProposal',()=>openLinked(true));}
+  if(linked?.proposalAvailable&&record.stage!=='lost'&&createOrder)button(form,'Создать / открыть черновик заказа','salesCreateOrder',async()=>{if(busy||dirty){status.textContent='Сначала сохраните заявку';return}busy=true;try{await createOrder(record.id)}catch(e){status.textContent=e.message}finally{busy=false}});
   if(linked?.proposalAvailable)add(form,'small','Предложение использует сохранённую смету. Цена и выпуск КП не утверждены.');
   form.onsubmit=async e=>{
    e.preventDefault();if(busy)return;busy=true;save.disabled=true;back.disabled=true;status.textContent='Сохранение…';

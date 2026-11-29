@@ -2594,3 +2594,14 @@ test('order store preserves revisions and separates payment plans from actual mo
  expect(result.history.map(o=>o.revision)).toEqual([1,2,3]);expect(Number(result.history[0].source.items[0].draft.gateWidthMm)).toBe(3400);expect(Number(result.history[2].source.items[0].draft.gateWidthMm)).toBe(4000);
  expect(result.current).toHaveLength(1);expect(result.rejected).toBe(7);expect(result.foreignCount).toBe(0);
 });
+
+
+test('CRM creates one order, owner reopens register and saves draft payment offline',async({page,context})=>{
+ await login(page,'admin');const home=page.locator('#v2HomeScreen');
+ await home.locator('[data-v2-action="ruler"]').click();await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="frames"]').click();await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+ const detail=page.locator('#surveyDetailsDialog');await expect(detail).toBeVisible();await detail.evaluate(d=>d.close());await page.locator('.nav-btn[data-screen="v2Home"]:visible').click();
+ await home.locator('[data-v2-action="sales"]').click();const sales=page.locator('[data-sales-board]');await sales.locator('[data-sales-new]').click();await sales.locator('[data-sales-field="description"]').fill('Тестовый заказ');
+ const select=sales.locator('[data-sales-field="surveyId"]');await expect(select.locator('option')).toHaveCount(2);await select.selectOption({index:1});await sales.locator('[data-sales-save]').click();await sales.locator('[data-sales-edit]').click();await sales.locator('[data-sales-create-order]').click();
+ const orders=page.locator('[data-order-board]');await expect(orders).toContainText('Производство: заблокировано');await orders.locator('[data-order-add-payment]').click();await orders.locator('[data-order-field="label"]').fill('Аванс');await orders.locator('[data-order-field="amountKop"]').fill('123,45');
+ await context.setOffline(true);try{await orders.locator('[data-order-save-payments]').click();await expect(orders.locator('[data-order-status]')).toHaveText('Сохранено');await expect(orders.locator('[data-order-field="amountKop"]')).toHaveValue('123.45');await orders.locator('[data-order-close]').click();await home.locator('[data-v2-action="workspace"]').click();await home.locator('[data-v2-action="orders"]').click();await expect(orders.locator('[data-order-record]')).toHaveCount(1);await orders.locator('[data-order-edit]').click();await expect(orders.locator('[data-order-field="amountKop"]')).toHaveValue('123.45');await expect(orders).toContainText('Фактически оплачено: нет данных');}finally{await context.setOffline(false)}
+});
