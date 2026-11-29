@@ -46,7 +46,10 @@ jobs:
           exit "$failed"
       - name: Check backend syntax
         if: success() || failure()
-        run: php -l timeweb/backend/surveyor.php
+        run: |
+          php -l timeweb/backend/surveyor.php
+          php -l timeweb/backend/economics-tariffs.php
+          php scripts/test-kd-v2-owner-tariffs.php
       - name: Build isolated preview from repository data only
         id: preview
         if: success() || failure()

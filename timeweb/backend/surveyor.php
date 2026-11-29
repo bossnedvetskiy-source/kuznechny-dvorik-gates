@@ -668,6 +668,10 @@ function kd_surveyor_handle(string $route, string $method): never
     if ($suffix === 'art-quote' && $method === 'POST') kd_surveyor_art_quote();
     if ($suffix === 'estimate-quote' && $method === 'POST') kd_surveyor_estimate_readonly();
     if ($suffix === 'owner-costs') kd_surveyor_owner_costs($method);
+    if ($suffix === 'owner-tariffs-v2') {
+        require_once __DIR__ . '/economics-tariffs.php';
+        kd_v2_owner_tariffs($method);
+    }
     if ($suffix === 'users' || str_starts_with($suffix,'users/')) {
         kd_surveyor_users($method, $suffix === 'users' ? '' : substr($suffix,strlen('users/')));
     }
