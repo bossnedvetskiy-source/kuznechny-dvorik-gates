@@ -741,6 +741,7 @@ async function prepareV2Home() {
     const {createLocalOrderStore}=await import('./v2-order-store.js');
     const {createTrainingStore}=await import('./v2-production-store.js');
     const {createTrainingStockStore}=await import('./v2-stock-store.js');
+    const {createTrainingQualityStore}=await import('./v2-quality-store.js');
     const {createTrainingFinanceStore}=await import('./v2-finance-store.js');
     if(currentUser!==user||v2Home)return;
     const salesContext=workspace=>{
@@ -758,8 +759,9 @@ async function prepareV2Home() {
     const productionContext=user.role==='owner'?()=>{const active=()=>currentUser===user&&!API_ENABLED&&v2LocalPreviewEnabled();const actor={id:user.id,role:'owner'};return {actor,store:createTrainingStore(db,actor,active),orderStore:createLocalOrderStore(db,actor,active)}}:null;
     const stockContext=user.role==='owner'?()=>{const active=()=>currentUser===user&&!API_ENABLED&&v2LocalPreviewEnabled();const actor={id:user.id,role:'owner'};return {actor,store:createTrainingStockStore(db,actor,active),orderStore:createLocalOrderStore(db,actor,active)}}:null;
     const financeContext=user.role==='owner'?()=>{const active=()=>currentUser===user&&!API_ENABLED&&v2LocalPreviewEnabled();const actor={id:user.id,role:'owner'};return {actor,store:createTrainingFinanceStore(db,actor,active),orderStore:createLocalOrderStore(db,actor,active)}}:null;
+    const marketingContext=user.role==='owner'?()=>{const active=()=>currentUser===user&&!API_ENABLED&&v2LocalPreviewEnabled();const actor={id:user.id,role:'owner'};return {actor,store:createTrainingQualityStore(db,actor,active),readSources:()=>new Promise((resolve,reject)=>{if(!active()){reject(Error('Войдите повторно'));return}try{const tx=db.transaction(['meta'],'readonly'),meta=tx.objectStore('meta'),range=p=>IDBKeyRange.bound(p,p+'\uffff'),l=meta.getAll(range('kd-v2-sales-draft:')),o=meta.getAll(range('kd-v2-order-draft:'));tx.oncomplete=()=>active()?resolve({leads:l.result.map(x=>x.value),orders:o.result.map(x=>x.value)}):reject(Error('Войдите повторно'));tx.onabort=()=>reject(tx.error||Error('Не удалось прочитать CRM'));tx.onerror=()=>reject(tx.error||Error('Не удалось прочитать CRM'))}catch(e){reject(e)}})}}:null;
     v2Home=mountV2Home({
-      salesContext,orderContext,productionContext,stockContext,financeContext,
+      salesContext,orderContext,productionContext,stockContext,financeContext,marketingContext,
       role:user.role,userId:user.id,
       navigate:switchScreen,
       newSurvey:()=>$('#newSurveyBtn').click(),
