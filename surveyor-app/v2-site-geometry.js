@@ -45,7 +45,7 @@ export function siteGeometryView(items,placements=[]){
   const point=t=>({xMm:p.xMm+t*cos,yMm:p.yMm+t*sin});
   const project=(values,role)=>values.map((v,i)=>({elementId:key+':'+role+':'+i,role:v.role||role,from:point(v.fromMm),to:point(v.toMm),widthMm:v.widthMm}));
   const footprint=s.depthMm>0?[[0,0],[s.lengthMm,0],[s.lengthMm,s.depthMm],[0,s.depthMm]].map(([u,v])=>({xMm:p.xMm+u*cos-v*sin,yMm:p.yMm+u*sin+v*cos})):null;
-  placed.push({itemId:p.itemId,sideId:p.sideId,kind:source.entry.kind,lengthMm:s.lengthMm,start:point(0),end:point(s.lengthMm),angleDeg:p.angleDeg,
+  placed.push({itemId:p.itemId,sideId:p.sideId,kind:source.entry.kind,lengthMm:s.lengthMm,heightMm:s.heightMm??null,start:point(0),end:point(s.lengthMm),angleDeg:p.angleDeg,
     spans:project(s.spans,'span'),posts:project(s.posts,'post'),openings:project(s.openings,'opening'),openingOrderVerified:s.openingOrderVerified,...(s.envelope?{envelope:true,label:s.label,editKey:s.editKey,footprint,depthMm:s.depthMm??null}: {})});
  }
  return {version:1,unit:'mm',status:'preliminary',coordinateSystem:'site-local-xy',canReleaseProduction:false,siteLayoutVerified:false,placed,
@@ -66,6 +66,51 @@ export function retainSitePlacements(items,placements=[]){
  const valid=placements.map(placementFor).filter(p=>sides.has(p.itemId+':'+p.sideId));
  return normalizeSitePlacements(items,valid);
 }
+// A lightweight axonometric preview of the very same measured plan.
+// Z=0 is a common reference level, not measured ground or foundation.
+export function siteVolumeView(plan){
+ const surfaces=[],unshown=[];
+ for(const s of plan.placed){
+  const h=s.heightMm,key=s.itemId+':'+s.sideId;
+  if(!finite(h)||h<=0){unshown.push(key);continue}
+  const point=(p,zMm)=>({xMm:p.xMm,yMm:p.yMm,zMm});
+  const face=(a,b,role)=>surfaces.push({key,role,points:[point(a,0),point(b,0),point(b,h),point(a,h)]});
+  if(s.footprint){
+   // Outline only. The top corresponds to nominal visible support height;
+   // no roof, posts or structural members are inferred.
+   surfaces.push({key,role:'canopy-base',points:s.footprint.map(p=>point(p,0))},{key,role:'canopy-level',points:s.footprint.map(p=>point(p,h))});
+   for(const p of s.footprint)surfaces.push({key,role:'canopy-guide',points:[point(p,0),point(p,h)]});
+  }else if(s.envelope&&!s.spans.length)face(s.start,s.end,'envelope');
+  else{
+   for(const p of s.spans)face(p.from,p.to,'span');
+   for(const p of s.posts)face(p.from,p.to,'post');
+   for(const p of s.openings)face(p.from,p.to,'opening');
+  }
+ }
+ return {version:1,unit:'mm',status:'preliminary',canReleaseProduction:false,surfaces,unshown};
+}
+function mountSiteVolume(root,plan,azimuth){
+ root.replaceChildren();
+ const m=siteVolumeView(plan);
+ const note=document.createElement('p');note.className='kd-v2-note';note.textContent='Объёмные габариты на условном общем уровне. Без рельефа, кровли, рисунка заполнения, зоны отката и монтажных узлов. Проёмы показаны условно.';root.append(note);
+ if(!m.surfaces.length)return;
+ const a=azimuth*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
+ const project=p=>({x:p.xMm*c-p.yMm*s,y:(p.xMm*s+p.yMm*c)*.5-p.zMm,depth:p.xMm*s+p.yMm*c});
+ const shapes=m.surfaces.map(f=>({...f,screen:f.points.map(project)}));
+ shapes.sort((a,b)=>a.screen.reduce((n,p)=>n+p.depth,0)/a.screen.length-b.screen.reduce((n,p)=>n+p.depth,0)/b.screen.length);
+ const pts=shapes.flatMap(f=>f.screen),xs=pts.map(p=>p.x),ys=pts.map(p=>p.y);
+ const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
+ const scale=Math.min(360/Math.max(1,maxX-minX),232/Math.max(1,maxY-minY));
+ const x=v=>210+(v-(minX+maxX)/2)*scale,y=v=>150+(v-(minY+maxY)/2)*scale;
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.dataset.siteVolume='';svg.setAttribute('viewBox','0 0 420 300');svg.setAttribute('role','img');svg.setAttribute('aria-label','Условные объёмные габариты привязанных изделий');svg.style.cssText='display:block;width:100%;height:auto;background:white';root.append(svg);
+ const colors={span:['#e2e8f0','#475569'],post:['#64748b','#334155'],opening:['none','#2563eb'],envelope:['none','#2563eb'],'canopy-base':['none','#64748b'],'canopy-level':['none','#2563eb'],'canopy-guide':['none','#94a3b8']};
+ for(const f of shapes){
+  const e=document.createElementNS(svg.namespaceURI,f.screen.length===2?'polyline':'polygon');
+  e.setAttribute('points',f.screen.map(p=>x(p.x)+','+y(p.y)).join(' '));
+  e.setAttribute('fill',colors[f.role][0]);e.setAttribute('stroke',colors[f.role][1]);e.setAttribute('stroke-width','1.2');e.setAttribute('stroke-dasharray',colors[f.role][0]==='none'?'4 3':'none');e.dataset.siteVolumeRole=f.role;e.dataset.siteVolumeKey=f.key;svg.append(e);
+ }
+ if(m.unshown.length){const p=document.createElement('p');p.textContent='Без объёмного габарита: '+m.unshown.length+' элемент(а), высота неизвестна.';root.append(p)}
+}
 const fmt=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(n);
 export function mountSitePlan(root,items,placements=[],{onEdit=null}={}){
  root.replaceChildren();
@@ -79,6 +124,9 @@ export function mountSitePlan(root,items,placements=[],{onEdit=null}={}){
    const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
    const scale=Math.min(336/Math.max(1,maxX-minX),216/Math.max(1,maxY-minY));
    const x=v=>210+(v-(minX+maxX)/2)*scale,y=v=>150-(v-(minY+maxY)/2)*scale;
+   const controls=el(root,'div');controls.style.cssText='display:flex;gap:6px;flex-wrap:wrap;margin:8px 0';
+   const button=(label,key)=>{const b=el(controls,'button',label);b.type='button';b.className='btn btn-secondary';b.style.cssText='min-height:44px;flex:1';b.dataset.siteView=key;return b};
+   const planButton=button('2D · план','plan'),volumeButton=button('3D · габариты','volume'),rotate=button('Повернуть','rotate');
    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.dataset.sitePlan='';svg.setAttribute('viewBox','0 0 420 300');svg.setAttribute('role',onEdit?'group':'img');svg.setAttribute('aria-label','План явно привязанных элементов, вид сверху');svg.style.cssText='display:block;width:100%;height:auto;background:white';root.append(svg);
    const node=(tag,attrs,value)=>{const e=document.createElementNS(svg.namespaceURI,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));if(value!==undefined)e.textContent=value;svg.append(e);return e};
    const line=(p,q,attrs)=>node('line',{x1:x(p.xMm),y1:y(p.yMm),x2:x(q.xMm),y2:y(q.yMm),...attrs});
@@ -100,6 +148,9 @@ export function mountSitePlan(root,items,placements=[],{onEdit=null}={}){
     node('text',{x:x((s.start.xMm+s.end.xMm)/2),y:y((s.start.yMm+s.end.yMm)/2)-8,'text-anchor':'middle','font-size':11,fill:'#111827',stroke:'none'},'№'+ids.get(s.itemId)+' / '+(s.label?({'gate':'Ворота','wicket':'Калитка','main':'Секции','footprint':'Навес'}[s.sideId]):s.sideId));
    }
    node('path',{d:'M18 42V18 M18 42H42',stroke:'#111827',fill:'none','stroke-width':1.4});node('text',{x:46,y:45,fill:'#111827',stroke:'none','font-size':10},'X');node('text',{x:15,y:13,fill:'#111827',stroke:'none','font-size':10},'Y');
+   const volume=el(root,'div');volume.dataset.siteVolumePanel='';volume.hidden=true;let azimuth=45;
+   function switchView(isVolume){svg.style.display=isVolume?'none':'block';volume.hidden=!isVolume;rotate.hidden=!isVolume;planButton.setAttribute('aria-pressed',String(!isVolume));volumeButton.setAttribute('aria-pressed',String(isVolume));if(isVolume)mountSiteVolume(volume,m,azimuth)}
+   planButton.onclick=()=>switchView(false);volumeButton.onclick=()=>switchView(true);rotate.onclick=()=>{azimuth=(azimuth+90)%360;mountSiteVolume(volume,m,azimuth)};switchView(false);
    for(const s of m.placed){const row=el(root,'p','№'+ids.get(s.itemId)+' · '+s.sideId+': '+fmt(s.lengthMm)+' мм · начало ('+fmt(s.start.xMm)+'; '+fmt(s.start.yMm)+') · конец ('+fmt(s.end.xMm)+'; '+fmt(s.end.yMm)+') · '+fmt(s.angleDeg)+'°');row.dataset.sitePlaced=s.itemId+':'+s.sideId;if(s.label)el(root,'small',s.label+(s.depthMm?' · '+fmt(s.lengthMm)+' × '+fmt(s.depthMm)+' мм':'')+'. Не монтажная раскладка.');if(!s.openingOrderVerified)el(root,'small','Порядок проёмов условный.');
     if(onEdit){const bar=el(root,'div');bar.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px';
      const keys=s.envelope?[s.editKey,...(s.footprint?['main']:[])]:['main',...new Set(s.openings.map(o=>o.role)),...(s.posts.some(p=>p.role!=='opening')?['post']:[]),...(s.posts.some(p=>p.role==='opening')?['openingPost']:[])];

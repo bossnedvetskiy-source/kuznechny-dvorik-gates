@@ -2212,3 +2212,26 @@ test('all product types have explicit independent anchors or a reason for missin
  expect(r.targets.map(t=>t.selector)).toEqual(['[data-canopy-field="widthMm"]','[data-art-field="wicketWidthMm"]']);
  expect(r.view.canReleaseProduction).toBe(false);
 });
+
+test('site volume uses the same placed XY points and calculated heights without invented roof or supports',async({page})=>{
+ await login(page,'zamer');
+ const r=await page.evaluate(async()=>{
+  const {siteGeometryView,siteVolumeView,mountSitePlan}=await import('./v2-site-geometry.js');
+  const items=[{id:'f',kind:'pickets',draft:{lengthMm:12000,heightMm:1800}},{id:'c',kind:'canopy',draft:{}},{id:'g',kind:'frames',draft:{}}];
+  const placements=[{itemId:'f',sideId:'А',xMm:0,yMm:0,angleDeg:0},{itemId:'c',sideId:'footprint',xMm:2000,yMm:4000,angleDeg:90}];
+  const plan=siteGeometryView(items,placements),before=JSON.stringify(plan),m=siteVolumeView(plan);
+  const root=document.createElement('div');mountSitePlan(root,items,placements);
+  const initial=root.querySelectorAll('[data-site-volume]').length;
+  root.querySelector('[data-site-view="volume"]').click();const first=root.querySelector('[data-site-volume]').innerHTML;
+  root.querySelector('[data-site-view="rotate"]').click();const second=root.querySelector('[data-site-volume]').innerHTML;
+  root.querySelector('[data-site-view="plan"]').click();
+  return {plan,m,unchanged:before===JSON.stringify(plan),initial,rotated:first!==second,hidden:root.querySelector('[data-site-volume-panel]').hidden,planVisible:root.querySelector('[data-site-plan]').style.display==='block'};
+ });
+ expect(r.unchanged).toBe(true);expect(r.initial).toBe(0);expect(r.rotated).toBe(true);expect(r.hidden).toBe(true);expect(r.planVisible).toBe(true);
+ expect(r.m.surfaces.every(s=>!s.key.startsWith('g:'))).toBe(true);
+ const canopy=r.m.surfaces.filter(s=>s.key==='c:footprint');expect(canopy.map(s=>s.role)).toEqual(['canopy-base','canopy-level','canopy-guide','canopy-guide','canopy-guide','canopy-guide']);
+ expect(canopy[1].points.map(({xMm,yMm})=>({xMm,yMm}))).toEqual(r.plan.placed[1].footprint);
+ expect(canopy[1].points.every(p=>p.zMm===r.plan.placed[1].heightMm)).toBe(true);
+ expect(r.m.surfaces.filter(s=>s.key==='f:А').every(s=>s.points.every(p=>p.zMm===0||p.zMm===1800))).toBe(true);
+ expect(r.m.canReleaseProduction).toBe(false);
+});
