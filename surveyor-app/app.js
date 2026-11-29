@@ -1972,62 +1972,9 @@ async function openSurveyDetails(id, {openExtra=false} = {}) {
     root.innerHTML='<div class="kd-v2-saved"><div class="notice notice-lock">Тестовый черновик · цены не подтверждены</div><section class="v3-survey-head"><div class="v3-address"><b>'+escapeHtml(survey.address||'Без адреса')+'</b></div><div class="v3-survey-meta">'+escapeHtml(survey.clientName||'Без клиента')+' '+escapeHtml(survey.clientPhone||'')+'</div></section><section class="details-section"><h3>Изделия · '+q.count+'</h3><div data-saved-basket-lines></div><p>Итог сметы не рассчитан</p><button class="btn btn-primary btn-block" type="button" data-restore-basket>Редактировать смету</button></section></div>';
     const list=root.querySelector('[data-saved-basket-lines]');
     for(const row of q.lines){const p=document.createElement('div');p.dataset.savedBasketLine=row.id;const title=document.createElement('b');title.textContent=PRODUCT_TYPES.find(x=>x.id===row.kind)?.label||'Изделие';const description=document.createElement('small');description.textContent=row.summary||row.error||'Уточнить изделие';p.append(title,description);list.append(p)}
-    // Geometry is a projection of stored inputs, never a second editable copy.
-    const frames=survey.configuration.basketDraft.items.filter(row=>row.kind==='frames');
-    if(frames.length){
-      const {mountSwingDimensionSheet}=await import('./v2-swing-frame.js');
-      for(const row of frames){
-        const details=document.createElement('details');details.className='details-section';details.dataset.savedSwingDrawing=row.id;
-        const summary=document.createElement('summary');summary.textContent='Размерный эскиз · каркас';
-        const content=document.createElement('div');details.append(summary,content);
-        details.addEventListener('toggle',()=>{if(details.open&&!content.childElementCount)mountSwingDimensionSheet(content,row.draft)});
-        root.querySelector('.kd-v2-saved').append(details);
-      }
-    }
-    const sliding=survey.configuration.basketDraft.items.filter(row=>row.kind==='sliding');
-    if(sliding.length){
-      const {mountSlidingDimensionSheet}=await import('./v2-product-editor.js');
-      for(const row of sliding){
-        const details=document.createElement('details');details.className='details-section';details.dataset.savedSlidingDrawing=row.id;
-        const summary=document.createElement('summary');summary.textContent='Размерный эскиз · откатные ворота';
-        const content=document.createElement('div');details.append(summary,content);
-        details.addEventListener('toggle',()=>{if(details.open&&!content.childElementCount)mountSlidingDimensionSheet(content,row.draft)});
-        root.querySelector('.kd-v2-saved').append(details);
-      }
-    }
-    const forged=survey.configuration.basketDraft.items.filter(row=>row.kind==='artGates'||row.kind==='artFences');
-    if(forged.length){
-      const {mountArtDimensionSheet}=await import('./v2-art-dimensions.js');
-      for(const row of forged){
-        const details=document.createElement('details');details.className='details-section';details.dataset.savedArtDrawing=row.id;details.dataset.artKind=row.kind;
-        const summary=document.createElement('summary');summary.textContent='Размерный эскиз · '+(row.kind==='artGates'?'ворота Арт.':'забор Арт.');
-        const content=document.createElement('div');details.append(summary,content);
-        details.addEventListener('toggle',()=>{if(details.open&&!content.childElementCount)mountArtDimensionSheet(content,row.kind,row.draft)});
-        root.querySelector('.kd-v2-saved').append(details);
-      }
-    }
-    const fences=survey.configuration.basketDraft.items.filter(row=>row.kind==='pickets'||row.kind==='profileFence');
-    if(fences.length){
-      const {mountFenceDimensionSheet}=await import('./v2-fence-dimensions.js');
-      for(const row of fences){
-        const details=document.createElement('details');details.className='details-section';details.dataset.savedFenceDrawing=row.id;details.dataset.fenceKind=row.kind;
-        const summary=document.createElement('summary');summary.textContent='Размерная схема · '+(row.kind==='pickets'?'евроштакетник':'профнастил');
-        const content=document.createElement('div');details.append(summary,content);
-        details.addEventListener('toggle',()=>{if(details.open&&!content.childElementCount)mountFenceDimensionSheet(content,row.kind,row.draft)});
-        root.querySelector('.kd-v2-saved').append(details);
-      }
-    }
-    const canopies=survey.configuration.basketDraft.items.filter(row=>row.kind==='canopy');
-    if(canopies.length){
-      const {mountCanopyDimensionSheet}=await import('./v2-canopy.js');
-      for(const row of canopies){
-        const details=document.createElement('details');details.className='details-section';details.dataset.savedCanopyDrawing=row.id;
-        const summary=document.createElement('summary');summary.textContent='Размерная схема · навес';
-        const content=document.createElement('div');details.append(summary,content);
-        details.addEventListener('toggle',()=>{if(details.open&&!content.childElementCount)mountCanopyDimensionSheet(content,row.draft)});
-        root.querySelector('.kd-v2-saved').append(details);
-      }
-    }
+    // One shared presentation registry; dimensions remain product-local.
+    const {mountSavedGeometry}=await import('./v2-geometry.js');
+    mountSavedGeometry(root.querySelector('.kd-v2-saved'),survey.configuration.basketDraft.items);
     root.querySelector('[data-restore-basket]').disabled=survey.createdBy!==currentUser?.id||!v2Home||API_ENABLED;
     root.querySelector('[data-restore-basket]').onclick=()=>restoreV2Basket(survey.id);
     const prep=document.createElement('details');prep.className='details-section';const title=document.createElement('summary');title.textContent='Комплектация';const content=document.createElement('div');content.dataset.basketProposal='';prep.append(title,content);root.querySelector('.kd-v2-saved').append(prep);

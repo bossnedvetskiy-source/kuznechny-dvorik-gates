@@ -1818,3 +1818,49 @@ test('stage 3 canopy views preserve calculated truss axes and roof dimensions of
   await expect(dialog.locator('[data-saved-basket-line]')).toHaveCount(1);
  }finally{await context.setOffline(false)}
 });
+
+
+test('stage 3 common geometry contract keeps all seven product identities and local coordinate systems',async({page,context})=>{
+ test.setTimeout(90000);await login(page,'zamer');
+ const result=await page.evaluate(async()=>{
+  const {objectGeometryManifest,productGeometryView}=await import('./v2-geometry.js');
+  const items=[
+   {id:'g1',kind:'frames',draft:{gateWidthMm:3651,gapMode:'excel'}},
+   {id:'g2',kind:'sliding',draft:{widthMm:4500}},
+   {id:'g3',kind:'artGates',draft:{article:'Арт.6'}},
+   {id:'g4',kind:'artFences',draft:{count:3,supportMode:'new'}},
+   {id:'g5',kind:'pickets',draft:{version:2,sides:{'А':{},'Б':{}},corners:{'АБ':true}}},
+   {id:'g6',kind:'profileFence',draft:{}},
+   {id:'g7',kind:'canopy',draft:{}}
+  ];
+  const before=JSON.stringify(items),manifest=objectGeometryManifest(items);
+  let rejected=0;
+  for(const fn of [()=>objectGeometryManifest([items[0],items[0]]),()=>productGeometryView({id:'unknown',kind:'constructor',draft:{}}),()=>productGeometryView({id:'bad',kind:'frames',draft:null})])try{fn()}catch{rejected++}
+  const mixed=objectGeometryManifest([items[0],{id:'bad',kind:'artGates',draft:{article:'missing'}}]);
+  const edited=productGeometryView({...items[0],draft:{...items[0].draft,gateWidthMm:3700}});
+  return {manifest,unchanged:JSON.stringify(items)===before,rejected,mixed,edited};
+ });
+ expect(result.unchanged).toBe(true);expect(result.rejected).toBe(3);
+ expect(result.manifest.version).toBe(1);expect(result.manifest.coordinateSystem).toBe('product-local');expect(result.manifest.siteLayoutVerified).toBe(false);
+ expect(result.manifest.entries.map(e=>e.itemId)).toEqual(['g1','g2','g3','g4','g5','g6','g7']);
+ for(const e of result.manifest.entries){expect(e.error).toBeNull();expect(e.geometry.unit).toBe('mm');expect(e.geometry.canReleaseProduction).toBe(false);expect(e.geometry.itemId).toBe(e.itemId)}
+ expect(result.manifest.entries[0].geometry.model.leaves[0].widthMm).toBe(1815.5);
+ expect(result.edited.itemId).toBe('g1');expect(result.edited.model.leaves[0].widthMm).toBe(1840);
+ expect(result.manifest.entries[4].geometry.model.sides).toHaveLength(2);
+ expect(result.mixed.entries[0].geometry).not.toBeNull();expect(result.mixed.entries[1].geometry).toBeNull();
+ expect(JSON.stringify(result.manifest)).not.toMatch(/"cost"|"price"|"profit"|"draft"|"configuration"/);
+ const home=page.locator('#v2HomeScreen');
+ await expect.poll(()=>page.evaluate(async()=>Boolean((await navigator.serviceWorker.getRegistration('./'))?.active)),{timeout:20000}).toBe(true);
+ await page.reload();await expect(home).toBeVisible({timeout:20000});
+ await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller)),{timeout:15000}).toBe(true);
+ await context.setOffline(true);
+ try{
+  await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="canopy"]').click();await home.locator('[data-basket-add]').click();
+  await home.locator('[data-basket-back]').click();await home.locator('[data-v2-action="frames"]').click();await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+  const dialog=page.locator('#surveyDetailsDialog');
+  expect(await dialog.locator('[data-geometry-item]').evaluateAll(els=>els.map(e=>e.dataset.geometryKind))).toEqual(['canopy','frames']);
+  await dialog.locator('[data-saved-canopy-drawing] summary').click();await expect(dialog.locator('[data-canopy-dimension-view]')).toHaveCount(2);
+  await dialog.locator('[data-saved-swing-drawing] summary').click();await expect(dialog.locator('[data-swing-dimension-leaf]').first()).toBeVisible();
+  await expect(dialog.locator('[data-saved-basket-line]')).toHaveCount(2);
+ }finally{await context.setOffline(false)}
+});
