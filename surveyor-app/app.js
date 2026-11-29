@@ -737,7 +737,21 @@ async function prepareV2Home() {
   try {
     const {mountV2Home}=await import('./v2-home.js');
     if(currentUser!==user || v2Home) return;
+    const {createLocalSalesStore}=await import('./v2-sales-store.js');
+    if(currentUser!==user||v2Home)return;
+    const salesContext=workspace=>{
+      const role=user.role==='owner'&&workspace==='owner'?'owner':'surveyor';
+      const active=()=>currentUser===user&&!API_ENABLED&&v2LocalPreviewEnabled();
+      const accessible=s=>s&&!s.archived&&!isSwingTestSurvey(s)&&(role==='owner'||s.createdBy===user.id);
+      return {store:createLocalSalesStore(db,{id:user.id,role},active),listLinks:async()=>{
+        if(!active())throw Error('Войдите повторно');
+        const [clients,surveys]=await Promise.all([idbGetAll('clients'),idbGetAll('surveys')]);
+        if(!active())throw Error('Войдите повторно');
+        return {clients:clients.map(c=>({id:c.id,label:[c.name||'Контакт',c.phone].filter(Boolean).join(' · ')})),surveys:surveys.filter(accessible).map(s=>({id:s.id,clientId:s.clientId||'',label:displaySurveyNumber(s)+' · '+(s.address||'Без адреса')}))};
+      },openSurvey:async id=>{const s=await idbGet('surveys',id);if(!active()||!accessible(s))throw Error('Замер недоступен');switchScreen('surveys');await renderSurveys();await openSurveyDetails(id)}};
+    };
     v2Home=mountV2Home({
+      salesContext,
       role:user.role,userId:user.id,
       navigate:switchScreen,
       newSurvey:()=>$('#newSurveyBtn').click(),

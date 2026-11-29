@@ -1,0 +1,75 @@
+import {SALES_STAGES,salesContactState} from './v2-sales-draft.js';
+const stages={new:'Новая',contact:'Контакт',measurement:'Замер',proposalDraft:'Черновик КП',followUp:'Следующий контакт',lost:'Отказ'};
+const contact={overdue:'Просрочено',today:'Сегодня',planned:'Запланировано',unscheduled:'Без даты',closed:'Закрыта'};
+const priority={overdue:0,today:1,planned:2,unscheduled:3,closed:4};
+function localDate(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
+export function mountSalesBoard(dialog,{store,listLinks,openSurvey}){
+ const add=(p,t,s)=>{const e=document.createElement(t);if(s!==undefined)e.textContent=s;p.append(e);return e};
+ const button=(p,s,key,fn)=>{const e=add(p,'button',s);e.type='button';e.className='kd-v2-action';e.dataset[key]='';e.onclick=fn;return e};
+ const root=add(dialog,'div');root.className='sheet kd-v2-sales';root.dataset.salesBoard='';
+ const head=add(root,'header');head.className='sheet-head';add(head,'h2','Заявки');
+ let editing=false,dirty=false,busy=false,epoch=0;
+ const close=()=>{if(busy)return;if(dirty&&!window.confirm('Закрыть без сохранения заявки?'))return;dialog.close()};
+ button(head,'Закрыть','salesClose',close);
+ dialog.addEventListener('cancel',e=>{e.preventDefault();close()});
+ const status=add(root,'p');status.setAttribute('role','status');status.dataset.salesStatus='';
+ add(root,'p','DEV · локальные тестовые заявки. Не отправляет КП и не создаёт договор.').className='kd-v2-note';
+ const body=add(root,'div');let records=[],links={clients:[],surveys:[]};
+ const current=token=>dialog.isConnected&&token===epoch;
+ const label=(id,rows)=>rows.find(r=>r.id===id)?.label||(id?'Связь недоступна':'Без клиента');
+ async function load(){
+  const token=++epoch;editing=false;dirty=false;body.replaceChildren();status.textContent='Загрузка…';
+  try{
+   const [items,options]=await Promise.all([store.list(),listLinks()]);
+   if(!current(token))return;
+   records=items;links=options;status.textContent='';renderList();
+  }catch(e){if(current(token)){status.textContent=e.message;button(body,'Повторить','salesRetry',load)}}
+ }
+ function renderList(){
+  body.replaceChildren();button(body,'+ Новая заявка','salesNew',()=>edit(null)).classList.add('primary');
+  const today=localDate();
+  const sorted=[...records].sort((a,b)=>priority[salesContactState(a,today)]-priority[salesContactState(b,today)]||(a.nextContactDate||'9999').localeCompare(b.nextContactDate||'9999')||b.updatedAt.localeCompare(a.updatedAt));
+  if(!sorted.length)add(body,'p','Заявок пока нет. Создайте первое обращение.');
+  for(const r of sorted){
+   const card=add(body,'section');card.className='kd-v2-card';card.dataset.salesRecord=r.id;
+   add(card,'b',r.description||label(r.clientId,links.clients));
+   add(card,'p',label(r.clientId,links.clients)+' · '+stages[r.stage]);
+   const state=add(card,'p',contact[salesContactState(r,today)]+(r.nextContactDate?' · '+r.nextContactDate+' · '+r.nextAction:''));state.dataset.salesContactState=salesContactState(r,today);
+   button(card,'Открыть заявку','salesEdit',()=>edit(r));
+  }
+ }
+ function edit(record){
+  ++epoch;editing=true;dirty=false;body.replaceChildren();status.textContent='';
+  const form=add(body,'form');form.noValidate=true;form.dataset.salesForm='';
+  add(form,'h3',record?'Обращение':'Новая заявка');
+  const field=(title,key,type='text')=>{const l=add(form,'label');l.className='field';add(l,'span',title);const e=add(l,type==='textarea'?'textarea':type==='select'?'select':'input');if(type!=='textarea'&&type!=='select')e.type=type;e.dataset.salesField=key;return e};
+  const textField=(title,key,max,type='text')=>{const e=field(title,key,type);e.maxLength=max;e.value=record?.[key]||'';return e};
+  const description=textField('Что нужно клиенту','description',1000,'textarea'),source=textField('Источник обращения','source',100);
+  const client=field('Клиент','clientId','select'),survey=field('Замер','surveyId','select'),stage=field('Этап','stage','select');
+  function options(el,rows,value,empty){el.replaceChildren(new Option(empty,''));for(const r of rows)el.add(new Option(r.label,r.id));if(value&&!rows.some(r=>r.id===value))el.add(new Option('Связь недоступна',value));el.value=value||''}
+  options(client,links.clients,record?.clientId,'Без клиента');
+  function fillSurveys(value){options(survey,links.surveys.filter(r=>r.clientId===client.value),value,'Без замера')}
+  fillSurveys(record?.surveyId);
+  client.onchange=()=>fillSurveys('');
+  for(const s of SALES_STAGES)stage.add(new Option(stages[s],s));
+  stage.value=record?.stage||'new';
+  const date=field('Следующий контакт · дата','nextContactDate','date');date.value=record?.nextContactDate||'';
+  const action=textField('Что сделать','nextAction',250),reason=textField('Причина отказа','lostReason',250);
+  const syncStage=()=>{reason.parentElement.hidden=stage.value!=='lost';if(stage.value==='lost'){date.value='';action.value='';date.disabled=true;action.disabled=true}else{reason.value='';date.disabled=false;action.disabled=false}};
+  stage.onchange=syncStage;syncStage();
+  form.oninput=()=>{dirty=true};form.onchange=()=>{dirty=true};
+  const id=record?.id||crypto.randomUUID(),revision=record?.revision||0;
+  const save=add(form,'button','Сохранить заявку');save.type='submit';save.className='kd-v2-action primary';save.dataset.salesSave='';
+  const back=button(form,'К списку','salesBack',()=>{if(busy||dirty&&!window.confirm('Вернуться без сохранения заявки?'))return;load()});
+  if(record?.surveyId&&links.surveys.some(s=>s.id===record.surveyId))button(form,'Открыть связанный замер','salesOpenSurvey',async()=>{if(busy||dirty&&!window.confirm('Открыть сохранённый замер без несохранённых изменений?'))return;try{await openSurvey(record.surveyId);dialog.close()}catch(e){status.textContent=e.message}});
+  form.onsubmit=async e=>{
+   e.preventDefault();if(busy)return;busy=true;save.disabled=true;back.disabled=true;status.textContent='Сохранение…';
+   try{
+    await store.save({id,expectedRevision:revision,now:new Date().toISOString(),patch:{description:description.value,source:source.value,clientId:client.value,surveyId:survey.value,stage:stage.value,nextContactDate:date.value||null,nextAction:action.value,lostReason:reason.value}});
+    dirty=false;busy=false;await load();
+   }catch(e){status.textContent=e.message;busy=false;save.disabled=false;back.disabled=false}
+  };
+ }
+ dialog.addEventListener('close',()=>{++epoch;dialog.remove()},{once:true});
+ load();
+}

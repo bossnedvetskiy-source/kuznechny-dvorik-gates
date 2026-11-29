@@ -2481,3 +2481,27 @@ test('local sales store commits references atomically, restores and rejects conf
  });
  expect(result).toMatchObject({rejected:9,succeeded:1,foreign:0,all:2,original:1,restored:2,hasCopiedName:false,first:{revision:2,clientId:'c1',surveyId:'s1',stage:'proposalDraft'}});
 });
+
+
+test('CRM creates and reopens a local request, schedules contact and records refusal',async({page,context})=>{
+ await login(page,'zamer');const home=page.locator('#v2HomeScreen');
+ await home.locator('[data-v2-action="sales"]').click();const board=page.locator('[data-sales-board]');
+ await board.locator('[data-sales-new]').click();
+ const field=k=>board.locator('[data-sales-field="'+k+'"]');
+ await field('description').fill('Тестовая заявка на каркас');
+ await field('source').fill('Тест');
+ await field('nextContactDate').fill('2026-01-01');await field('nextAction').fill('Позвонить');
+ await board.locator('[data-sales-save]').click();
+ await expect(board.locator('[data-sales-record]')).toHaveCount(1);
+ await expect(board.locator('[data-sales-contact-state]')).toHaveAttribute('data-sales-contact-state','overdue');
+ await board.locator('[data-sales-close]').click();
+ await page.reload();await expect(home).toBeVisible();
+ await home.locator('[data-v2-action="sales"]').click();await board.locator('[data-sales-edit]').click();
+ await expect(field('description')).toHaveValue('Тестовая заявка на каркас');
+ await context.setOffline(true);
+ await field('stage').selectOption('lost');await field('lostReason').fill('Тестовый отказ');
+ await board.locator('[data-sales-save]').click();
+ await expect(board.locator('[data-sales-contact-state]')).toHaveAttribute('data-sales-contact-state','closed');
+ await expect(board.locator('[data-sales-record]')).toHaveCount(1);
+ await context.setOffline(false);
+});

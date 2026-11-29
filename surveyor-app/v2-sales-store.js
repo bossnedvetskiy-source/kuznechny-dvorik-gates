@@ -48,7 +48,7 @@ export function createLocalSalesStore(db,actor,isActive){
     const client=()=>{if(!next.clientId){write();return}request(tx.objectStore('clients').get(next.clientId),c=>{if(!c||c.id!==next.clientId)throw Error('Клиент не найден');write()})};
     if(!next.surveyId){client();return}
     request(tx.objectStore('surveys').get(next.surveyId),s=>{
-     if(!s||s.id!==next.surveyId||s.archived||s.configuration?.testOnly===true||user.role!=='owner'&&s.createdBy!==user.id)throw Error('Замер недоступен');
+     if(!s||s.id!==next.surveyId||s.archived||(s.configuration?.testOnly===true||s.configuration?.calculations?.some?.(c=>c?.type==='simpleSwing'&&c?.payload?.test===true))||user.role!=='owner'&&s.createdBy!==user.id)throw Error('Замер недоступен');
      if((s.clientId||'')!==next.clientId)throw Error('Выберите клиента из связанного замера');
      client();
     });
