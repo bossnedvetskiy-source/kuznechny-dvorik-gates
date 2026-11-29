@@ -1,4 +1,5 @@
 import {basketLine,readBasket,mountBasket,BASKET_LIMIT} from './v2-basket.js';
+import {mountOwnerEconomics} from './v2-owner-economics.js';
 import {recoveryDraft} from './v2-basket-input.js';
 import {normalizeSitePlacements,retainSitePlacements,mountSitePlacementEditor} from './v2-site-geometry.js';
 import {mountCanopyEditor} from './v2-canopy.js';
@@ -480,6 +481,7 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
     body.innerHTML='<div class="kd-v2-head"><h2>'+(isOwner?'КД УПРАВЛЕНИЕ':'КД ЗАМЕРЩИК')+'</h2><button class="kd-v2-iconbtn" type="button" data-v2-action="theme" aria-label="Переключить тему">'+(theme==='dark'?'☀':'☾')+'</button>'+(owner?'<button class="kd-v2-iconbtn" type="button" data-v2-action="workspace" aria-label="Переключить рабочее пространство">⇄</button>':'')+'</div>'+
     (productOpen?'<div data-product-editor-root></div><div class="kd-v2-editor-actions"><button type="button" class="kd-v2-action primary" data-basket-add>'+(editId?'Сохранить изменения':objectMode?'Добавить изделие':'Добавить в смету')+'</button><div data-basket-add-status role="status"></div></div>':basketOpen?'<div data-basket-root></div>':catalogOpen?'<button class="kd-v2-action kd-v2-back" type="button" data-v2-action="catalogBack">← Назад</button>'+'<div class="kd-v2-catalog-grid">'+catalogItems.map(([id,label,desc])=>btn(id,label,desc)).join('')+'</div>':isOwner?'<div class="kd-v2-grid two">'+['Сумма заказов','К получению','Заказы в работе','Активные клиенты'].map(x=>'<div class="kd-v2-card"><small>'+x+'</small><strong>—</strong></div>').join('')+'</div><div class="kd-v2-card kd-v2-panel"><b>Требует внимания</b><small>Рабочие показатели ещё не подключены.</small></div><h3>Управление предприятием</h3><div class="kd-v2-grid">'+ownerItems.map(tile).join('')+'</div><div class="kd-v2-card kd-v2-panel"><b>КД — Умный помощник</b><small>Скоро · подсказки по управлению</small><button class="kd-v2-question" data-v2-action="tasks">Что сделать сегодня?</button><button class="kd-v2-question" data-v2-action="wallet">Кто должен деньги?</button><button class="kd-v2-question" data-v2-action="orders">Какие заказы требуют внимания?</button></div>':
     '<h3 class="kd-v2-workday">Сегодня</h3><div class="kd-v2-start">'+btn('measure',basket.length?'Продолжить черновик':'Новый замер объекта',basket.length?basket.length+' изд. в смете':'',true)+btn('quick','Быстрый расчёт',owner?'Откатные ворота':'Без заказа')+btn('calc','Мои замеры','Продолжить работу')+'</div><h3>Работа с клиентами</h3><div class="kd-v2-grid two">'+surveyItems.filter(([id])=>id!=='calc').map(tile).join('')+'</div>'+btn('threeD','3D-конструктор','Модель участка и изделий'))+'<div class="kd-v2-card kd-v2-detail" role="status" hidden></div>';
+    if(isOwner&&!basketOpen&&!productOpen&&!catalogOpen){const b=document.createElement('button');b.type='button';b.className='kd-v2-action primary';b.dataset.v2Action='economics';b.textContent='Экономика изделий · без заказа';body.children[0].after(b)}
     if(!basketOpen&&!editId){
       const link=document.createElement('button');link.type='button';link.className='kd-v2-action kd-v2-basket-link';link.dataset.v2Action='basket';link.textContent='Смета · '+basket.length;link.setAttribute('aria-label','Черновик сметы · '+basket.length+' изд.');if(productOpen||catalogOpen)body.children[0].append(link);else body.children[0].after(link);
     }
@@ -491,6 +493,7 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
         onEdit:id=>editBasketItem(id),
         onRemove:id=>{if(!basketSaving&&window.confirm('Удалить изделие из черновика?')){basket=basket.filter(row=>row.id!==id);sitePlacements=sitePlacements.filter(p=>p.itemId!==id);if(pendingEdit?.id===id)pendingEdit=null;if(!basket.length){basketId=crypto.randomUUID();basketClientId=''}persistBasket();render()}}
       });
+      if(basket.length&&isOwner&&!pendingEdit){const d=document.createElement('details');d.className='kd-v2-card kd-product-editor';d.dataset.ownerEconomics='';const summary=document.createElement('summary');summary.textContent='Экономика собственника';const content=document.createElement('div');d.append(summary,content);body.querySelector('[data-basket-root]').append(d);d.addEventListener('toggle',()=>{if(d.open&&!content.childElementCount)mountOwnerEconomics(content,basket,{role,onEdit:id=>editBasketItem(id)})})}
       if(basket.length){
         const plan=document.createElement('details');plan.className='kd-v2-card kd-product-editor';plan.dataset.basketSitePlan='';
         const heading=document.createElement('summary');heading.textContent='План объекта';const content=document.createElement('div');plan.append(heading,content);body.querySelector('[data-basket-root]').append(plan);
@@ -588,6 +591,7 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
     if(action==='theme'){toggleTheme();body.querySelector('[data-v2-action="theme"]')?.focus();return}
     if(action==='workspace'&&owner){clearEdit();basketOpen=false;productOpen=false;catalogOpen=false;workspace=workspace==='owner'?'surveyor':'owner';render();syncNav();return}
     if(action==='ruler'&&owner){clearEdit();basketOpen=false;productOpen=false;catalogOpen=false;workspace='surveyor';render();syncNav();return}
+    if(action==='economics'&&owner&&workspace==='owner'){if(basket.length){openBasket();const d=body.querySelector('[data-owner-economics]');if(d)d.open=true}else{objectMode=false;clearEdit();basketOpen=false;productOpen=false;catalogOpen=true;render()}return}
     if(action==='basket'){openBasket();return}
     if(action==='catalog'){objectMode=false;clearEdit();basketOpen=false;productOpen=false;catalogOpen=true;render();return}
     if(action==='catalogBack'){catalogOpen=false;render();return}

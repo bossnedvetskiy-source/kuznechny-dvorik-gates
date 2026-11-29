@@ -2257,3 +2257,82 @@ test('offline saved geometry print preview is isolated from prices and includes 
   await print.locator('[data-geometry-print-close]').click();await expect(print).toHaveCount(0);await expect(dialog).toBeVisible();await expect(dialog.locator('[data-saved-basket-line]')).toHaveCount(2);
  }finally{await context.setOffline(false)}
 });
+
+test('economics separates planned and actual, preserves missing values, and rejects invalid private input',async({page})=>{
+ await login(page,'admin');
+ const r=await page.evaluate(async()=>{
+  const {calculateBasketEconomics,COST_GROUPS}=await import('./v2-economics.js');
+  const items=[{id:'f',kind:'frames',draft:{}},{id:'s',kind:'sliding',draft:{}}];
+  const costs=Object.fromEntries(COST_GROUPS.map(({key})=>[key,0]));costs.materials=100000;costs.wages=50000;
+  const planned={revenue:200000,costs,sourceRevision:'synthetic-test-v1'};
+  const full=[{id:'f',kind:'frames',planned},{id:'s',kind:'sliding',planned:{...planned,revenue:100000}}];
+  const before=JSON.stringify({items,full}),complete=calculateBasketEconomics(items,full),partial=calculateBasketEconomics(items,[full[0]]),empty=calculateBasketEconomics(items);
+  const actual=calculateBasketEconomics(items,[{...full[0],actual:{revenue:0,costs,sourceRevision:'synthetic-fact-v1'}},full[1]]);
+  const invalid=[[full[0],full[0]],[{...full[0],kind:'canopy'}],[{...full[0],planned:{...planned,sourceRevision:null}}],[{...full[0],planned:{...planned,costs:{...costs,materials:-1}}}],[{...full[0],planned:{...planned,revenue:'100'}}],[{...full[0],planned:{...planned,costs:{...costs,materials:1.2}}}]];
+  let rejects=0;for(const rows of invalid)try{calculateBasketEconomics(items,rows)}catch{rejects++}
+  return {complete,partial,empty,actual,rejects,unchanged:before===JSON.stringify({items,full})};
+ });
+ expect(r.unchanged).toBe(true);expect(r.rejects).toBe(6);
+ expect(r.complete.planned).toMatchObject({cost:300000,revenue:300000,result:0,complete:true});
+ expect(r.complete.lines[1].planned.result).toBe(-50000);expect(r.complete.actual.result).toBeNull();
+ expect(r.partial.planned).toMatchObject({cost:null,revenue:null,result:null,complete:false,missingLineIds:['s']});
+ expect(r.empty.lines[0].planned.knownCost).toBeNull();expect(r.empty.planned.result).toBeNull();
+ expect(r.actual.lines[0].actual.result).toBe(-150000);expect(r.actual.lines[0].actual.marginPct).toBeNull();
+ expect(r.actual.actual.result).toBeNull();expect(r.complete.canIssue).toBe(false);
+});
+
+test('material quantities retain source quantities and separate usage from purchase with no invented prices',async({page})=>{
+ await login(page,'admin');
+ const r=await page.evaluate(async()=>{
+  const {basketMaterialQuantities}=await import('./v2-material-quantities.js');
+  const {profileFencePlan}=await import('./v2-profile-fence.js');
+  const {picketSitePlan}=await import('./v2-pickets.js');
+  const {readBasket}=await import('./v2-basket.js');
+  const items=[{id:'f',kind:'frames',draft:{}},{id:'s',kind:'sliding',draft:{}},{id:'a',kind:'artGates',draft:{article:'Арт.6'}},{id:'b',kind:'artFences',draft:{count:3,supportMode:'new'}},{id:'p',kind:'pickets',draft:{}},{id:'r',kind:'profileFence',draft:{}},{id:'c',kind:'canopy',draft:{}}];
+  const before=JSON.stringify(items),view=basketMaterialQuantities(items);
+  const d=readBasket(items).find(r=>r.id==='p').draft,p=picketSitePlan(d.sides,d.corners).summary,f=profileFencePlan().plan;
+  return {view,unchanged:before===JSON.stringify(items),p:{front:p.front,back:p.back},f:{sheets:f.sheets,tube:f.tubeUsedM,stocks:f.tubeStocks}};
+ });
+ expect(r.unchanged).toBe(true);expect(r.view.lines).toHaveLength(7);
+ const find=id=>r.view.lines.find(l=>l.id===id),get=(id,key)=>find(id).rows.find(r=>r.key===key);
+ expect(get('p','front').used).toBe(r.p.front);expect(get('p','back').used).toBe(r.p.back);
+ expect(get('r','sheets').buy).toBe(r.f.sheets);expect(get('r','rails').used).toBe(r.f.tube);expect(get('r','rails').buy).toBe(r.f.stocks*6);
+ expect(find('c').rows).toHaveLength(4);expect(find('f').rows.length).toBeGreaterThan(0);
+ expect(find('s').rows).toEqual([]);expect(find('a').rows).toEqual([]);expect(find('b').missing.length).toBeGreaterThan(0);
+ expect(r.view.lines.every(l=>!l.complete&&l.missing.length)).toBe(true);
+ expect(r.view.canReleaseProduction).toBe(false);
+});
+
+test('owner scenario uses existing basket without saving financial inputs, surveyor has no panel',async({page})=>{
+ await login(page,'admin');const home=page.locator('#v2HomeScreen');
+ await home.locator('[data-v2-action="economics"]').click();await home.locator('[data-v2-action="frames"]').click();await home.locator('[data-basket-add]').click();
+ const panel=home.locator('[data-owner-economics]');await panel.locator(':scope > summary').click();const item=panel.locator('[data-economics-item]');await item.locator(':scope > summary').click();
+ const total=panel.locator('[data-economics-total]'),field=k=>item.locator('[data-economics-field="'+k+'"]');
+ await expect(total.locator('[data-economics-metric="result"]')).toHaveText('—');
+ for(const k of ['materials','wages','processing','overhead','installation','delivery','other'])await field(k).fill('0');
+ await field('revenue').fill('1000,50');await field('materials').fill('600');
+ await expect(total.locator('[data-economics-metric="result"]')).toContainText('400,50');
+ await field('wages').fill('');await expect(total.locator('[data-economics-metric="result"]')).toHaveText('—');
+ await field('wages').fill('0');
+ await home.locator('[data-v2-action="workspace"]').click();await expect(home.locator('[data-owner-economics]')).toHaveCount(0);
+ await home.locator('[data-v2-action="basket"]').click();await expect(home.locator('[data-owner-economics]')).toHaveCount(0);
+ await home.locator('[data-v2-action="workspace"]').click();await home.locator('[data-v2-action="economics"]').click();
+ const reopened=home.locator('[data-owner-economics]');await reopened.locator('[data-economics-item] > summary').click();
+ await expect(reopened.locator('[data-economics-field="revenue"]')).toHaveValue('');
+});
+
+test('purchase scenario uses only known purchase quantities without charging reference rows twice',async({page})=>{
+ await login(page,'admin');
+ const r=await page.evaluate(async()=>{
+  const {purchaseScenarioCost,parseScenarioRub}=await import('./v2-owner-economics.js');
+  return {pieces:purchaseScenarioCost({buy:12,unit:'шт.'},parseScenarioRub('20,50')),metres:purchaseScenarioCost({buy:1.125,unit:'м'},100),reference:purchaseScenarioCost({buy:10,unit:'шт.',referenceOnly:true},500),unknown:purchaseScenarioCost({buy:null,unit:'м'},100),unknownRate:purchaseScenarioCost({buy:12,unit:'шт.'},null),zero:purchaseScenarioCost({buy:12,unit:'шт.'},0),fractionalPiece:purchaseScenarioCost({buy:1.5,unit:'шт.'},100),unsupported:purchaseScenarioCost({buy:10,unit:'м²'},100)};
+ });
+ expect(r).toEqual({pieces:24600,metres:113,reference:null,unknown:null,unknownRate:null,zero:0,fractionalPiece:null,unsupported:null});
+});
+test('surveyor login cannot open owner scenario via normal navigation',async({page})=>{
+ await login(page,'zamer');const home=page.locator('#v2HomeScreen');
+ await expect(home.locator('[data-v2-action="economics"]')).toHaveCount(0);
+ await home.locator('[data-v2-action="quick"]').click();await home.locator('[data-v2-action="frames"]').click();await home.locator('[data-basket-add]').click();
+ await expect(home.locator('[data-owner-economics]')).toHaveCount(0);
+ await expect(home.locator('[data-material-scenario-rate]')).toHaveCount(0);
+});
