@@ -6,7 +6,8 @@ export default defineConfig({
   expect:{timeout:7000},
   fullyParallel:false,
   retries:1,
-  reporter:'line',
+  // GitHub Actions adds clickable failure annotations; local runs stay concise.
+  reporter:process.env.GITHUB_ACTIONS === 'true' ? [['line'], ['github']] : 'line',
   use:{
     baseURL:'http://127.0.0.1:4173',
     browserName:'chromium',
