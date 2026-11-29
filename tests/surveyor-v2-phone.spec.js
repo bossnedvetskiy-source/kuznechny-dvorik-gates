@@ -302,7 +302,7 @@ test('phone single order lifecycle and assistant survive cold offline start afte
   await rh.locator('.kd-v2-tile[data-v2-action="tasks"]').click();const ra=restored.locator('[data-assistant-board]');
   const contact=ra.locator('[data-assistant-task]').filter({hasText:'Учебный звонок'});await expect(contact).toHaveCount(1);await contact.locator('[data-assistant-open-source]').click();
   const rs=restored.locator('[data-sales-board]');await expect(rs.locator('[data-sales-field="description"]')).toHaveValue('Учебная сквозная заявка');await rs.locator('[data-sales-field="nextContactDate"]').fill('2099-12-31');await rs.locator('[data-sales-save]').click();await expect(rs.locator('[data-sales-record]')).toHaveAttribute('data-sales-record',id);await rs.locator('[data-sales-close]').click();
-  await rh.locator('.kd-v2-tile[data-v2-action="tasks"]').click();await expect(ra.locator('[data-assistant-task]').filter({hasText:'Проверить допуск в производство'})).toHaveCount(1);await expect(contact).toHaveCount(0);
+  await expect(ra.locator('[data-assistant-filter]')).toHaveValue('all');await expect(ra.locator('[data-assistant-task]').filter({hasText:'Проверить допуск в производство'})).toHaveCount(1);await expect(contact).toHaveCount(0);
   await ra.locator('[data-assistant-tab="personal"]').click();const rt=ra.locator('[data-manual-task]');await expect(rt).toContainText('Учебная личная задача');await rt.locator('[data-manual-toggle]').click();await expect(rt).toContainText('Завершена');
   await ra.locator('[data-assistant-tab="analytics"]').click();await expect(ra).toContainText('Чистая прибыль');await expect(ra).toContainText('Нет данных');await ra.locator('[data-assistant-close]').click();
   const saved=await restored.evaluate(async()=>{

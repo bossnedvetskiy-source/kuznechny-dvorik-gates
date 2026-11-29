@@ -38,7 +38,7 @@ export function mountAssistantBoard(dialog,{actor,readAgenda,manualStore,initial
  function field(p,label,key,type,value=''){
   const l=add(p,'label');l.className='field';add(l,'span',label);const e=add(l,'input');e.type=type;e.value=value;e.dataset[key]='';e.oninput=()=>dirty=true;return e;
  }
- const go=(source,id)=>{if(leave()){dialog.close();openSource(source,id)}};
+ const go=(source,id)=>{if(leave()){dialog.close();openSource(source,id,filter)}};
  const section=key=>{if(leave()){dialog.close();openSection(key)}};
  function render(){
   body.replaceChildren();const tabs=add(body,'div');tabs.className='kd-v2-grid two';

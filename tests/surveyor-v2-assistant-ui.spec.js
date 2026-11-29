@@ -17,7 +17,8 @@ test('owner agenda reads CRM and updates from source; personal tasks remain sepa
  await home.locator('[data-v2-action="assistantOrders"]').click();await expect(board.locator('[data-assistant-filter]')).toHaveValue('orders');await expect(board.locator('[data-assistant-count]')).toHaveText('Подсказок: 0');await board.locator('[data-assistant-close]').click();
  await home.locator('[data-v2-action="assistantDebt"]').click();await expect(board.locator('[data-assistant-filter]')).toHaveValue('finance');await expect(board).toContainText('Подтверждённая задолженность: нет данных');await expect(board.locator('[data-assistant-count]')).toHaveText('Подсказок: 0');await board.locator('[data-assistant-close]').click();await open();await task.locator('[data-assistant-open-source]').click();
  await expect(sales.locator('[data-sales-field="description"]')).toHaveValue('Учебный звонок');
- await sales.locator('[data-sales-field="nextContactDate"]').fill('2099-12-31');await sales.locator('[data-sales-save]').click();await expect(sales.locator('[data-sales-edit]')).toHaveCount(1);await sales.locator('[data-sales-close]').click();await open();
+ await sales.locator('[data-sales-field="nextContactDate"]').fill('2099-12-31');await sales.locator('[data-sales-save]').click();await expect(sales.locator('[data-sales-edit]')).toHaveCount(1);await sales.locator('[data-sales-close]').click();
+ await expect(board.locator('[data-assistant-filter]')).toHaveValue('all');
  await expect(board.locator('[data-assistant-count]')).toHaveText('Подсказок: 0');await board.locator('[data-assistant-tab="personal"]').click();
  await context.setOffline(true);
  try{
