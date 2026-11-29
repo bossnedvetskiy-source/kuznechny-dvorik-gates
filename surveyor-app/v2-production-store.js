@@ -17,7 +17,9 @@ export function createTrainingStore(db,owner,isActive){
    try{
     const meta=tx.objectStore('meta'),req=meta.get(key);
     req.onsuccess=guard(()=>{
-     const old=req.result?restoreTrainingRoute(req.result.value):null;
+     const saved=req.result?.value;
+     if(saved&&typeof saved.instanceId!=='string')throw Error('Учебный маршрут повреждён');
+     const old=saved?{...restoreTrainingRoute(saved),instanceId:saved.instanceId}:null;
      const next=operation(old);
      result=next===null?null:structuredClone(next);
      if(mode==='readwrite'&&next!==null){const write=meta.put({key,value:next});write.onsuccess=guard(()=>{})}
@@ -27,8 +29,8 @@ export function createTrainingStore(db,owner,isActive){
  }
  return {
   load:()=>run('readonly',old=>old),
-  create:(scenario,now)=>run('readwrite',old=>{if(old)throw Error('Учебный маршрут уже существует');return newTrainingRoute(scenario,TRAINING_ACTORS.owner,now)}),
-  transition:input=>run('readwrite',old=>{if(!old)throw Error('Сначала создайте учебный маршрут');return transitionTrainingRoute(old,input)}),
-  reset:(expectedRevision,scenario,now)=>run('readwrite',old=>{if(!old||old.revision!==expectedRevision)throw Error('Маршрут изменился. Обновите данные');return newTrainingRoute(scenario,TRAINING_ACTORS.owner,now)})
+  create:(scenario,now)=>run('readwrite',old=>{if(old)throw Error('Учебный маршрут уже существует');return {...newTrainingRoute(scenario,TRAINING_ACTORS.owner,now),instanceId:crypto.randomUUID()}}),
+  transition:input=>run('readwrite',old=>{if(!old||old.instanceId!==input.instanceId)throw Error('Маршрут изменился. Обновите данные');return {...transitionTrainingRoute(old,input),instanceId:old.instanceId}}),
+  reset:(instanceId,expectedRevision,scenario,now)=>run('readwrite',old=>{if(!old||old.instanceId!==instanceId||old.revision!==expectedRevision)throw Error('Маршрут изменился. Обновите данные');return {...newTrainingRoute(scenario,TRAINING_ACTORS.owner,now),instanceId:crypto.randomUUID()}})
  };
 }
