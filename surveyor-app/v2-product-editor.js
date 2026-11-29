@@ -107,7 +107,7 @@ function renderSlidingDimensionSheet(root,modelSource,compact=false){
   node('path',{d:'M'+(x(f)+3)+' '+ty+'H'+(dx+5)+' M'+(x(f)+3)+' '+y0+'H'+(dx+5)+' M'+dx+' '+ty+'V'+y0,...black});
   node('text',{x:dx+13,y:cy,'text-anchor':'middle','font-size':12,fill:'#000',transform:'rotate(-90 '+(dx+13)+' '+cy+')'},fmt(h));root.append(svg);
   if(compact){
-   const label=document.createElement('small');label.style.color='#475569';label.textContent='Рама '+fmt(f)+' × '+fmt(h)+' мм · хвост '+fmt(t)+' мм. Хвост слева условно. Не монтажный чертёж.'+(m.wicket?' Синяя зона — границы калитки по ширине.':'');root.append(label);return;
+   const label=document.createElement('small');label.style.color='#475569';label.textContent='Проём '+fmt(m.openingMm)+' мм · рама '+fmt(f)+' × '+fmt(h)+' мм · хвост '+fmt(t)+' мм. Хвост слева условно. Не монтажный чертёж.'+(m.wicket?' Синяя зона — границы калитки по ширине.':'');root.append(label);return;
   }
   const rows=[['opening','Проём по расчёту',m.openingMm],['input-height','Введённая высота',m.inputHeightMm],['frame-height','Расчётная высота рамы',h],['tail','Хвостовик',t],['full','Полная длина рамы',f],['beam','Направляющая к закупке',m.beamLengthMm]];
   if(m.tailShape==='triangle')rows.push(['tail-top','Верх хвостовика по формуле',m.tailTopMm]);
