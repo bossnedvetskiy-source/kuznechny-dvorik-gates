@@ -566,6 +566,72 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
     }
     if(focusedTarget)navNodes.find(n=>n.dataset.screen===focusedTarget)?.focus({preventScroll:true});
   }
+  // Same-document Back handling only for this opt-in v2 workspace.
+  // Keep one sentinel, not a growing stack on each click. Never intercept
+  // a navigation into another document, nor change the URL or session.
+  const backMarker='kdV2BackGuard';
+  const entryUrl=location.href;
+  function armBack(){
+    if(location.href!==entryUrl||history.state?.[backMarker]===true)return;
+    try{history.pushState({...history.state,[backMarker]:true},'',entryUrl)}catch{}
+  }
+  function localBack(){
+    if(basketSaving||editorSaving)return;
+    const modals=[...document.querySelectorAll('dialog[open]')];
+    if(modals.length){
+      const dialog=modals.at(-1);
+      if(dialog.id==='planDialog'&&!document.querySelector('#planSheetBackdrop')?.hidden){
+        document.querySelector('#closePlanEditorBtn')?.click();return;
+      }
+      // Preserve native cancel/close handlers and the customer preview return.
+      if(typeof dialog.requestClose==='function')dialog.requestClose();
+      else if(dialog.dispatchEvent(new Event('cancel',{cancelable:true})))dialog.close();
+      return;
+    }
+    if(currentScreen!=='v2Home'){
+      if(currentScreen==='team'){navigate('settings');return}
+      if(currentScreen==='ownerQuick'){navigate('owner');return}
+      if(currentScreen==='threeD'){navigate('surveys');return}
+      productOpen=false;catalogOpen=false;basketOpen=false;clearEdit();render();navigate('v2Home');return;
+    }
+    if(productOpen){
+      if(editId&&!window.confirm('Вернуться к смете без применения текущих изменений?'))return;
+      backToCatalogue();return;
+    }
+    if(catalogOpen){catalogOpen=false;if(objectMode&&basket.length)basketOpen=true;render();return}
+    if(basketOpen){basketOpen=false;render();return}
+    if(workspace==='surveyor'&&owner){workspace='owner';render();syncNav();return}
+    // Root Back stays in the app. Android Home/app switcher remains available.
+    const detail=body.querySelector('.kd-v2-detail');
+    if(detail){detail.textContent='Вы на главной. Для сворачивания используйте системную кнопку «Домой».';detail.hidden=false}
+  }
+  function onBrowserBack(event){
+    if(location.href!==entryUrl||event.state?.[backMarker]===true)return;
+    armBack();localBack();
+  }
+  // Native modal cancellation can consume Android Back before popstate.
+  // Ask before closing unsaved legacy data-entry screens; ordinary detail views
+  // close without confirmation. This is deliberately scoped to v2.
+  const guardedDialogs=['surveyDialog','surveyDataDialog','clientDialog','employeeDialog','planDialog'].map(id=>document.getElementById(id)).filter(Boolean);
+  function confirmDialogCancel(event){
+    if(event.currentTarget.id==='planDialog'&&!document.querySelector('#planSheetBackdrop')?.hidden){
+      event.preventDefault();document.querySelector('#closePlanEditorBtn')?.click();return;
+    }
+    if(!window.confirm('Закрыть форму без сохранения изменений?'))event.preventDefault();
+  }
+  for(const dialog of guardedDialogs)dialog.addEventListener('cancel',confirmDialogCancel);
+  window.addEventListener('popstate',onBrowserBack);
+  document.addEventListener('pointerdown',armBack,{passive:true});
+  // Keyboard-only users also establish the sentinel on interaction.
+  document.addEventListener('keydown',armBack);
+  armBack();
+  function removeBackGuard(){
+    window.removeEventListener('popstate',onBrowserBack);
+    document.removeEventListener('pointerdown',armBack);
+    document.removeEventListener('keydown',armBack);
+    for(const dialog of guardedDialogs)dialog.removeEventListener('cancel',confirmDialogCancel);
+    if(history.state?.[backMarker]===true){try{const state={...history.state};delete state[backMarker];history.replaceState(state,'',location.href)}catch{}}
+  }
   render();syncNav();
-  return {onScreen:syncNav,restoreBasket(items,id,clientId){if(basketSaving)return false;const restored=readBasket(items);if(!restored.length||restored.length!==items.length)return false;if(basket.length&&!window.confirm('Заменить текущую корзину сохранённым черновиком?'))return false;basket=restored;basketId=id;basketClientId=clientId;objectMode=true;persistBasket();openBasket();return true},destroy(){if(topBrand)topBrand.textContent=originalBrand;saveProductDraft(null);saveSwingDraft(null);for(const kind of recoveryKinds)persistRecovery(kind,null);basket=[];persistBasket();clearEdit();host.remove();globalTheme.remove();navNodes.forEach(n=>n.remove());oldNav.forEach(btn=>btn.classList.remove('kd-v2-legacy-nav'));root.classList.remove('kd-v2-local');delete root.dataset.kdTheme;}};
+  return {onScreen:syncNav,restoreBasket(items,id,clientId){if(basketSaving)return false;const restored=readBasket(items);if(!restored.length||restored.length!==items.length)return false;if(basket.length&&!window.confirm('Заменить текущую корзину сохранённым черновиком?'))return false;basket=restored;basketId=id;basketClientId=clientId;objectMode=true;persistBasket();openBasket();return true},destroy(){removeBackGuard();if(topBrand)topBrand.textContent=originalBrand;saveProductDraft(null);saveSwingDraft(null);for(const kind of recoveryKinds)persistRecovery(kind,null);basket=[];persistBasket();clearEdit();host.remove();globalTheme.remove();navNodes.forEach(n=>n.remove());oldNav.forEach(btn=>btn.classList.remove('kd-v2-legacy-nav'));root.classList.remove('kd-v2-local');delete root.dataset.kdTheme;}};
 }

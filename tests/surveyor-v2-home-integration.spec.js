@@ -1533,5 +1533,39 @@ test('clearing a basket preserves saved object and creates independent next iden
  await expect(dialog.locator('[data-saved-basket-line]')).toContainText('3900');
  await page.locator('#closeDetailsBtn').click();await page.locator('.kd-v2-nav[data-screen="surveys"]').click();
  await expect(page.locator('#surveyList .survey-card')).toHaveCount(2);
- await expect(page.locator('#surveyList')).toContainText('3700');await expect(page.locator('#surveyList')).toContainText('3900');
+ // The list intentionally does not show individual product dimensions.
+ // Assert both distinct stored objects and the actual saved configurations.
+ const saved=await page.evaluate(async()=>{
+  const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('kd-surveyor-stage1');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
+  try{return await new Promise((resolve,reject)=>{const r=db.transaction('surveys').objectStore('surveys').getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}finally{db.close()}
+ });
+ expect(saved).toHaveLength(2);
+ expect(new Set(saved.map(s=>s.id)).size).toBe(2);
+ expect(saved.map(s=>Number(s.configuration.basketDraft.items[0].draft.gateWidthMm)).sort((a,b)=>a-b)).toEqual([3700,3900]);
+});
+
+
+test('system Back navigates within v2 and preserves new input, basket and session',async({page})=>{
+ await login(page,'zamer');const home=page.locator('#v2HomeScreen');
+ const back=()=>page.evaluate(()=>history.back());
+ const url=page.url();
+ await home.locator('[data-v2-action="quick"]').click();
+ await home.locator('[data-v2-action="frames"]').click();
+ await home.locator('[data-swing-field="gateWidthMm"]').fill('3650');
+ await back();await expect(home.locator('.kd-v2-catalog-grid button')).toHaveCount(7);
+ await home.locator('[data-v2-action="frames"]').click();
+ await expect(home.locator('[data-swing-field="gateWidthMm"]')).toHaveValue('3650');
+ await home.locator('[data-basket-add]').click();await expect(home.locator('[data-basket-line]')).toHaveCount(1);
+ await home.locator('[data-basket-edit]').first().click();await home.locator('[data-swing-field="gateWidthMm"]').fill('3750');
+ page.once('dialog',d=>d.dismiss());await back();await expect(home.locator('[data-swing-field="gateWidthMm"]')).toHaveValue('3750');
+ page.once('dialog',d=>d.accept());await back();await expect(home.locator('[data-basket-line]')).toContainText('3650');
+ await back();await expect(home.locator('.kd-v2-workday')).toBeVisible();
+ await home.locator('[data-v2-action="clients"]').click();await expect(page.locator('#clientsScreen')).toBeVisible();
+ await back();await expect(home).toBeVisible();
+ await back();await expect(home.locator('.kd-v2-detail')).toContainText('Вы на главной');
+ expect(page.url()).toBe(url);await expect(page.locator('#loginView')).toBeHidden();
+ await home.locator('[data-v2-action="basket"]').click();await expect(home.locator('[data-basket-line]')).toContainText('3650');
+ await home.locator('[data-basket-save]').click();await expect(page.locator('#surveyDetailsDialog')).toBeVisible();
+ await back();await expect(page.locator('#surveyDetailsDialog')).not.toBeVisible();
+ await back();await expect(home).toBeVisible();
 });
