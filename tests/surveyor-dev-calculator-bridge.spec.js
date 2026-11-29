@@ -4,6 +4,32 @@ test.use({viewport:{width:390,height:844}});
 
 test('gate calculator result returns into the same survey card', async ({page}) => {
   test.setTimeout(90000); // Real gate catalog can take longer on cold mobile navigation.
+  // Capture navigation stages, not customer payloads, to diagnose an intermittent return.
+  const events=[];
+  const note=(kind,url,extra='')=>{
+    try{const u=new URL(url);if(u.origin!=='http://127.0.0.1:4173')return;events.push({kind,path:u.pathname,resume:u.searchParams.has('resumeSurvey'),edit:u.searchParams.has('edit'),extra});if(events.length>30)events.shift()}catch{}
+  };
+  page.on('framenavigated',frame=>{if(frame===page.mainFrame())note('navigation',frame.url())});
+  page.on('request',request=>{if(request.isNavigationRequest())note('request',request.url())});
+  page.on('requestfailed',request=>{if(request.isNavigationRequest())note('request-failed',request.url(),request.failure()?.errorText||'')});
+  page.on('response',response=>{if(response.request().isNavigationRequest())note('response',response.url(),String(response.status()))});
+  async function returnFailure(stage,error){
+    let state=null,timer;
+    try{
+      state=await Promise.race([
+        page.evaluate(()=>{
+          let pending=false;
+          try{pending=Boolean(localStorage.getItem('kd-surveyor-transfer-v1'))}catch{}
+          return {path:location.pathname,resume:new URLSearchParams(location.search).has('resumeSurvey'),pendingTransfer:pending,readyState:document.readyState,worker:Boolean(navigator.serviceWorker?.controller),snapshot:typeof window.KUZDVOR_GATE_APP?.snapshot==='function',bridge:document.getElementById('kdSurveyorBridgeMessage')?.textContent||null,saveDisabled:document.getElementById('kdSurveyorBridgeSave')?.disabled??null};
+        }).catch(()=>null),
+        new Promise(resolve=>{timer=setTimeout(()=>resolve(null),1000)})
+      ]);
+    }finally{clearTimeout(timer)}
+    note('current',page.url());
+    const diagnostic=JSON.stringify({stage,state,events});
+    console.log('Gate return diagnostic: '+diagnostic);
+    throw new Error('Gate return failed: '+diagnostic,{cause:error});
+  }
   await page.addInitScript(() => {
     localStorage.setItem('kuzdvor-dev-access-v1','1');
   });
@@ -45,8 +71,7 @@ test('gate calculator result returns into the same survey card', async ({page}) 
   try {
     await page.waitForURL(/\/dev-tools\/\?resumeSurvey=/, {waitUntil:'domcontentloaded', timeout:45000});
   } catch (error) {
-    const message = await page.locator('#kdSurveyorBridgeMessage').textContent({timeout:1000}).catch(()=>null);
-    throw new Error('Gate return failed; visible calculator message: '+(message||'unavailable'),{cause:error});
+    await returnFailure('initial-save',error);
   }
 
   await expect(page.locator('#surveyDetailsDialog')).toBeVisible({timeout:15000});
@@ -74,8 +99,7 @@ test('gate calculator result returns into the same survey card', async ({page}) 
   try {
     await page.waitForURL(/\/dev-tools\/\?resumeSurvey=/, {waitUntil:'domcontentloaded', timeout:45000});
   } catch (error) {
-    const message = await page.locator('#kdSurveyorBridgeMessage').textContent({timeout:1000}).catch(()=>null);
-    throw new Error('Gate return failed; visible calculator message: '+(message||'unavailable'),{cause:error});
+    await returnFailure('edit-save',error);
   }
   await expect(page.locator('.calculation-card')).toHaveCount(1);
   await expect(page.locator('.calculation-card-lines')).toContainText('Ворота 3,6 × 1,8 м');

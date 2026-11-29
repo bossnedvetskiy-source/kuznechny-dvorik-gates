@@ -55,8 +55,22 @@
     });
   }
 
+  // The readiness promise must never leave the save button disabled indefinitely.
+  // A rejected or timed-out readiness hint does not replace snapshot validation.
+  async function waitForGateReady(timeout = 4000) {
+    const ready = window.GATE_CALC?.ready;
+    if (!ready) return;
+    let timer;
+    try {
+      await Promise.race([
+        Promise.resolve(ready),
+        new Promise(resolve => { timer = setTimeout(resolve, timeout); })
+      ]);
+    } catch {} finally { clearTimeout(timer); }
+  }
+
   async function restoreGateCalculation(item) {
-    if (window.GATE_CALC?.ready) { try { await window.GATE_CALC.ready; } catch {} }
+    await waitForGateReady();
     const api = await waitFor(() => window.GATE_PAGE_API);
     await waitFor(() => window.KUZDVOR_GATE_APP?.snapshot);
     const payload = item?.payload || {};
@@ -289,9 +303,7 @@
   }
 
   async function waitForGateSnapshot(timeout = 4000) {
-    if (window.GATE_CALC?.ready) {
-      try { await window.GATE_CALC.ready; } catch {}
-    }
+    await waitForGateReady(timeout);
     const started = Date.now();
     let lastError = null;
     while (Date.now() - started < timeout) {
