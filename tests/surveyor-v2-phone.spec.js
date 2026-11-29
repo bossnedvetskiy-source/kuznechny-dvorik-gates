@@ -264,3 +264,53 @@ test('phone marketing ledger survives a cold offline start after simulated seven
   expect(writes).toEqual([]);
  }finally{await context.setOffline(false)}
 });
+
+
+test('phone single order lifecycle and assistant survive cold offline start after seven simulated days',async({page,context})=>{
+ test.setTimeout(120000);
+ const route='/kuznechny-dvorik-gates/kd-v2/',writes=[];
+ const watch=p=>p.on('request',r=>{if(r.method()!=='GET'||/\/api\/(?:surveyor|leads)(?:[/?]|$)/.test(r.url()))writes.push(r.url())});
+ watch(page);await page.goto(route);
+ await expect(page.locator('#loginForm button[type=submit]')).toBeEnabled({timeout:20000});
+ await page.locator('#loginInput').fill('admin');await page.locator('#passwordInput').fill('1234');await page.locator('#loginForm button[type=submit]').click();
+ const home=page.locator('#v2HomeScreen');await expect(home).toBeVisible({timeout:20000});
+ await expect.poll(()=>page.evaluate(async()=>Boolean((await navigator.serviceWorker.getRegistration('./'))?.active)),{timeout:20000}).toBe(true);
+ await page.reload();await expect(home).toBeVisible({timeout:20000});
+ await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller)),{timeout:15000}).toBe(true);
+ await home.locator('[data-v2-action="ruler"]').click();await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="frames"]').click();await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+ const detail=page.locator('#surveyDetailsDialog');await expect(detail).toBeVisible();await detail.evaluate(d=>d.close());await page.locator('.nav-btn[data-screen="v2Home"]:visible').click();
+ await home.locator('[data-v2-action="sales"]').click();const sales=page.locator('[data-sales-board]');await sales.locator('[data-sales-new]').click();
+ await sales.locator('[data-sales-field="description"]').fill('Учебная сквозная заявка');await sales.locator('[data-sales-field="source"]').fill('Авито');
+ const survey=sales.locator('[data-sales-field="surveyId"]');await expect(survey.locator('option')).toHaveCount(2);await survey.selectOption({index:1});
+ await sales.locator('[data-sales-field="nextContactDate"]').fill('2020-01-01');await sales.locator('[data-sales-field="nextAction"]').fill('Учебный звонок');
+ await sales.locator('[data-sales-save]').click();const lead=sales.locator('[data-sales-record]');await expect(lead).toHaveCount(1);
+ const id=await lead.getAttribute('data-sales-record');expect(id).toBeTruthy();await lead.locator('[data-sales-edit]').click();await sales.locator('[data-sales-create-order]').click();
+ const order=page.locator('[data-order-board]');await expect(order).toContainText('Договор: не согласован');await expect(order).toContainText('Производство: заблокировано');
+ await order.locator('[data-order-close]').click();await home.locator('[data-v2-action="workspace"]').click();
+ await home.locator('.kd-v2-tile[data-v2-action="stock"]').click();const stock=page.locator('[data-stock-board]');const demand=stock.locator('[data-stock-demand-order]');
+ await expect(demand).toHaveCount(1);await expect(demand).toHaveAttribute('data-stock-demand-order',id);await stock.locator('[data-stock-close]').click();
+ await home.locator('.kd-v2-tile[data-v2-action="truck"]').click();const finance=page.locator('[data-finance-board]');const delivery=finance.locator('[data-delivery-order]');
+ await expect(delivery).toHaveAttribute('data-delivery-order',id);await delivery.locator('summary').click();await delivery.locator('[data-delivery-mode]').selectOption('pickup');await delivery.locator('[data-delivery-date]').fill('2099-12-31');await delivery.locator('[data-delivery-responsible]').fill('Учебный исполнитель');await delivery.locator('[data-delivery-save]').click();await expect(delivery.locator('summary')).toContainText('2099-12-31');await finance.locator('[data-finance-close]').click();
+ await home.locator('.kd-v2-tile[data-v2-action="tasks"]').click();const assistant=page.locator('[data-assistant-board]');
+ await expect(assistant.locator('[data-assistant-task]').filter({hasText:'Учебный звонок'})).toHaveCount(1);await expect(assistant.locator('[data-assistant-task]').filter({hasText:'Проверить допуск в производство'})).toHaveCount(1);
+ await assistant.locator('[data-assistant-tab="personal"]').click();await assistant.locator('[data-manual-new]').click();await assistant.locator('[data-manual-title]').fill('Учебная личная задача');await assistant.locator('[data-manual-due]').fill('2020-01-01');await assistant.locator('[data-manual-save]').click();await expect(assistant.locator('[data-manual-task]')).toHaveCount(1);
+ const future=await page.evaluate(()=>Date.now()+7*24*60*60*1000);
+ await context.setOffline(true);
+ try{
+  await page.close();const restored=await context.newPage();watch(restored);await restored.clock.setFixedTime(new Date(future));await restored.goto(route,{waitUntil:'domcontentloaded'});
+  const rh=restored.locator('#v2HomeScreen');await expect(rh).toBeVisible({timeout:20000});await expect(restored.locator('#loginView')).toBeHidden();await expect(restored.locator('#networkBadge')).toContainText('Офлайн');
+  await rh.locator('.kd-v2-tile[data-v2-action="tasks"]').click();const ra=restored.locator('[data-assistant-board]');
+  const contact=ra.locator('[data-assistant-task]').filter({hasText:'Учебный звонок'});await expect(contact).toHaveCount(1);await contact.locator('[data-assistant-open-source]').click();
+  const rs=restored.locator('[data-sales-board]');await expect(rs.locator('[data-sales-field="description"]')).toHaveValue('Учебная сквозная заявка');await rs.locator('[data-sales-field="nextContactDate"]').fill('2099-12-31');await rs.locator('[data-sales-save]').click();await expect(rs.locator('[data-sales-record]')).toHaveAttribute('data-sales-record',id);await rs.locator('[data-sales-close]').click();
+  await rh.locator('.kd-v2-tile[data-v2-action="tasks"]').click();await expect(ra.locator('[data-assistant-task]').filter({hasText:'Проверить допуск в производство'})).toHaveCount(1);await expect(contact).toHaveCount(0);
+  await ra.locator('[data-assistant-tab="personal"]').click();const rt=ra.locator('[data-manual-task]');await expect(rt).toContainText('Учебная личная задача');await rt.locator('[data-manual-toggle]').click();await expect(rt).toContainText('Завершена');
+  await ra.locator('[data-assistant-tab="analytics"]').click();await expect(ra).toContainText('Чистая прибыль');await expect(ra).toContainText('Нет данных');await ra.locator('[data-assistant-close]').click();
+  const saved=await restored.evaluate(async()=>{
+   const db=await new Promise((resolve,reject)=>{const q=indexedDB.open('kd-v2-phone-demo-v1');q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});
+   try{return await new Promise((resolve,reject)=>{const tx=db.transaction(['surveys','meta'],'readonly'),s=tx.objectStore('surveys').getAll(),m=tx.objectStore('meta').getAll();tx.oncomplete=()=>resolve({surveys:s.result.length,leads:m.result.filter(r=>r.key.startsWith('kd-v2-sales-draft:')).map(r=>r.value),orders:m.result.filter(r=>r.key.startsWith('kd-v2-order-draft:')).map(r=>r.value)});tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error)})}finally{db.close()}
+  });
+  expect(saved.surveys).toBe(1);expect(saved.leads).toHaveLength(1);expect(saved.orders).toHaveLength(1);expect(saved.leads[0].id).toBe(id);
+  expect(saved.orders[0]).toMatchObject({id,leadId:id,contractStatus:'draft',canIssueContract:false,canReleaseProduction:false,finance:{totalKop:null,actualPaidKop:null},fulfillmentPlan:{mode:'pickup',date:'2099-12-31'}});
+  expect(writes).toEqual([]);
+ }finally{await context.setOffline(false)}
+});

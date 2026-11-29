@@ -422,8 +422,17 @@ test('phone home and catalogue avoid roadmap clutter and label unfinished module
   await login(page,'zamer');
   const home=page.locator('#v2HomeScreen');
   await expect(home).toBeVisible();
-  await expect(home.locator('[data-v2-action="calendar"]')).toContainText('Скоро');
-  await expect(home.locator('[data-v2-action="check"]')).toContainText('Скоро');
+  await expect(home.locator('[data-v2-action="calendar"]')).not.toContainText('Скоро');
+  await home.locator('[data-v2-action="calendar"]').click();
+  await expect(page.locator('[data-sales-board]')).toContainText('Нет контактов в выбранной группе');
+  await page.locator('[data-sales-close]').click();
+  await expect(home.locator('[data-v2-action="check"]')).not.toContainText('Скоро');
+  await home.locator('[data-v2-action="check"]').click();
+  await expect(page.locator('[data-order-board]')).toContainText('Договор и производство заблокированы');
+  await page.locator('[data-order-close]').click();
+  await home.locator('[data-v2-action="file"]').click();
+  await expect(page.locator('[data-sales-board]')).toContainText('Нет связанных черновиков предложений');
+  await page.locator('[data-sales-close]').click();
   await expect(home).not.toContainText('Тестовая оболочка');
   await home.locator('[data-v2-action="catalog"]').click();
   await expect(page.locator('#screenTitle')).toHaveText('Каталог изделий');
@@ -2900,5 +2909,21 @@ test('owner plans pickup and preserves separate training receipt offline',async(
   await expect(board.locator('[data-finance-metric="netPaidKop"]')).toContainText('123,45');await expect(board.locator('[data-finance-metric="profitKop"]')).toHaveText('Не определено');
   await board.locator('[data-finance-close]').click();await open();await expect(row.locator('summary')).toContainText('2026-12-05');await board.locator('[data-finance-tab="training"]').click();await expect(board.locator('[data-finance-metric="netPaidKop"]')).toContainText('123,45');
   await board.locator('[data-finance-tab="delivery"]').click();await row.locator('summary').click();await row.locator('[data-finance-open-order]').click();await expect(order).toContainText('Выдача: Самовывоз · 2026-12-05 · предварительно');await expect(order).toContainText('Фактически оплачено: нет данных');
+ }finally{await context.setOffline(false)}
+});
+
+
+test('surveyor contact calendar uses existing CRM record and changes its date without duplicates',async({page,context})=>{
+ await login(page,'zamer');const home=page.locator('#v2HomeScreen');
+ await home.locator('[data-v2-action="sales"]').click();const board=page.locator('[data-sales-board]');
+ await board.locator('[data-sales-new]').click();await board.locator('[data-sales-field="description"]').fill('Учебный контакт календаря');
+ await board.locator('[data-sales-field="nextContactDate"]').fill('2020-01-01');await board.locator('[data-sales-field="nextAction"]').fill('Позвонить');await board.locator('[data-sales-save]').click();
+ const record=board.locator('[data-sales-record]');await expect(record).toHaveCount(1);const id=await record.getAttribute('data-sales-record');await board.locator('[data-sales-close]').click();
+ await home.locator('[data-v2-action="calendar"]').click();await expect(board).toContainText('Календарь контактов');await expect(record).toHaveAttribute('data-sales-record',id);
+ await board.locator('[data-sales-calendar-filter]').selectOption('overdue');await expect(record).toHaveCount(1);
+ await context.setOffline(true);try{
+  await record.locator('[data-sales-edit]').click();await board.locator('[data-sales-field="nextContactDate"]').fill('2099-12-31');await board.locator('[data-sales-save]').click();await expect(record).toHaveCount(0);
+  await board.locator('[data-sales-calendar-filter]').selectOption('planned');await expect(record).toHaveCount(1);await expect(record).toHaveAttribute('data-sales-record',id);await expect(record).toContainText('2099-12-31');await board.locator('[data-sales-close]').click();
+  await home.locator('[data-v2-action="calendar"]').click();await expect(record).toHaveCount(1);await expect(record).toHaveAttribute('data-sales-record',id);
  }finally{await context.setOffline(false)}
 });

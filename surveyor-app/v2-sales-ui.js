@@ -4,12 +4,12 @@ const stages={new:'Новая',contact:'Контакт',measurement:'Замер'
 const contact={overdue:'Просрочено',today:'Сегодня',planned:'Запланировано',unscheduled:'Без даты',closed:'Закрыта'};
 const priority={overdue:0,today:1,planned:2,unscheduled:3,closed:4};
 function localDate(){return financeBusinessDate(new Date().toISOString())}
-export function mountSalesBoard(dialog,{store,listLinks,openSurvey,createOrder,initialId=null}){
+export function mountSalesBoard(dialog,{store,listLinks,openSurvey,createOrder,initialId=null,initialView='all'}){
  const add=(p,t,s)=>{const e=document.createElement(t);if(s!==undefined)e.textContent=s;p.append(e);return e};
  const button=(p,s,key,fn)=>{const e=add(p,'button',s);e.type='button';e.className='kd-v2-action';e.dataset[key]='';e.onclick=fn;return e};
  const root=add(dialog,'div');root.className='sheet kd-v2-sales';root.dataset.salesBoard='';
- const head=add(root,'header');head.className='sheet-head';add(head,'h2','Заявки');
- let editing=false,dirty=false,busy=false,epoch=0;
+ const head=add(root,'header');head.className='sheet-head';add(head,'h2',initialView==='calendar'?'Календарь контактов':initialView==='proposals'?'Предложения · черновики':'Заявки');
+ let editing=false,dirty=false,busy=false,epoch=0,calendarFilter='all';
  const close=()=>{if(busy)return;if(dirty&&!window.confirm('Закрыть без сохранения заявки?'))return;dialog.close()};
  button(head,'Закрыть','salesClose',close);
  dialog.addEventListener('cancel',e=>{e.preventDefault();close()});
@@ -27,11 +27,13 @@ export function mountSalesBoard(dialog,{store,listLinks,openSurvey,createOrder,i
   }catch(e){if(current(token)){status.textContent=e.message;button(body,'Повторить','salesRetry',load)}}
  }
  function renderList(){
-  body.replaceChildren();button(body,'+ Новая заявка','salesNew',()=>edit(null)).classList.add('primary');
+  body.replaceChildren();if(initialView==='all')button(body,'+ Новая заявка','salesNew',()=>edit(null)).classList.add('primary');else if(initialView==='proposals')add(body,'p','Заявки со связанным черновиком сметы. Выпуск КП не согласован.');else{add(body,'p','Следующие контакты из ваших локальных заявок. Внешний календарь не подключён.');const l=add(body,'label');l.className='field';add(l,'span','Показать');const e=add(l,'select');e.dataset.salesCalendarFilter='';for(const [k,t] of [['all','Все открытые'],['overdue','Просроченные'],['today','Сегодня'],['planned','Предстоящие'],['unscheduled','Без даты']])e.add(new Option(t,k));e.value=calendarFilter;e.onchange=()=>{calendarFilter=e.value;renderList()}}
   const today=localDate();
-  const sorted=[...records].sort((a,b)=>priority[salesContactState(a,today)]-priority[salesContactState(b,today)]||(a.nextContactDate||'9999').localeCompare(b.nextContactDate||'9999')||b.updatedAt.localeCompare(a.updatedAt));
-  if(!sorted.length)add(body,'p','Заявок пока нет. Создайте первое обращение.');
+  const sorted=records.filter(r=>initialView==='calendar'?r.stage!=='lost'&&(calendarFilter==='all'||salesContactState(r,today)===calendarFilter):initialView!=='proposals'||r.stage!=='lost'&&links.surveys.some(s=>s.id===r.surveyId&&s.proposalAvailable)).sort((a,b)=>priority[salesContactState(a,today)]-priority[salesContactState(b,today)]||(a.nextContactDate||'9999').localeCompare(b.nextContactDate||'9999')||b.updatedAt.localeCompare(a.updatedAt));
+  if(!sorted.length)add(body,'p',initialView==='calendar'?'Нет контактов в выбранной группе.':initialView==='proposals'?'Нет связанных черновиков предложений. Создайте смету и свяжите её с заявкой.':'Заявок пока нет. Создайте первое обращение.');
+  let lastGroup=null;
   for(const r of sorted){
+   if(initialView==='calendar'){const group=salesContactState(r,today);if(group!==lastGroup){add(body,'h3',contact[group]);lastGroup=group}}
    const card=add(body,'section');card.className='kd-v2-card';card.dataset.salesRecord=r.id;
    add(card,'b',r.description||label(r.clientId,links.clients));
    add(card,'p',label(r.clientId,links.clients)+' · '+stages[r.stage]);

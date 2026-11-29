@@ -465,8 +465,8 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
   const icon=id=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+(paths[id]||paths.file)+'"/></svg>';
   const ownerItems=[['tasks','Задачи'],['clients','Клиенты'],['orders','Заказы'],['factory','Цех'],['calendar','Календарь'],['truck','Доставка'],['stock','Склад'],['wallet','Финансы'],['ads','Реклама'],['star','Отзывы'],['ruler','Замерщик'],['chart','Аналитика']];
   const surveyItems=[['catalog','Каталог'],['calc','Мои расчёты'],['clients','Клиенты'],['calendar','Календарь'],['file','Предложения'],['check','Договоры']];
-  const upcoming=new Set([...(assistantContext?[]:['tasks','chart']),...(orderContext?[]:['orders']),...(productionContext?[]:['factory']),...(financeContext?[]:['calendar','truck']),...(stockContext?[]:['stock']),...(marketingContext?[]:['ads','star']),'file','check']);
-  const tile=([id,label])=>'<button class="kd-v2-tile" type="button" data-v2-action="'+id+'">'+icon(id)+'<span>'+label+'</span>'+(upcoming.has(id)||id==='calendar'&&workspace!=='owner'?'<small class="kd-v2-soon">Скоро</small>':'')+'</button>';
+  const upcoming=new Set([...(assistantContext?[]:['tasks','chart']),...(orderContext?[]:['orders']),...(productionContext?[]:['factory']),...(financeContext?[]:['calendar','truck']),...(stockContext?[]:['stock']),...(marketingContext?[]:['ads','star']),...(salesContext?[]:['file']),...(orderContext?[]:['check'])]);
+  const tile=([id,label])=>'<button class="kd-v2-tile" type="button" data-v2-action="'+id+'">'+icon(id)+'<span>'+label+'</span>'+((id==='calendar'&&workspace!=='owner'?!salesContext:upcoming.has(id))?'<small class="kd-v2-soon">Скоро</small>':'')+'</button>';
   const btn=(id,label,desc,primary=false)=>'<button class="kd-v2-action'+(primary?' primary':'')+'" type="button" data-v2-action="'+id+'">'+icon(id)+'<span><b>'+label+'</b>'+(desc?'<small>'+desc+'</small>':'')+'</span></button>';
   const catalogItems=[
     ['artGates','Кованые ворота Арт.','38 моделей'],
@@ -595,7 +595,7 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
       for(const reset of editor.querySelectorAll('button[data-swing-reset],button[data-profile-reset],button[data-art-fence-reset],button[data-canopy-reset],button[data-product-reset]'))reset.hidden=true;
     }
   }
-  function openSales(initialId=null){if(!salesContext||host.querySelector('[data-sales-dialog]'))return;const dialog=document.createElement('dialog');dialog.dataset.salesDialog='';dialog.className='kd-v2-sales-dialog';host.append(dialog);mountSalesBoard(dialog,{...salesContext(workspace),initialId,createOrder:orderContext?async id=>{const order=await orderContext(workspace).store.save({id,expectedRevision:0,now:new Date().toISOString()});dialog.close();openOrders(order.id)}:null});dialog.showModal()}
+  function openSales(initialId=null,initialView='all'){if(!salesContext||host.querySelector('[data-sales-dialog]'))return;const dialog=document.createElement('dialog');dialog.dataset.salesDialog='';dialog.className='kd-v2-sales-dialog';host.append(dialog);mountSalesBoard(dialog,{...salesContext(workspace),initialId,initialView,createOrder:orderContext?async id=>{const order=await orderContext(workspace).store.save({id,expectedRevision:0,now:new Date().toISOString()});dialog.close();openOrders(order.id)}:null});dialog.showModal()}
   function openAssistant(initialTab){if(!owner||workspace!=='owner'||!assistantContext||host.querySelector('[data-assistant-dialog]'))return;const dialog=document.createElement('dialog');dialog.dataset.assistantDialog='';dialog.className='kd-v2-sales-dialog';host.append(dialog);mountAssistantBoard(dialog,{...assistantContext(),initialTab,openSource:(source,id)=>{if(source==='sales')openSales(id);else openOrders(id)},openSection:key=>{if(key==='marketing')openMarketing('sources');else if(key==='finance')openFinance('plans');else if(key==='stock')openStock()}});dialog.showModal()}
   function openOrders(id=null){if(!orderContext||host.querySelector('[data-order-dialog]'))return;const dialog=document.createElement('dialog');dialog.dataset.orderDialog='';dialog.className='kd-v2-sales-dialog';host.append(dialog);mountOrderBoard(dialog,{...orderContext(workspace),initialId:id});dialog.showModal()}
   function openProduction(){if(!owner||workspace!=='owner'||!productionContext||host.querySelector('[data-production-dialog]'))return;const dialog=document.createElement('dialog');dialog.dataset.productionDialog='';dialog.className='kd-v2-sales-dialog';host.append(dialog);mountProductionBoard(dialog,{...productionContext(),openOrder:id=>{dialog.close();openOrders(id)}});dialog.showModal()}
@@ -621,6 +621,9 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
     if(action==='canopy'){productOpen='canopy';catalogOpen=false;render();return}
 
     if(action==='sales'&&salesContext){openSales();return}
+    if(action==='calendar'&&workspace==='surveyor'&&salesContext){openSales(null,'calendar');return}
+    if(action==='file'&&workspace==='surveyor'&&salesContext){openSales(null,'proposals');return}
+    if(action==='check'&&workspace==='surveyor'&&orderContext){openOrders();return}
     if(['tasks','chart'].includes(action)&&owner&&workspace==='owner'&&assistantContext){openAssistant(action==='chart'?'analytics':'agenda');return}
     if(action==='clients'){navigate('clients');return}
     if(action==='calc'){navigate('surveys');return}
