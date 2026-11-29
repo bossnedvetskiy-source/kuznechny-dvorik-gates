@@ -38,7 +38,7 @@ export function mountOrderBoard(dialog,{store,actor,initialId=null}){
   let numberingDirty=false,paymentDirty=false;
   const summary=add(body,'section');summary.className='kd-v2-card';
   for(const s of ['Договор: не согласован','Производство: заблокировано',order.fulfillmentPlan?'Выдача: '+FULFILLMENT_MODES[order.fulfillmentPlan.mode]+' · '+(order.fulfillmentPlan.date||'без даты')+(order.fulfillmentPlan.configurationRevision!==order.configurationRevision?' · уточнить':' · предварительно'):'Выдача: не назначена','Стоимость: '+format(order.finance.totalKop),'Фактически оплачено: нет данных'])add(summary,'p',s);
-  const numbering=add(body,'details');numbering.className='kd-v2-card';add(numbering,'summary','Номер договора · '+(order.numbering?.number||'не назначен'));
+  const numbering=add(body,'details');numbering.className='kd-v2-card';numbering.dataset.orderNumbering='';numbering.open=actor.role==='owner'&&!order.numbering;add(numbering,'summary','Номер договора · '+(order.numbering?.number||'не назначен')+(actor.role==='owner'&&order.numbering?' · Изменить':''));
   add(numbering,'p','Предварительный номер заказа и договора. Дата не подтверждает подписание.');
   if(actor.role==='owner'){
    const field=(caption,key,type,value)=>{const l=add(numbering,'label');l.className='field';add(l,'span',caption);const input=add(l,'input');input.type=type;input.dataset[key]='';input.value=value;input.oninput=()=>{dirty=true;numberingDirty=true};return input};
@@ -46,7 +46,7 @@ export function mountOrderBoard(dialog,{store,actor,initialId=null}){
    const number=field('Номер договора','orderContractNumber','text',order.numbering?.number||'');number.placeholder='№001-КД26';number.maxLength=12;
    add(numbering,'small','Оставьте номер пустым для автоматического назначения следующего по выбранному году.');
    button(numbering,'Сохранить номер','orderSaveNumber',()=>{if(paymentDirty&&!confirm('Сохранить номер и отбросить несохранённый график платежей?'))return;save('numbering',{date:date.value,number:number.value})}).classList.add('primary');
-  }else if(order.numbering)add(numbering,'p',order.numbering.date+' · предварительно');
+  }else{if(order.numbering)add(numbering,'p',order.numbering.date+' · предварительно');add(numbering,'p','Назначение и изменение номера — в рабочем пространстве собственника.');}
   const spec=add(body,'details');add(spec,'summary','Комплектация · '+order.source.items.length+' изделий');
   for(const row of documents.documents[1].lines){add(spec,'b',row.title);add(spec,'p',row.summary)}
   const docs=add(body,'details');add(docs,'summary','Документы · черновики');add(docs,'p',documents.watermark);
