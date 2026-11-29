@@ -173,3 +173,56 @@ test('phone multi-product basket remains local, restores same survey, and blocks
  expect(rows[0].configuration.calculations).toBeUndefined();
  expect(requests.filter(r=>r.method!=='GET'||/\/api\/surveyor(?:[/?]|$)/.test(r.url))).toEqual([]);
 });
+
+
+test('phone acceptance: offline cold tab after simulated seven days retains one basket and edit',async({page,context})=>{
+ test.setTimeout(90000);
+ const route='/kuznechny-dvorik-gates/kd-v2/';
+ await page.goto(route);
+ await expect(page.locator('#loginForm button[type=submit]')).toBeEnabled({timeout:20000});
+ await page.locator('#loginInput').fill('zamer');await page.locator('#passwordInput').fill('1234');
+ await page.locator('#loginForm button[type=submit]').click();
+ const home=page.locator('#v2HomeScreen');await expect(home).toBeVisible({timeout:20000});
+ await expect.poll(()=>page.evaluate(async()=>Boolean((await navigator.serviceWorker.getRegistration('./'))?.active)),{timeout:20000}).toBe(true);
+ await page.reload();await expect(home).toBeVisible({timeout:20000});
+ await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller)),{timeout:15000}).toBe(true);
+ await home.locator('.kd-v2-start [data-v2-action="measure"]').click();
+ await home.locator('[data-v2-action="frames"]').click();
+ await home.locator('[data-swing-field="gateWidthMm"]').fill('3650');
+ await home.locator('[data-basket-add]').click();
+ await home.locator('[data-basket-back]').click();await home.locator('[data-v2-action="profileFence"]').click();
+ await home.locator('[data-profile-field="lengthMm"]').fill('14000');await home.locator('[data-basket-add]').click();
+ await home.locator('[data-basket-edit]').first().click();await home.locator('[data-swing-field="gateWidthMm"]').fill('3750');
+ const read=page=>page.evaluate(()=>JSON.parse(localStorage.getItem('kd-v2-phone-demo:kd-v2-basket-recovery-v2:emp_surveyor')));
+ const before=await read(page);
+ expect(before.items).toHaveLength(2);expect(before.edit.fields.gateWidthMm).toBe('3750');
+ const future=await page.evaluate(()=>Date.now()+7*24*60*60*1000);
+ await context.setOffline(true);
+ try{
+  // No opener: this new tab cannot reuse the old tab's sessionStorage.
+  await page.close();
+  const reopened=await context.newPage();
+  await reopened.clock.setFixedTime(new Date(future));
+  const requests=[];reopened.on('request',r=>requests.push({method:r.method(),url:r.url()}));
+  await reopened.goto(route,{waitUntil:'domcontentloaded'});
+  const restored=reopened.locator('#v2HomeScreen');
+  await expect(restored).toBeVisible({timeout:20000});
+  await expect(reopened.locator('#networkBadge')).toContainText('Офлайн');
+  await expect(reopened.locator('#loginView')).toBeHidden();
+  expect((await read(reopened)).id).toBe(before.id);
+  await restored.locator('.kd-v2-start [data-v2-action="measure"]').click();
+  await expect(restored.locator('[data-basket-line]')).toHaveCount(2);
+  await restored.locator('[data-basket-resume-edit]').click();
+  await expect(restored.locator('[data-swing-field="gateWidthMm"]')).toHaveValue('3750');
+  await restored.locator('[data-basket-add]').click();await restored.locator('[data-basket-save]').click();
+  await expect(reopened.locator('#surveyDetailsDialog [data-saved-basket-line]')).toHaveCount(2);
+  const rows=await reopened.evaluate(async()=>{
+   const db=await new Promise((resolve,reject)=>{const q=indexedDB.open('kd-v2-phone-demo-v1');q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});
+   try{return await new Promise((resolve,reject)=>{const q=db.transaction('surveys').objectStore('surveys').getAll();q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)})}finally{db.close()}
+  });
+  expect(rows).toHaveLength(1);expect(rows[0].id).toBe('sv-basket-'+before.id);
+  expect(Number(rows[0].configuration.basketDraft.items[0].draft.gateWidthMm)).toBe(3750);
+  expect(Number(rows[0].configuration.basketDraft.items[1].draft.lengthMm)).toBe(14000);
+  expect(requests.filter(r=>r.method!=='GET'||/\/api\/(?:surveyor|leads)(?:[/?]|$)/.test(r.url))).toEqual([]);
+ }finally{await context.setOffline(false)}
+});
