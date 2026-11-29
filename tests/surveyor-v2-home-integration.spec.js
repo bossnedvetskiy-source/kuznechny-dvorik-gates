@@ -2149,7 +2149,7 @@ test('site plan opens the original side and opening fields and preserves other m
   await home.locator('[data-picket-side="Б"]').click();await home.getByText('Ворота и калитка на этой стороне',{exact:true}).click();
   const field=k=>home.locator('[data-picket-field="'+k+'"]');await field('gateMm').fill('3400');await field('openingStartMm').fill('1000');await home.locator('[data-basket-add]').click();
   const plan=home.locator('[data-basket-site-plan]'),f=k=>plan.locator('[data-site-field="'+k+'"]'),select=plan.locator('[data-site-side]');
-  await plan.locator('summary').click();const options=await select.locator('option').evaluateAll(es=>es.map(e=>e.value));
+  await plan.locator('summary').click();await expect(select).toBeVisible();await expect.poll(()=>select.locator('option').count()).toBeGreaterThanOrEqual(2);const options=await select.locator('option').evaluateAll(es=>es.map(e=>e.value));
   for(const [i,x,a] of [[0,'0','0'],[1,'12000','90']]){await select.selectOption(options[i]);await f('xMm').fill(x);await f('yMm').fill('0');await f('angleDeg').fill(a);await plan.locator('[data-site-apply]').click()}
   await expect(plan.locator('[data-site-placed]')).toHaveCount(2);
   await plan.locator('[data-site-edit-button="gate"][data-site-side-id="Б"]').click();
@@ -2504,4 +2504,20 @@ test('CRM creates and reopens a local request, schedules contact and records ref
  await expect(board.locator('[data-sales-contact-state]')).toHaveAttribute('data-sales-contact-state','closed');
  await expect(board.locator('[data-sales-record]')).toHaveCount(1);
  await context.setOffline(false);
+});
+
+
+test('CRM opens the existing saved estimate proposal without issuing a quote',async({page})=>{
+ await login(page,'zamer');const home=page.locator('#v2HomeScreen');
+ await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="frames"]').click();await home.locator('[data-basket-add]').click();
+ await home.locator('[data-basket-save]').click();
+ const detail=page.locator('#surveyDetailsDialog');await expect(detail).toBeVisible();
+ await detail.evaluate(d=>d.close());await page.locator('.nav-btn[data-screen="v2Home"]:visible').click();
+ await home.locator('[data-v2-action="sales"]').click();const board=page.locator('[data-sales-board]');await board.locator('[data-sales-new]').click();
+ await board.locator('[data-sales-field="description"]').fill('Тестовый черновик КП');
+ const select=board.locator('[data-sales-field="surveyId"]');await expect(select.locator('option')).toHaveCount(2);await select.selectOption({index:1});
+ await board.locator('[data-sales-field="stage"]').selectOption('proposalDraft');await board.locator('[data-sales-save]').click();
+ await board.locator('[data-sales-edit]').click();await board.locator('[data-sales-open-proposal]').click();
+ await expect(detail).toBeVisible();await expect(detail.locator('[data-basket-proposal]')).toBeVisible();await expect(detail.locator('[data-basket-proposal]')).toContainText('Цена не подтверждена');
+ await expect(page.locator('[data-sales-dialog]')).toHaveCount(0);
 });

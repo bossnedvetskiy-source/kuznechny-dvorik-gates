@@ -61,7 +61,10 @@ export function mountSalesBoard(dialog,{store,listLinks,openSurvey}){
   const id=record?.id||crypto.randomUUID(),revision=record?.revision||0;
   const save=add(form,'button','Сохранить заявку');save.type='submit';save.className='kd-v2-action primary';save.dataset.salesSave='';
   const back=button(form,'К списку','salesBack',()=>{if(busy||dirty&&!window.confirm('Вернуться без сохранения заявки?'))return;load()});
-  if(record?.surveyId&&links.surveys.some(s=>s.id===record.surveyId))button(form,'Открыть связанный замер','salesOpenSurvey',async()=>{if(busy||dirty&&!window.confirm('Открыть сохранённый замер без несохранённых изменений?'))return;try{await openSurvey(record.surveyId);dialog.close()}catch(e){status.textContent=e.message}});
+  const linked=links.surveys.find(s=>s.id===record?.surveyId);
+  const openLinked=async proposal=>{if(busy||dirty&&!window.confirm('Открыть сохранённый замер без несохранённых изменений?'))return;busy=true;try{await openSurvey(record.surveyId,{proposal});dialog.close()}catch(e){status.textContent=e.message}finally{busy=false}};
+  if(linked){button(form,'Открыть связанный замер','salesOpenSurvey',()=>openLinked(false));if(linked.proposalAvailable)button(form,'Открыть черновик комплектации КП','salesOpenProposal',()=>openLinked(true));}
+  if(linked?.proposalAvailable)add(form,'small','Предложение использует сохранённую смету. Цена и выпуск КП не утверждены.');
   form.onsubmit=async e=>{
    e.preventDefault();if(busy)return;busy=true;save.disabled=true;back.disabled=true;status.textContent='Сохранение…';
    try{

@@ -747,8 +747,8 @@ async function prepareV2Home() {
         if(!active())throw Error('Войдите повторно');
         const [clients,surveys]=await Promise.all([idbGetAll('clients'),idbGetAll('surveys')]);
         if(!active())throw Error('Войдите повторно');
-        return {clients:clients.map(c=>({id:c.id,label:[c.name||'Контакт',c.phone].filter(Boolean).join(' · ')})),surveys:surveys.filter(accessible).map(s=>({id:s.id,clientId:s.clientId||'',label:displaySurveyNumber(s)+' · '+(s.address||'Без адреса')}))};
-      },openSurvey:async id=>{const s=await idbGet('surveys',id);if(!active()||!accessible(s))throw Error('Замер недоступен');switchScreen('surveys');await renderSurveys();await openSurveyDetails(id)}};
+        return {clients:clients.map(c=>({id:c.id,label:[c.name||'Контакт',c.phone].filter(Boolean).join(' · ')})),surveys:surveys.filter(accessible).map(s=>({id:s.id,clientId:s.clientId||'',proposalAvailable:isV2BasketSurvey(s),label:displaySurveyNumber(s)+' · '+(s.address||'Без адреса')}))};
+      },openSurvey:async(id,{proposal=false}={})=>{const s=await idbGet('surveys',id);if(!active()||!accessible(s))throw Error('Замер недоступен');if(proposal&&!isV2BasketSurvey(s))throw Error('Черновик комплектации недоступен');switchScreen('surveys');await renderSurveys();if(!active())throw Error('Войдите повторно');await openSurveyDetails(id);if(proposal){const section=$('#surveyDetailsContent [data-basket-proposal]')?.closest('details');if(section){section.open=true;section.scrollIntoView({block:'nearest'})}}}};
     };
     v2Home=mountV2Home({
       salesContext,
