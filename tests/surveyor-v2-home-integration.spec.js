@@ -2552,3 +2552,45 @@ test('order draft snapshots source configuration and blocks unapproved contract 
  expect(r.docs.documents.map(d=>d.type)).toEqual(['contract','appendix','acceptance']);expect(r.docs.documents[1].lines[0].priceRub).toBeNull();
  expect(r).toMatchObject({changed:true,stable:true,rejected:6});
 });
+
+
+test('order store preserves revisions and separates payment plans from actual money',async({page})=>{
+ await login(page,'admin');
+ const result=await page.evaluate(async()=>{
+  const {createLocalOrderStore}=await import('./v2-order-store.js');
+  const {normalizePaymentPlan}=await import('./v2-order-draft.js');
+  const name='kd-order-test-'+crypto.randomUUID();
+  const open=()=>new Promise((resolve,reject)=>{const r=indexedDB.open(name,1);r.onupgradeneeded=()=>{for(const s of ['meta','clients','surveys'])r.result.createObjectStore(s,{keyPath:s==='meta'?'key':'id'})};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
+  let db=await open();
+  const now='2026-11-29T10:00:00.000Z',later='2026-11-29T11:00:00.000Z',actor={id:'a',role:'surveyor'};
+  const lead={id:'r1',revision:1,createdBy:'a',clientId:'c1',surveyId:'s1',stage:'proposalDraft',source:'synthetic',description:'synthetic',nextContactDate:null,nextAction:'',lostReason:'',createdAt:now,updatedAt:now};
+  const survey={id:'s1',createdBy:'a',clientId:'c1',status:'draft',updatedAt:now,configuration:{basketDraft:{version:1,items:[{id:'f1',kind:'frames',draft:{gateWidthMm:3400}}],sitePlacements:[]}}};
+  const seed=()=>new Promise((resolve,reject)=>{const tx=db.transaction(['meta','clients','surveys'],'readwrite');tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);tx.objectStore('meta').put({key:'kd-v2-sales-draft:r1',value:lead});tx.objectStore('clients').put({id:'c1'});tx.objectStore('surveys').put(survey)});
+  await seed();
+  let store=createLocalOrderStore(db,actor,()=>true),rejected=0;
+  const create=()=>store.save({id:'r1',expectedRevision:0,now});
+  const [one,two]=await Promise.all([create(),create()]);
+  const rows=[{id:'advance',label:'Аванс',dueDate:null,amountKop:null},{id:'final',label:'Остаток',dueDate:'2026-12-20',amountKop:10000}];
+  const pay=await store.save({id:'r1',expectedRevision:1,operation:'payments',rows,now});
+  const fail=async f=>{try{await f()}catch{rejected++}};
+  await fail(()=>store.save({id:'r1',expectedRevision:1,operation:'payments',rows,now}));
+  await fail(()=>store.save({id:'r1',expectedRevision:2,operation:'payments',rows:[{...rows[0],amountKop:-1}],now}));
+  await fail(()=>normalizePaymentPlan([{...rows[1],amountKop:101}],100));
+  await fail(()=>normalizePaymentPlan([{...rows[1],dueDate:'2026-02-30'}]));
+  survey.configuration.basketDraft.items[0].draft.gateWidthMm=4000;survey.updatedAt=later;await seed();
+  await fail(()=>store.save({id:'r1',expectedRevision:2,operation:'payments',rows:[],now:later}));
+  const refreshed=await store.save({id:'r1',expectedRevision:2,operation:'refresh',now:later});
+  const foreign=createLocalOrderStore(db,{id:'b',role:'surveyor'},()=>true);
+  await fail(()=>foreign.history('r1'));await fail(()=>foreign.save({id:'r1',expectedRevision:0,now:later}));
+  const foreignCount=(await foreign.list()).length;
+  db.close();db=await open();store=createLocalOrderStore(db,actor,()=>true);
+  const history=await store.history('r1'),current=await store.list();
+  db.close();indexedDB.deleteDatabase(name);
+  return {one,two,pay,refreshed,rejected,foreignCount,history,current};
+ });
+ expect(result.one).toEqual(result.two);
+ expect(result.pay.finance).toMatchObject({totalKop:null,actualPaidKop:null,paymentStatus:'unknown',plannedPayments:[{amountKop:null},{amountKop:10000}]});
+ expect(result.refreshed).toMatchObject({revision:3,configurationRevision:2,finance:{plannedPayments:[],totalKop:null,actualPaidKop:null}});
+ expect(result.history.map(o=>o.revision)).toEqual([1,2,3]);expect(Number(result.history[0].source.items[0].draft.gateWidthMm)).toBe(3400);expect(Number(result.history[2].source.items[0].draft.gateWidthMm)).toBe(4000);
+ expect(result.current).toHaveLength(1);expect(result.rejected).toBe(7);expect(result.foreignCount).toBe(0);
+});

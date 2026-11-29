@@ -50,3 +50,24 @@ export function orderDocumentDrafts(order,actor){
  const p=prepareProposal(order.source.items);
  return {version:1,orderId:order.id,configurationRevision:order.configurationRevision,status:'internalDraft',watermark:'ЧЕРНОВИК · НЕ ДОГОВОР',documents:[{type:'contract',title:'Договор · проект',number:null,totalKop:null},{type:'appendix',title:'Приложение · комплектация',lines:p.lines},{type:'acceptance',title:'Акт · проект',signedAt:null}],canIssue:false,canReleaseProduction:false};
 }
+
+const paymentDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
+export function normalizePaymentPlan(rows,totalKop=null){
+ if(!Array.isArray(rows)||rows.length>24||totalKop!==null&&(!Number.isSafeInteger(totalKop)||totalKop<=0))throw Error('Проверьте график платежей');
+ let sum=0;const ids=new Set();
+ const payments=rows.map(r=>{
+  if(!r||typeof r!=='object'||Array.isArray(r)||Object.keys(r).some(k=>!['id','label','dueDate','amountKop'].includes(k))||!validId(r.id)||ids.has(r.id)||typeof r.label!=='string'||!r.label.trim()||r.label.trim().length>120||r.dueDate!==null&&!paymentDate(r.dueDate)||r.amountKop!==null&&(!Number.isSafeInteger(r.amountKop)||r.amountKop<=0))throw Error('Проверьте платёж');
+  ids.add(r.id);sum+=r.amountKop??0;if(!Number.isSafeInteger(sum))throw Error('Сумма слишком велика');
+  return {id:r.id,label:r.label.trim(),dueDate:r.dueDate,amountKop:r.amountKop};
+ });
+ if(totalKop!==null&&sum>totalKop)throw Error('План превышает сумму заказа');
+ const complete=totalKop!==null&&payments.length>0&&payments.every(r=>r.amountKop!==null&&r.dueDate!==null)&&sum===totalKop;
+ return {payments,knownSubtotalKop:payments.some(r=>r.amountKop!==null)?sum:null,complete};
+}
+export function changeOrderPaymentPlan(order,{rows,actor,expectedRevision,now}){
+ permit(actor,order.createdBy);
+ if(order.version!==1||order.contractStatus!=='draft'||order.canIssueContract!==false||order.canReleaseProduction!==false||order.revision!==expectedRevision||!Number.isSafeInteger(expectedRevision)||expectedRevision<1||expectedRevision>=Number.MAX_SAFE_INTEGER||!stamp(now)||now<order.updatedAt||order.finance.totalKop!==null||order.finance.actualPaidKop!==null)throw Error('Черновой график недоступен');
+ const plan=normalizePaymentPlan(rows);
+ if(same(canonical(plan.payments),canonical(order.finance.plannedPayments)))return structuredClone(order);
+ return {...structuredClone(order),revision:order.revision+1,updatedAt:now,finance:{...order.finance,plannedPayments:plan.payments}};
+}
