@@ -2425,3 +2425,27 @@ test('owner explicitly selects compatible draft tariff without inventing a mater
  });
  expect(result).toEqual({initial:'',options:['','pipe_test'],applied:{value:'12.5',readOnly:true,version:true},cleared:{value:'',readOnly:false},hidden:true});
 });
+
+
+test('sales draft links existing records, checks role and revision and never implies sale',async({page})=>{
+ await login(page,'admin');
+ const r=await page.evaluate(async()=>{
+  const {normalizeSalesDraft,changeSalesDraft,visibleSalesDrafts,salesContactState}=await import('./v2-sales-draft.js');
+  const now='2026-11-29T10:00:00.000Z',actor={id:'demo-surveyor',role:'surveyor'};
+  const draft=normalizeSalesDraft({id:'request-1',revision:1,createdBy:actor.id,clientId:'client-1',surveyId:'',stage:'new',source:'synthetic',description:'Test',nextContactDate:'2026-11-29',nextAction:'Call',lostReason:'',createdAt:now,updatedAt:now});
+  const next=changeSalesDraft(draft,{surveyId:'survey-1',stage:'proposalDraft'},actor,1,now);
+  let rejected=0;
+  for(const action of [
+   ()=>changeSalesDraft(next,{stage:'won'},actor,2,now),
+   ()=>changeSalesDraft(next,{description:'changed'},actor,1,now),
+   ()=>changeSalesDraft(next,{description:'changed'},{id:'other',role:'surveyor'},2,now),
+   ()=>changeSalesDraft(draft,{stage:'proposalDraft'},actor,1,now),
+   ()=>changeSalesDraft(draft,{nextContactDate:'2026-02-30'},actor,1,now),
+   ()=>changeSalesDraft(draft,{createdBy:'other'},actor,1,now),
+   ()=>changeSalesDraft(draft,{stage:'lost'},actor,1,now)
+  ])try{action()}catch{rejected++}
+  return {next,original:draft.revision,rejected,own:visibleSalesDrafts([next],actor).length,other:visibleSalesDrafts([next],{id:'other',role:'surveyor'}).length,owner:visibleSalesDrafts([next],{id:'admin',role:'owner'}).length,state:salesContactState(next,'2026-11-30')};
+ });
+ expect(r.next).toMatchObject({revision:2,clientId:'client-1',surveyId:'survey-1',stage:'proposalDraft'});
+ expect(r).toMatchObject({original:1,rejected:7,own:1,other:0,owner:1,state:'overdue'});
+});
