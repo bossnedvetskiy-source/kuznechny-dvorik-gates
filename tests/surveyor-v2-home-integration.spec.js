@@ -2708,3 +2708,77 @@ test('v2 legacy canopy calculation cannot expose production release or old job e
  });
  expect(jobs).toHaveLength(1);expect(jobs[0]).toMatchObject({calculationId:'calc_canopy',version:1});
 });
+
+
+test('stock separates preliminary demand from a synthetic ledger and prevents excess movements',async({page})=>{
+ await login(page,'admin');
+ const result=await page.evaluate(async()=>{
+  const {preliminaryOrderDemand,newTrainingStock,changeTrainingStock,trainingStockSummary,restoreTrainingStock}=await import('./v2-stock-training.js');
+  const now='2026-11-29T10:00:00.000Z',owner={id:'admin',role:'owner'},worker={id:'w',role:'welder'};
+  const order={id:'o1',configurationRevision:2,canReleaseProduction:true,finance:{profit:999},source:{clientId:'private',items:[{id:'f1',kind:'frames',draft:{}},{id:'p1',kind:'pickets',draft:{}}]}};
+  const demand=preliminaryOrderDemand([order],owner),foreign=preliminaryOrderDemand([order],worker);
+  let s=newTrainingStock(now),n=0,rejected=0;
+  const initial=trainingStockSummary(s)[0];
+  const step=(action,quantity,reference,reason,extra={})=>{
+   const event={id:'event-'+(++n),materialId:'training-bar',action,quantity,at:now,...(reference===undefined?{}:{reference}),...(reason===undefined?{}:{reason}),...extra};
+   s=changeTrainingStock(s,{expectedRevision:s.revision,event});
+  };
+  const fail=f=>{try{f()}catch{rejected++}};
+  fail(()=>step('reserve',1,'r0'));step('plan',5,'p1');
+  const plannedUnknown=trainingStockSummary(s)[0];
+  step('count',10,undefined,'Учебный пересчёт');step('reserve',4,'r1');
+  const reserved=trainingStockSummary(s)[0];
+  fail(()=>step('reserve',7,'r2'));fail(()=>step('reserve',1,'r1'));
+  step('receive',2,'p1');fail(()=>step('receive',4,'p1'));
+  step('issue',3,'r1');fail(()=>step('issue',2,'r1'));
+  step('return',1,'r1');fail(()=>step('return',3,'r1'));
+  step('release',1,'r1');fail(()=>step('release',1,'r1'));
+  const last=s.events[s.events.length-1];fail(()=>changeTrainingStock(s,{expectedRevision:s.revision,event:last}));
+  fail(()=>changeTrainingStock(s,{expectedRevision:0,event:{...last,id:'stale'}}));
+  fail(()=>step('count',-1,undefined,'test'));fail(()=>step('reserve',1,'r2',undefined,{materialId:'real-sku'}));
+  const restored=restoreTrainingStock({...s,materials:[{onHand:9999}]});
+  return {initial,plannedUnknown,reserved,final:trainingStockSummary(restored)[0],rejected,demand,foreign,privateFields:JSON.stringify(demand).includes('private')||JSON.stringify(demand).includes('profit')};
+ });
+ expect(result.initial).toMatchObject({onHand:null,free:null,forecast:null});
+ expect(result.plannedUnknown).toMatchObject({onHand:null,free:null,incoming:5,forecast:null});
+ expect(result.reserved).toMatchObject({onHand:10,reserved:4,free:6,incoming:5,forecast:11});
+ expect(result.final).toMatchObject({onHand:10,reserved:0,free:10,incoming:3,forecast:13});
+ expect(result).toMatchObject({rejected:11,foreign:[],privateFields:false});
+ expect(result.demand[0]).toMatchObject({orderId:'o1',configurationRevision:2,canReserve:false,canPurchase:false,canIssue:false});
+ expect(result.demand[0].lines[0].rows.length).toBeGreaterThan(0);
+ expect(result.demand[0].lines.flatMap(l=>l.rows).every(r=>r.materialId===null&&!['front','back','sheet-area'].includes(r.rowKey))).toBe(true);
+});
+
+
+test('training stock store commits one concurrent movement, restores history and isolates sessions',async({page})=>{
+ await login(page,'admin');
+ const result=await page.evaluate(async()=>{
+  const {createTrainingStockStore}=await import('./v2-stock-store.js');
+  const {trainingStockSummary,changeTrainingStock,newTrainingStock}=await import('./v2-stock-training.js');
+  const name='kd-stock-test-'+crypto.randomUUID();
+  const open=()=>new Promise((resolve,reject)=>{const r=indexedDB.open(name,1);r.onupgradeneeded=()=>r.result.createObjectStore('meta',{keyPath:'key'});r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
+  let db=await open(),active=true,rejected=0;
+  const actor={id:'owner-a',role:'owner'},now='2026-11-29T10:00:00.000Z';
+  let store=createTrainingStockStore(db,actor,()=>active);
+  const state=await store.create(now);
+  const fail=async f=>{try{await f()}catch{rejected++}};
+  const count={instanceId:state.instanceId,expectedRevision:0,event:{id:'e1',materialId:'training-bar',action:'count',quantity:10,reason:'Учебный пересчёт',at:now}};
+  const results=await Promise.allSettled([store.move(count),store.move(count)]);
+  await fail(()=>store.move({...count,expectedRevision:1}));
+  await store.move({instanceId:state.instanceId,expectedRevision:1,event:{id:'e2',materialId:'training-bar',action:'reserve',quantity:4,reference:'r1',at:now}});
+  const other=await createTrainingStockStore(db,{id:'owner-b',role:'owner'},()=>true).load();
+  await fail(()=>createTrainingStockStore(db,{id:'w',role:'welder'},()=>true));
+  active=false;await fail(()=>store.load());
+  db.close();db=await open();store=createTrainingStockStore(db,actor,()=>true);
+  const restored=await store.load();
+  await fail(()=>store.reset(state.instanceId,0,now));
+  const reset=await store.reset(state.instanceId,2,now);
+  await fail(()=>store.move(count));
+  const huge=changeTrainingStock(newTrainingStock(now),{expectedRevision:0,event:{id:'big',materialId:'training-bar',action:'plan',quantity:Number.MAX_SAFE_INTEGER,reference:'p1',at:now}});
+  await fail(()=>changeTrainingStock(huge,{expectedRevision:1,event:{id:'overflow',materialId:'training-bar',action:'plan',quantity:1,reference:'p2',at:now}}));
+  await fail(()=>changeTrainingStock(huge,{expectedRevision:1,event:{id:'overflow2',materialId:'training-bar',action:'count',quantity:1,reason:'test',at:now}}));
+  db.close();indexedDB.deleteDatabase(name);
+  return {committed:results.filter(x=>x.status==='fulfilled').length,rejected,other,history:restored.events.map(e=>e.id),restored:trainingStockSummary(restored)[0],reset:trainingStockSummary(reset)[0],newInstance:reset.instanceId!==state.instanceId};
+ });
+ expect(result).toMatchObject({committed:1,rejected:7,other:null,history:['e1','e2'],restored:{onHand:10,reserved:4,free:6},reset:{onHand:null,free:null},newInstance:true});
+});
