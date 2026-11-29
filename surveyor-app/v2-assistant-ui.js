@@ -58,7 +58,7 @@ export function mountAssistantBoard(dialog,{actor,readAgenda,manualStore,initial
    for(const [key,s] of visibleSources)if(s.status!=='available')add(body,'p',sources[key]+': нет данных');
    for(const [key,label] of Object.entries(groups)){
     const rows=tasks.filter(t=>t.group===key);if(!rows.length)continue;add(body,'h3',label);
-    for(const t of rows){const c=add(body,'section');c.className='kd-v2-card';c.dataset.assistantTask=t.key;add(c,'b',t.label);add(c,'p',sources[t.source]+(t.dueDate?' · '+t.dueDate:''));add(c,'p',t.detail);btn(c,'Открыть источник','assistantOpenSource',()=>go(t.source,t.recordId))}
+    for(const t of rows){const c=add(body,'section');c.className='kd-v2-card';c.dataset.assistantTask=t.key;add(c,'b',t.label);add(c,'p',sources[t.source]+(t.dueDate?' · '+t.dueDate:''));if(t.source!=='sales')add(c,'p',agenda.orderIdentities?.[t.recordId]||'Заказ '+t.recordId).dataset.orderIdentity='';add(c,'p',t.detail);btn(c,'Открыть источник','assistantOpenSource',()=>go(t.source,t.recordId))}
    }
    if(complete&&!tasks.length)add(body,'p','Нет подсказок по имеющимся локальным черновикам.');
    return;

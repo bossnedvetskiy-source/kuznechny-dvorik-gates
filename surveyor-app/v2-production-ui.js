@@ -1,3 +1,4 @@
+import {orderIdentityLabels} from './v2-order-draft.js';
 import {TRAINING_ACTORS,visibleTrainingTasks,blockedOrderQueue} from './v2-production-training.js';
 const roles={owner:'Руководитель',welder:'Сварщик',painter:'Маляр',installer:'Монтажник'};
 const states={waiting:'Ожидает назначения',assigned:'Назначено',working:'В работе',completed:'На приёмке',accepted:'Принято',blocked:'Остановлено'};
@@ -9,7 +10,7 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
  const button=(p,s,key,fn)=>{const e=add(p,'button',s);e.type='button';e.className='kd-v2-action';e.dataset[key]='';e.onclick=fn;return e};
  const root=add(dialog,'div');root.className='sheet kd-v2-sales';root.dataset.productionBoard='';
  const head=add(root,'header');head.className='sheet-head';add(head,'h2','Цех');
- let state=null,role='owner',busy=false,epoch=0,queue=[];
+ let state=null,role='owner',busy=false,epoch=0,queue=[],identities=new Map();
  const close=()=>{if(!busy)dialog.close()};
  button(head,'Закрыть','productionClose',close);dialog.addEventListener('cancel',e=>{e.preventDefault();close()});
  const note=add(root,'p','DEV · реальные задания заблокированы. Учебные действия не учитываются в производстве, оплате или складе.');note.className='kd-v2-note';
@@ -18,7 +19,7 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
  const current=t=>dialog.isConnected&&t===epoch;
  async function load(){
   const t=++epoch;busy=true;body.replaceChildren();status.textContent='Загрузка…';
-  try{const [saved,orders]=await Promise.all([store.load(),orderStore.list()]);if(!current(t))return;state=saved;queue=blockedOrderQueue(orders,actor);status.textContent='';busy=false;render()}
+  try{const [saved,orders]=await Promise.all([store.load(),orderStore.list()]);if(!current(t))return;state=saved;queue=blockedOrderQueue(orders,actor);identities=orderIdentityLabels(orders);status.textContent='';busy=false;render()}
   catch(e){if(current(t)){busy=false;status.textContent=e.message;button(body,'Повторить','productionRetry',load)}}
  }
  async function commit(fn){
@@ -37,7 +38,7 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
   if(role==='owner'){
    const orders=add(body,'details');orders.dataset.productionBlockedOrders='';add(orders,'summary','Заказы без допуска · '+queue.length);
    if(!queue.length)add(orders,'p','Нет сохранённых заказов.');
-   for(const row of queue){const c=add(orders,'section');c.className='kd-v2-card';c.dataset.productionBlockedOrder=row.orderId;add(c,'b','Заказ · версия '+row.configurationRevision);add(c,'p','Изделий: '+(row.itemCount??'Не определено'));add(c,'p',row.reason);if(typeof openOrder==='function'){const b=button(c,'Открыть заказ','productionOpenOrder',()=>{if(!busy)openOrder(row.orderId)});b.dataset.productionOrderId=row.orderId}}
+   for(const row of queue){const c=add(orders,'section');c.className='kd-v2-card';c.dataset.productionBlockedOrder=row.orderId;add(c,'b',(identities.get(row.orderId)||'Заказ '+row.orderId)+' · версия '+row.configurationRevision).dataset.orderIdentity='';add(c,'p','Изделий: '+(row.itemCount??'Не определено'));add(c,'p',row.reason);if(typeof openOrder==='function'){const b=button(c,'Открыть заказ','productionOpenOrder',()=>{if(!busy)openOrder(row.orderId)});b.dataset.productionOrderId=row.orderId}}
   }
   add(body,'h3','Учебный маршрут');
   const roleSelect=select(body,'Учебная роль (не вход сотрудника)','productionRole',roles,role);

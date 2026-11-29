@@ -1,5 +1,5 @@
 import {buildOwnerAgenda} from './v2-owner-agenda.js';
-import {draftFulfillmentQueue} from './v2-order-draft.js';
+import {draftFulfillmentQueue,orderIdentityLabels} from './v2-order-draft.js';
 import {blockedOrderQueue} from './v2-production-training.js';
 import {draftFinanceQueue} from './v2-finance-training.js';
 import {financeBusinessDate} from './v2-business-date.js';
@@ -27,6 +27,7 @@ export function createOwnerAgendaReader(db,actor,isActive){
     seen.add(o.id);
    }return raw.orders;
   });
-  return buildOwnerAgenda({actor:user,asOf,leads:raw.leads,fulfillment:orders===null?null:attempt(()=>draftFulfillmentQueue(orders,user)),production:orders===null?null:attempt(()=>blockedOrderQueue(orders,user)),finance:orders===null?null:attempt(()=>draftFinanceQueue(orders,user,today))});
+  const agenda=buildOwnerAgenda({actor:user,asOf,leads:raw.leads,fulfillment:orders===null?null:attempt(()=>draftFulfillmentQueue(orders,user)),production:orders===null?null:attempt(()=>blockedOrderQueue(orders,user)),finance:orders===null?null:attempt(()=>draftFinanceQueue(orders,user,today))});
+  return {...agenda,orderIdentities:Object.fromEntries(orderIdentityLabels(orders))};
  };
 }

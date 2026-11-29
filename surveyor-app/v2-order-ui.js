@@ -1,4 +1,4 @@
-import {orderDocumentDrafts,FULFILLMENT_MODES} from './v2-order-draft.js';
+import {orderDocumentDrafts,FULFILLMENT_MODES,orderIdentityLabels} from './v2-order-draft.js';
 const format=n=>n===null?'Не определено':new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n/100);
 function amount(v){
  const s=v.trim().replace(',','.');
@@ -13,7 +13,7 @@ export function mountOrderBoard(dialog,{store,actor,initialId=null}){
  const button=(p,s,key,fn)=>{const e=add(p,'button',s);e.type='button';e.className='kd-v2-action';e.dataset[key]='';e.onclick=fn;return e};
  const root=add(dialog,'div');root.className='sheet kd-v2-sales';root.dataset.orderBoard='';
  const head=add(root,'header');head.className='sheet-head';add(head,'h2','Заказы');
- let dirty=false,busy=false,epoch=0;
+ let dirty=false,busy=false,epoch=0,identities=new Map();
  const close=()=>{if(busy||dirty&&!confirm('Закрыть без сохранения графика?'))return;dialog.close()};
  button(head,'Закрыть','orderClose',close);dialog.addEventListener('cancel',e=>{e.preventDefault();close()});
  add(root,'p','DEV · внутренние черновики. Договор и производство заблокированы.').className='kd-v2-note';
@@ -21,10 +21,10 @@ export function mountOrderBoard(dialog,{store,actor,initialId=null}){
  const current=t=>dialog.isConnected&&t===epoch;
  async function load(id=null){
   const t=++epoch;dirty=false;body.replaceChildren();status.textContent='Загрузка…';
-  try{const orders=await store.list();if(!current(t))return;status.textContent='';const o=orders.find(x=>x.id===id);if(id&&!o)throw Error('Заказ недоступен');if(o){detail(o);return}
+  try{const orders=await store.list();if(!current(t))return;identities=orderIdentityLabels(orders);status.textContent='';const o=orders.find(x=>x.id===id);if(id&&!o)throw Error('Заказ недоступен');if(o){detail(o);return}
    if(!orders.length)add(body,'p','Заказов пока нет. Создайте черновик из заявки с сохранённой сметой.');
    for(const order of orders){const card=add(body,'section');card.className='kd-v2-card';card.dataset.orderRecord=order.id;
-    add(card,'b','Черновик заказа');add(card,'p','Изделий: '+order.source.items.length+' · версия комплектации '+order.configurationRevision);
+    add(card,'b',identities.get(order.id)||'Заказ '+order.id).dataset.orderIdentity='';add(card,'p','Изделий: '+order.source.items.length+' · версия комплектации '+order.configurationRevision);
     add(card,'small','Цена не согласована');button(card,'Открыть заказ','orderEdit',()=>detail(order))}
   }catch(e){if(current(t)){status.textContent=e.message;button(body,'К списку','orderRetry',()=>load())}}
  }
@@ -32,7 +32,8 @@ export function mountOrderBoard(dialog,{store,actor,initialId=null}){
   ++epoch;dirty=false;body.replaceChildren();status.textContent='';
   const back=button(body,'← К заказам','orderBack',()=>{if(!busy&&(!dirty||confirm('Вернуться без сохранения графика?')))load()});
   const documents=orderDocumentDrafts(order,actor);
-  add(body,'h3','Черновик заказа · версия '+order.configurationRevision);
+  add(body,'h3',(identities.get(order.id)||'Заказ '+order.id)+' · версия '+order.configurationRevision).dataset.orderIdentity='';
+  const identity=add(body,'details');add(identity,'summary','Идентификатор заказа');const full=add(identity,'p',order.id);full.style.overflowWrap='anywhere';
   const summary=add(body,'section');summary.className='kd-v2-card';
   for(const s of ['Договор: не согласован','Производство: заблокировано',order.fulfillmentPlan?'Выдача: '+FULFILLMENT_MODES[order.fulfillmentPlan.mode]+' · '+(order.fulfillmentPlan.date||'без даты')+(order.fulfillmentPlan.configurationRevision!==order.configurationRevision?' · уточнить':' · предварительно'):'Выдача: не назначена','Стоимость: '+format(order.finance.totalKop),'Фактически оплачено: нет данных'])add(summary,'p',s);
   const spec=add(body,'details');add(spec,'summary','Комплектация · '+order.source.items.length+' изделий');

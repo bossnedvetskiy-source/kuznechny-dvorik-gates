@@ -1,3 +1,4 @@
+import {orderIdentityLabels} from './v2-order-draft.js';
 import {preliminaryOrderDemand,trainingStockSummary,TRAINING_MATERIALS} from './v2-stock-training.js';
 import {PRODUCT_TYPES} from './v2-product-editor.js';
 const actions={count:'Инвентаризация',plan:'Запланировать закупку',receive:'Принять поставку',reserve:'Создать резерв',release:'Снять резерв',issue:'Выдать в цех',return:'Вернуть на склад'};
@@ -8,7 +9,7 @@ export function mountStockBoard(dialog,{store,orderStore,actor,openOrder}){
  const button=(p,s,key,fn)=>{const e=add(p,'button',s);e.type='button';e.className='kd-v2-action';e.dataset[key]='';e.onclick=fn;return e};
  const root=add(dialog,'div');root.className='sheet kd-v2-sales';root.dataset.stockBoard='';
  const head=add(root,'header');head.className='sheet-head';add(head,'h2','Склад и закупки');
- let state=null,demand=[],busy=false,epoch=0,materialId=TRAINING_MATERIALS[0].id,tab='demand';
+ let state=null,demand=[],busy=false,epoch=0,identities=new Map(),materialId=TRAINING_MATERIALS[0].id,tab='demand';
  const close=()=>{if(!busy)dialog.close()};
  button(head,'Закрыть','stockClose',close);dialog.addEventListener('cancel',e=>{e.preventDefault();close()});
  add(root,'p','DEV · предварительная потребность и отдельный учебный склад. Реальные остатки и движения не подтверждены.').className='kd-v2-note';
@@ -17,7 +18,7 @@ export function mountStockBoard(dialog,{store,orderStore,actor,openOrder}){
  const current=t=>dialog.isConnected&&t===epoch;
  async function load(){
   const t=++epoch;busy=true;body.replaceChildren();status.textContent='Загрузка…';
-  try{const [saved,orders]=await Promise.all([store.load(),orderStore.list()]);if(!current(t))return;state=saved;demand=preliminaryOrderDemand(orders,actor);busy=false;render();status.textContent=''}
+  try{const [saved,orders]=await Promise.all([store.load(),orderStore.list()]);if(!current(t))return;state=saved;demand=preliminaryOrderDemand(orders,actor);identities=orderIdentityLabels(orders);busy=false;render();status.textContent=''}
   catch(e){if(current(t)){busy=false;status.textContent=e.message;button(body,'Повторить','stockRetry',load)}}
  }
  async function commit(fn){
@@ -43,7 +44,7 @@ export function mountStockBoard(dialog,{store,orderStore,actor,openOrder}){
    if(!demand.length)add(body,'p','Нет сохранённых заказов. Создайте черновик в CRM.');
    for(const order of demand){
     const c=add(body,'details');c.className='kd-v2-card';c.dataset.stockDemandOrder=order.orderId;
-    add(c,'summary','Заказ · версия '+order.configurationRevision+' · '+order.lines.length+' изделий');
+    add(c,'summary',(identities.get(order.orderId)||'Заказ '+order.orderId)+' · версия '+order.configurationRevision+' · '+order.lines.length+' изделий').dataset.orderIdentity='';
     if(order.error)add(c,'p',order.error);
     for(const line of order.lines){
      const item=add(c,'section');item.dataset.stockDemandLine=line.itemId;

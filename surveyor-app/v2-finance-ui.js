@@ -1,5 +1,5 @@
 import {draftFinanceQueue,trainingFinanceSummary,financeBusinessDate} from './v2-finance-training.js';
-import {draftFulfillmentQueue,FULFILLMENT_MODES} from './v2-order-draft.js';
+import {draftFulfillmentQueue,FULFILLMENT_MODES,orderIdentityLabels} from './v2-order-draft.js';
 const money=n=>n===null?'Не определено':new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n/100);
 const actions={receipt:'Поступление',expense:'Расход',refund:'Возврат клиенту',expenseReturn:'Возврат расхода'};
 const categories={materials:'Материалы',wages:'Зарплата',processing:'Обработка',overhead:'Накладные',installation:'Монтаж',delivery:'Доставка',other:'Прочее'};
@@ -33,7 +33,7 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
  function field(p,label,key,type,value=''){const l=add(p,'label');l.className='field';add(l,'span',label);const e=add(l,'input');e.type=type;e.value=value;e.dataset[key]='';e.oninput=()=>{dirty=true};return e}
  function select(p,label,key,opts,value){const l=add(p,'label');l.className='field';add(l,'span',label);const e=add(l,'select');e.dataset[key]='';for(const [k,v] of opts)e.add(new Option(v,k));if(value!==undefined)e.value=value;e.onchange=()=>{dirty=true};return e}
  function render(){
-  body.replaceChildren();changedRows.clear();
+  body.replaceChildren();changedRows.clear();const identities=orderIdentityLabels(orders);
   const tabs=add(body,'div');tabs.className='kd-v2-grid two';
   for(const [key,label] of [['delivery','Календарь выдачи'],['plans','Платежи по заказам'],['training','Учебные финансы']]){
    const b=button(tabs,label,'financeTab',()=>{if(!busy&&(!dirty||confirm('Перейти без сохранения?'))){dirty=false;tab=key;render();status.textContent=''}});b.dataset.financeTab=key;b.setAttribute('aria-pressed',String(tab===key));if(tab===key)b.classList.add('primary');
@@ -43,7 +43,7 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
    const queue=draftFulfillmentQueue(orders,actor);if(!queue.length)add(body,'p','Нет сохранённых заказов.');
    for(const row of queue){
     const c=add(body,'details');c.className='kd-v2-card';c.dataset.deliveryOrder=row.orderId;
-    add(c,'summary',(row.plan?.date||'Дата не назначена')+' · '+(row.plan?FULFILLMENT_MODES[row.plan.mode]:'Без плана')+' · версия '+row.configurationRevision);
+    add(c,'summary',(identities.get(row.orderId)||'Заказ '+row.orderId)+' · '+(row.plan?.date||'Дата не назначена')+' · '+(row.plan?FULFILLMENT_MODES[row.plan.mode]:'Без плана')+' · версия '+row.configurationRevision).dataset.orderIdentity='';
     if(row.status==='outdated')add(c,'p','Комплектация изменилась. Требуется обновить план.');
     add(c,'p','Фактическая выдача заблокирована.');
     const modes=Object.entries(FULFILLMENT_MODES).filter(([k])=>k!=='installation'||row.installationAvailable);
@@ -60,7 +60,7 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
   if(tab==='plans'){
    add(body,'h3','Планы платежей');add(body,'p','Сумма договора, фактические оплаты, долг и прибыль не определены. Дата в прошлом не означает просроченную задолженность.');
    const queue=draftFinanceQueue(orders,actor,today());if(!queue.length)add(body,'p','Нет сохранённых заказов.');
-   for(const row of queue){const c=add(body,'details');c.className='kd-v2-card';c.dataset.financeOrder=row.orderId;add(c,'summary','Заказ · версия '+row.configurationRevision);add(c,'p','Известная часть плана: '+money(row.knownPlanSubtotalKop));if(row.error)add(c,'p',row.error);
+   for(const row of queue){const c=add(body,'details');c.className='kd-v2-card';c.dataset.financeOrder=row.orderId;add(c,'summary',(identities.get(row.orderId)||'Заказ '+row.orderId)+' · версия '+row.configurationRevision).dataset.orderIdentity='';add(c,'p','Известная часть плана: '+money(row.knownPlanSubtotalKop));if(row.error)add(c,'p',row.error);
     for(const p of row.plannedPayments)add(c,'p',p.label+' · '+money(p.amountKop)+' · '+(p.dueDate||'Без даты')+(p.scheduleState==='pastPlanDate'?' · Уточнить дату':''));
     if(openOrder)button(c,'Открыть заказ','financeOpenOrder',()=>openOrder(row.orderId));
    }return;

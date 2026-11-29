@@ -100,3 +100,17 @@ export function draftFulfillmentQueue(orders,actor){
   return {orderId:o.id,configurationRevision:o.configurationRevision,revision:o.revision,plan,status:!plan?'notPlanned':plan.configurationRevision!==o.configurationRevision?'outdated':'draft',installationAvailable:Array.isArray(o.source?.items)&&installationRequested(o.source.items),actualAt:null,canConfirmHandover:false};
  }).sort((a,b)=>(a.status==='outdated'?1:0)-(b.status==='outdated'?1:0)||(a.plan?.date??'9999-12-31').localeCompare(b.plan?.date??'9999-12-31')||a.orderId.localeCompare(b.orderId));
 }
+
+// Display only: reuse order identity and allowlisted product kinds, never create a new number.
+const orderKindLabels={frames:'Каркас',sliding:'Откатные ворота',artGates:'Кованые ворота',artFences:'Кованый забор',pickets:'Евроштакетник',profileFence:'Профнастил',canopy:'Навес'};
+const compactOrderId=id=>id.length>16?id.slice(0,8)+'…'+id.slice(-4):id;
+export function orderIdentityLabels(orders){
+ const counts=new Map(),valid=(Array.isArray(orders)?orders:[]).filter(o=>validId(o?.id));
+ for(const o of valid){const key=compactOrderId(o.id);counts.set(key,(counts.get(key)||0)+1)}
+ return new Map(valid.map(o=>{
+  const short=compactOrderId(o.id),key=counts.get(short)>1?o.id:short;
+  const items=Array.isArray(o.source?.items)?o.source.items:[];
+  const first=items[0]?.kind,name=Object.hasOwn(orderKindLabels,first)?orderKindLabels[first]:'Изделие';
+  return [o.id,'Заказ '+key+(items.length?' · '+name+(items.length>1?' + '+(items.length-1):''):'')];
+ }));
+}

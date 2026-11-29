@@ -324,3 +324,32 @@ test('phone single order lifecycle and assistant survive cold offline start afte
   expect(writes).toEqual([]);
  }finally{await context.setOffline(false)}
 });
+
+
+test('two similar orders have distinct stable labels across local boards',async({page})=>{
+ test.setTimeout(120000);
+ await page.goto('/kuznechny-dvorik-gates/kd-v2/');
+ await expect(page.locator('#loginForm button[type=submit]')).toBeEnabled({timeout:20000});
+ await page.locator('#loginInput').fill('admin');await page.locator('#passwordInput').fill('1234');await page.locator('#loginForm button[type=submit]').click();
+ const home=page.locator('#v2HomeScreen');await expect(home).toBeVisible({timeout:20000});
+ await home.locator('[data-v2-action="ruler"]').click();
+ const ids=[];
+ for(let i=0;i<2;i++){
+  await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="frames"]').click();await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+  const detail=page.locator('#surveyDetailsDialog');await expect(detail).toBeVisible();await detail.evaluate(d=>d.close());await page.locator('.nav-btn[data-screen="v2Home"]:visible').click();
+  await home.locator('[data-v2-action="sales"]').click();const sales=page.locator('[data-sales-board]');await sales.locator('[data-sales-new]').click();await sales.locator('[data-sales-field="description"]').fill('Учебный каркас '+i);
+  const select=sales.locator('[data-sales-field="surveyId"]');await expect(select.locator('option')).toHaveCount(i+2);const values=await select.locator('option').evaluateAll(es=>es.map(e=>e.value).filter(Boolean));const surveyId=values.find(v=>!ids.some(x=>x.surveyId===v));await select.selectOption(surveyId);
+  await sales.locator('[data-sales-save]').click();const lead=sales.locator('[data-sales-record]').filter({hasText:'Учебный каркас '+i});await expect(lead).toHaveCount(1);const id=await lead.getAttribute('data-sales-record');await lead.locator('[data-sales-edit]').click();await sales.locator('[data-sales-create-order]').click();
+  const order=page.locator('[data-order-board]');await expect(order.locator('[data-order-identity]')).toBeVisible();const label=(await order.locator('[data-order-identity]').innerText()).split(' · версия ')[0];ids.push({id,surveyId,label});await order.locator('[data-order-close]').click();
+ }
+ expect(ids[0].label).not.toBe(ids[1].label);
+ await home.locator('[data-v2-action="workspace"]').click();
+ for(const [action,board,rowAttr,close] of [['orders','order-board','order-record','order-close'],['factory','production-board','production-blocked-order','production-close'],['stock','stock-board','stock-demand-order','stock-close'],['truck','finance-board','delivery-order','finance-close']]){
+  await home.locator('.kd-v2-tile[data-v2-action="'+action+'"]').click();const b=page.locator('[data-'+board+']');
+  if(action==='factory'){await b.locator('[data-production-blocked-orders]>summary').click();}
+  for(const {id,label} of ids)await expect(b.locator('[data-'+rowAttr+'="'+id+'"] [data-order-identity]')).toContainText(label);
+  if(action==='truck'){await b.locator('[data-finance-tab="plans"]').click();for(const {id,label} of ids)await expect(b.locator('[data-finance-order="'+id+'"] [data-order-identity]')).toContainText(label)}
+  await b.locator('[data-'+close+']').click();
+ }
+ await home.locator('.kd-v2-tile[data-v2-action="tasks"]').click();const assistant=page.locator('[data-assistant-board]');for(const {label} of ids)await expect(assistant.locator('[data-assistant-task]').filter({hasText:'Проверить допуск в производство'}).filter({hasText:label})).toHaveCount(1);
+});
