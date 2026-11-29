@@ -3,6 +3,8 @@ test.use({viewport:{width:390,height:844}});
 
 async function login(page,user,mode='v2'){
   await page.goto('/surveyor-app/index.html?ui='+mode);
+  // Explicitly select dark for existing theme-switch regression scenarios.
+  await page.evaluate(()=>{if(!localStorage.getItem('kd-v2-home-theme'))localStorage.setItem('kd-v2-home-theme','dark')});
   await expect(page.locator('#loginForm button[type="submit"]')).toBeEnabled({timeout:20000});
   await page.locator('#loginInput').fill(user);
   await page.locator('#passwordInput').fill('1234');
@@ -1333,4 +1335,42 @@ test('removing the last line of a restored basket starts a new survey identity',
  expect(surveys).toHaveLength(2);
  expect(new Set(surveys.map(s=>s.id)).size).toBe(2);
  expect(surveys.map(s=>Number(s.configuration.basketDraft.items[0].draft.gateWidthMm)).sort()).toEqual([3400,3900]);
+});
+
+test('compact redesign keeps dimensions accessible and technical data collapsed at phone widths',async({page},testInfo)=>{
+ await login(page,'zamer');
+ const home=page.locator('#v2HomeScreen');
+ for(const width of [320,390,430]){
+  await page.setViewportSize({width,height:844});
+  await page.locator('.kd-v2-nav[data-screen="v2Home"]').click();
+  await home.locator('[data-v2-action="catalog"]').click();
+  await expect(home.locator('.kd-v2-catalog-grid button')).toHaveCount(7);
+  await home.locator('[data-v2-action="frames"]').click();
+  await expect(home.locator('[data-swing-advanced]')).not.toHaveAttribute('open','');
+  await expect(home.locator('[data-swing-field="gateWidthMm"]')).toBeVisible();
+  await expect(home.locator('[data-swing-field="gapMode"]')).toBeHidden();
+  await expect(home.locator('[data-kd-material-details]')).not.toHaveAttribute('open','');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await home.locator('[data-swing-advanced]>summary').click();
+  await expect(home.locator('[data-swing-field="gapMode"]')).toBeVisible();
+  await home.locator('[data-swing-advanced]>summary').click();
+  await home.locator('[data-kd-material-details]>summary').click();
+  await expect(home.locator('[data-swing-plan]')).toBeVisible();
+  await home.locator('[data-kd-material-details]>summary').click();
+  if(width===390)await testInfo.attach('compact-frame-'+width,{body:await page.screenshot(),contentType:'image/png'});
+ }
+ await home.locator('[data-basket-add]').click();
+ await expect(home.locator('[data-basket-line]')).toHaveCount(1);
+ await home.locator('[data-basket-back]').click();
+ await home.locator('[data-v2-action="profileFence"]').click();
+ await expect(home.locator('[data-profile-plan]')).toBeHidden();
+ await home.locator('[data-profile-field="lengthMm"]').fill('13000');
+ await home.locator('[data-basket-add]').click();
+ await home.locator('[data-basket-save]').click();
+ const dialog=page.locator('#surveyDetailsDialog');
+ await expect(dialog.locator('[data-saved-basket-line]')).toHaveCount(2);
+ await expect(dialog.locator('[data-saved-basket-line]').nth(1)).toContainText('Забор из профнастила');
+ await expect(dialog.locator('[data-saved-basket-line]').nth(1)).toContainText('13000');
+ await dialog.getByText('Комплектация',{exact:true}).click();
+ await expect(dialog.locator('[data-proposal-status]')).toContainText('Выпуск КП и ТЗ заблокирован');
 });
