@@ -48,7 +48,7 @@ export function basketSummary(items){
 }
 export function mountBasket(root,items,{onBack,onEdit,onRemove}={}){
  const q=basketSummary(items),money=n=>new Intl.NumberFormat('ru-RU').format(n)+' ₽';
- root.innerHTML='<section class="kd-product-editor"><button type="button" class="kd-v2-action" data-basket-back>← Добавить изделие из каталога</button><h3>Черновик сметы</h3><p class="kd-v2-note">Один объект · несколько изделий. Только параметры; не заказ, не договор и не подтверждённая цена. Не вводите персональные данные.</p><div data-basket-lines></div><div class="kd-v2-card" data-basket-total role="status"></div></section>';
+ root.innerHTML='<section class="kd-product-editor"><button type="button" class="kd-v2-action" data-basket-back>+ Добавить изделие</button><h3>Черновик сметы</h3><p class="kd-v2-note">Тестовый черновик · без подтверждённых цен</p><div data-basket-lines></div><div class="kd-v2-card" data-basket-total role="status"></div></section>';
  const list=root.querySelector('[data-basket-lines]');
  for(const row of q.lines){
   const card=document.createElement('div');card.className='kd-v2-card';card.dataset.basketLine=row.id;
@@ -65,6 +65,6 @@ export function mountBasket(root,items,{onBack,onEdit,onRemove}={}){
  }
  if(!q.count)list.textContent='Пока нет изделий. Добавьте первое из каталога.';
  const total=root.querySelector('[data-basket-total]');
- total.textContent='Изделий: '+q.count+' · Без цены: '+q.unpriced+' · Не подтверждено: '+q.unconfirmed+'. '+(q.referenceSubtotal?'Сумма известных ориентиров: '+money(q.referenceSubtotal)+'. ':'')+'Итог сметы не рассчитан. Доставка и общие работы требуют отдельной проверки.';
+ total.textContent='Позиций: '+q.count+' · Без цены: '+q.unpriced+'. '+(q.referenceSubtotal?'Ориентир: '+money(q.referenceSubtotal)+'. ':'')+'Итог сметы не рассчитан.';
  root.querySelector('[data-basket-back]').onclick=()=>onBack?.();
 }
