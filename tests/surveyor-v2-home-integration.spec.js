@@ -1099,7 +1099,7 @@ test('multi-product basket preserves input-only lines, independent editing and t
  await expect(home).toBeVisible({timeout:20000});
  await home.locator('[data-v2-action="basket"]').click();
  await expect(home.locator('[data-basket-line]')).toHaveCount(3);
- const saved=await page.evaluate(()=>JSON.parse(sessionStorage.getItem(Object.keys(sessionStorage).find(k=>k.startsWith('kd-v2-basket-v1:')&&!k.endsWith(':meta')))));
+ const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>k.startsWith('kd-v2-basket-recovery-v2:')))).items);
  expect(saved.every(x=>Object.keys(x).sort().join(',')==='draft,id,kind')).toBe(true);
  expect(saved[0].draft.gateWidthMm).toBe('3600');
  expect(JSON.stringify(saved)).not.toMatch(/"price"|"total"|"profit"|"owner"/);
@@ -1113,6 +1113,7 @@ test('multi-product basket preserves input-only lines, independent editing and t
  await page.locator('#logoutBtn').click();
  await expect(page.locator('#loginView')).toBeVisible();
  expect(await page.evaluate(()=>Object.keys(sessionStorage).filter(k=>k.startsWith('kd-v2-basket-v1:')))).toEqual([]);
+ expect(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('kd-v2-basket-recovery-v2:')))).toEqual([]);
 });
 test('basket validates all seven editor inputs and never restores a supplied quote',async({page})=>{
  await login(page,'zamer');
@@ -1568,4 +1569,34 @@ test('system Back navigates within v2 and preserves new input, basket and sessio
  await home.locator('[data-basket-save]').click();await expect(page.locator('#surveyDetailsDialog')).toBeVisible();
  await back();await expect(page.locator('#surveyDetailsDialog')).not.toBeVisible();
  await back();await expect(home).toBeVisible();
+});
+
+
+test('offline multi-item basket and unapplied edit recover after session storage loss',async({page,context})=>{
+ test.setTimeout(90000);
+ await page.goto('/kuznechny-dvorik-gates/surveyor-test/?ui=v2');
+ await expect(page.locator('#loginForm button[type="submit"]')).toBeEnabled({timeout:20000});
+ await page.locator('#loginInput').fill('zamer');await page.locator('#passwordInput').fill('1234');await page.locator('#loginForm button[type="submit"]').click();
+ const home=page.locator('#v2HomeScreen');await expect(home).toBeVisible({timeout:20000});
+ await expect.poll(()=>page.evaluate(async()=>Boolean((await navigator.serviceWorker.getRegistration('./'))?.active)),{timeout:20000}).toBe(true);
+ await page.reload();await expect(home).toBeVisible({timeout:20000});
+ await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller)),{timeout:15000}).toBe(true);
+ await context.setOffline(true);
+ try{
+  await home.locator('.kd-v2-start [data-v2-action="measure"]').click();await home.locator('[data-v2-action="frames"]').click();
+  await home.locator('[data-swing-field="gateWidthMm"]').fill('3650');await home.locator('[data-basket-add]').click();
+  await home.locator('[data-basket-back]').click();await home.locator('[data-v2-action="profileFence"]').click();await home.locator('[data-profile-field="lengthMm"]').fill('14000');await home.locator('[data-basket-add]').click();
+  await home.locator('[data-basket-edit]').first().click();await home.locator('[data-swing-field="gateWidthMm"]').fill('3750');
+  const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>k.startsWith('kd-v2-basket-recovery-v2:')))));
+  const before=await read();expect(before.items).toHaveLength(2);expect(before.edit.fields.gateWidthMm).toBe('3750');expect(before.items[0].draft.gateWidthMm).toBe('3650');
+  await page.evaluate(()=>sessionStorage.clear());await page.reload({waitUntil:'domcontentloaded'});await expect(home).toBeVisible({timeout:20000});
+  await expect(page.locator('#networkBadge')).toContainText('Офлайн');await home.locator('.kd-v2-start [data-v2-action="measure"]').click();
+  await expect(home.locator('[data-basket-line]')).toHaveCount(2);await expect(home.locator('[data-basket-save]')).toHaveCount(0);
+  await home.locator('[data-basket-resume-edit]').click();await expect(home.locator('[data-swing-field="gateWidthMm"]')).toHaveValue('3750');
+  await home.locator('[data-basket-add]').click();await expect(home.locator('[data-basket-line]').first()).toContainText('3750');
+  expect((await read()).id).toBe(before.id);await home.locator('[data-basket-save]').click();
+  await expect(page.locator('#surveyDetailsDialog [data-saved-basket-line]')).toHaveCount(2);
+  await expect(page.locator('#surveyDetailsDialog')).toContainText('3750');
+  expect(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('kd-v2-basket-recovery-v2:')))).toEqual([]);
+ }finally{await context.setOffline(false)}
 });

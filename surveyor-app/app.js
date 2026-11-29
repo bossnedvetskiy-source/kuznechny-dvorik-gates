@@ -718,7 +718,8 @@ async function saveV2Basket(items,basketId,clientId){
       updatedAt:now,status:'draft',syncState:'local',workTypes:[],
       configuration:{basketDraft:{version:1,items:rows}}};
     if(currentUser!==user||API_ENABLED)throw Error('Войдите повторно');
-    await idbPut('surveys',survey);
+    // Wait for commit, not just the request's success event, before clearing the draft.
+    await new Promise((resolve,reject)=>{const transaction=db.transaction('surveys','readwrite');transaction.oncomplete=()=>resolve();transaction.onabort=()=>reject(transaction.error||Error('Сохранение прервано'));transaction.onerror=()=>reject(transaction.error||Error('Ошибка сохранения'));transaction.objectStore('surveys').put(survey)});
     return id;
   }finally{v2QuoteSaving=false}
 }

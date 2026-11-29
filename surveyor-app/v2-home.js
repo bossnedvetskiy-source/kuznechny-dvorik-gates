@@ -90,20 +90,65 @@ export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTarg
   artDraft=readRecovery('artGates');artFenceDraft=readRecovery('artFences');
   picketDraft=readRecovery('pickets');profileFenceDraft=readRecovery('profileFence');canopyDraft=readRecovery('canopy');
 
+  // A single durable envelope keeps identity, lines and unapplied edits together.
+  // Transitional input-only storage in isolated v2; final orders stay in IndexedDB.
   const basketKey=userId?'kd-v2-basket-v1:'+String(userId):null;
-  let basket=[],basketOpen=false,editId=null,editDraft=null,basketStorageError=false,basketId=crypto.randomUUID(),basketClientId='',basketSaving=false,editorSaving=false;
+  const durableKey=userId?'kd-v2-basket-recovery-v2:'+String(userId):null;
   const basketMetaKey=basketKey?basketKey+':meta':null;
-  if(basketKey)try{basket=readBasket(JSON.parse(sessionStorage.getItem(basketKey)||'[]'));const meta=JSON.parse(sessionStorage.getItem(basketMetaKey)||'null');if(basket.length&&/^[a-f0-9-]{36}$/.test(meta?.id||'')){basketId=meta.id;basketClientId=typeof meta.clientId==='string'?meta.clientId:''}}catch{basketStorageError=true}
+  let basket=[],basketOpen=false,editId=null,editDraft=null,pendingEdit=null,basketStorageError=false,basketId=crypto.randomUUID(),basketClientId='',basketSaving=false,editorSaving=false;
+  let lastRaw=null;
+  const validId=id=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id);
   function persistBasket(){
-    if(!basketKey){basketStorageError=true;return}
-    try{if(basket.length){sessionStorage.setItem(basketKey,JSON.stringify(basket));sessionStorage.setItem(basketMetaKey,JSON.stringify({id:basketId,clientId:basketClientId}))}else{sessionStorage.removeItem(basketKey);sessionStorage.removeItem(basketMetaKey)}basketStorageError=false}catch{basketStorageError=true}
+    try{
+      if(!durableKey)throw Error('Нет хранилища');
+      if(localStorage.getItem(durableKey)!==lastRaw)throw Error('Черновик изменён в другой вкладке');
+      const raw=basket.length?JSON.stringify({version:2,id:basketId,clientId:basketClientId,items:basket,edit:pendingEdit}):null;
+      if(raw===null)localStorage.removeItem(durableKey);
+      else localStorage.setItem(durableKey,raw);
+      lastRaw=raw;
+      // Remove legacy session keys only after successful durable write.
+      if(basketKey){sessionStorage.removeItem(basketKey);sessionStorage.removeItem(basketMetaKey)}
+      basketStorageError=false;return true;
+    }catch{basketStorageError=true;return false}
   }
-  function clearEdit(){editId=null;editDraft=null}
+  if(durableKey)try{
+    lastRaw=localStorage.getItem(durableKey);
+    const saved=lastRaw===null?null:JSON.parse(lastRaw);
+    const legacy=lastRaw===null&&basketKey?JSON.parse(sessionStorage.getItem(basketKey)||'[]'):null;
+    const meta=legacy?.length?JSON.parse(sessionStorage.getItem(basketMetaKey)||'null'):null;
+    const rawItems=saved?.items??legacy??[];
+    const rows=readBasket(rawItems);
+    if((lastRaw!==null&&saved?.version!==2)||!Array.isArray(rawItems)||rows.length!==rawItems.length)throw Error('Повреждённый черновик');
+    if(rows.length){
+      const id=saved?.id??meta?.id;
+      if(!validId(id))throw Error('Неизвестный ID черновика');
+      basket=rows;basketId=id;
+      const client=saved?.clientId??meta?.clientId;
+      basketClientId=typeof client==='string'?client:'';
+      if(saved?.edit){
+        const row=rows.find(r=>r.id===saved.edit.id);
+        if(!row)throw Error('Не найдена редактируемая позиция');
+        pendingEdit={id:row.id,fields:saved.edit.fields===null?null:recoveryDraft(row.kind,saved.edit.fields)};
+      }
+      if(lastRaw===null)persistBasket();
+    }
+  }catch{basketStorageError=true}
+  function clearEdit(){
+    if(editId&&pendingEdit?.id===editId){pendingEdit=null;editId=null;editDraft=null;persistBasket();return}
+    editId=null;editDraft=null;
+  }
+  function rememberEdit(){
+    if(!editId)return;
+    try{pendingEdit={id:editId,fields:editDraft===null?null:recoveryDraft(activeKind(),editDraft)};persistBasket()}
+    catch{basketStorageError=true}
+    const note=body.querySelector('[data-basket-storage-status]');
+    if(note)note.hidden=!basketStorageError;
+  }
   function backToCatalogue(){productOpen=false;catalogOpen=!editId;basketOpen=Boolean(editId);clearEdit();render()}
   const activeKind=()=>productOpen===true?'sliding':productOpen;
   function currentDraft(){return editId?editDraft:({sliding:productDraft,frames:swingDraft,artGates:artDraft,artFences:artFenceDraft,pickets:picketDraft,profileFence:profileFenceDraft,canopy:canopyDraft})[activeKind()]}
   function draftFor(value){return editId?editDraft:value}
-  function changeDraft(save,value){if(editId)editDraft=value;else{save(value);persistRecovery(activeKind(),value)}}
+  function changeDraft(save,value){if(editId){editDraft=value;rememberEdit()}else{save(value);persistRecovery(activeKind(),value)}}
   function resetDraft(save){changeDraft(save,null);render()}
   function clearNewInput(kind){
     switch(kind){
@@ -121,7 +166,7 @@ export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTarg
   function clearProduct(){
     if(!productOpen||basketSaving||editorSaving)return;
     if(!window.confirm(editId?'Сбросить параметры редактируемой позиции? Сохранённая позиция не изменится до применения.':'Очистить расчёт изделия и вернуть начальные параметры? Изделия в смете останутся.'))return;
-    if(editId)editDraft=null;
+    if(editId){editDraft=null;rememberEdit()}
     else clearNewInput(activeKind());
     render();
     body.querySelector('[data-editor-clear]')?.focus({preventScroll:true});
@@ -129,7 +174,7 @@ export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTarg
   function clearBasket(){
     if(basketSaving||editorSaving||!basket.length)return;
     if(!window.confirm('Очистить всю текущую смету и временные параметры изделий? Ранее сохранённые замеры не удаляются.'))return;
-    basket=[];basketId=crypto.randomUUID();basketClientId='';clearEdit();
+    basket=[];basketId=crypto.randomUUID();basketClientId='';pendingEdit=null;clearEdit();
     let ok=true;
     for(const kind of recoveryKinds)if(!clearNewInput(kind))ok=false;
     recoveryError=!ok;persistBasket();
@@ -147,7 +192,7 @@ export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTarg
       const kind=activeKind(),{draft}=basketLine(kind,currentDraft());
       if(editId){if(!basket.some(row=>row.id===editId))throw Error('Позиция не найдена');basket=basket.map(row=>row.id===editId?{id:row.id,kind,draft}:row)}
       else{if(basket.length>=BASKET_LIMIT)throw Error('Максимум '+BASKET_LIMIT+' изделий');basket.push({id:crypto.randomUUID(),kind,draft})}
-      persistBasket();openBasket();
+      pendingEdit=null;editId=null;editDraft=null;persistBasket();openBasket();
     }catch(error){status.textContent=error.message||'Проверьте параметры изделия'}
   }
   const host=document.createElement('section');
@@ -413,15 +458,21 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
     if(!basketOpen&&!editId){
       const link=document.createElement('button');link.type='button';link.className='kd-v2-action kd-v2-basket-link';link.dataset.v2Action='basket';link.textContent='Смета · '+basket.length;link.setAttribute('aria-label','Черновик сметы · '+basket.length+' изд.');if(productOpen||catalogOpen)body.children[0].append(link);else body.children[0].after(link);
     }
-    if(basketStorageError){const note=document.createElement('p');note.className='kd-v2-note';note.textContent='Локальное сохранение недоступно: черновик может исчезнуть при обновлении.';body.children[0].after(note)}
+    {const note=document.createElement('p');note.className='kd-v2-note';note.dataset.basketStorageStatus='';note.setAttribute('role','status');note.textContent='Не удалось восстановить или сохранить смету на устройстве. Возможен конфликт вкладок. Не закрывайте приложение.';note.hidden=!basketStorageError;body.children[0].after(note)}
     if(basketOpen){
       mountBasket(body.querySelector('[data-basket-root]'),basket,{
         onBack:()=>{if(basketSaving)return;basketOpen=false;catalogOpen=true;render()},
         onClear:clearBasket,
-        onEdit:id=>{if(basketSaving)return;const row=basket.find(r=>r.id===id);if(!row)return;editId=id;editDraft=structuredClone(row.draft);basketOpen=false;catalogOpen=false;productOpen=row.kind==='sliding'?true:row.kind;render()},
-        onRemove:id=>{if(!basketSaving&&window.confirm('Удалить изделие из черновика?')){basket=basket.filter(row=>row.id!==id);if(!basket.length){basketId=crypto.randomUUID();basketClientId=''}persistBasket();render()}}
+        onEdit:id=>{if(basketSaving)return;const row=basket.find(r=>r.id===id);if(!row)return;if(pendingEdit&&pendingEdit.id!==id&&!window.confirm('Отменить неприменённые изменения другой позиции?'))return;editId=id;editDraft=pendingEdit?.id===id?structuredClone(pendingEdit.fields):structuredClone(row.draft);pendingEdit=null;rememberEdit();basketOpen=false;catalogOpen=false;productOpen=row.kind==='sliding'?true:row.kind;render()},
+        onRemove:id=>{if(!basketSaving&&window.confirm('Удалить изделие из черновика?')){basket=basket.filter(row=>row.id!==id);if(pendingEdit?.id===id)pendingEdit=null;if(!basket.length){basketId=crypto.randomUUID();basketClientId=''}persistBasket();render()}}
       });
-      if(saveBasket&&basket.length){
+      if(pendingEdit){
+        const notice=document.createElement('p');notice.className='kd-v2-note';notice.textContent='Есть неприменённые изменения. Откройте эту позицию или отмените изменения перед сохранением.';
+        const resume=document.createElement('button');resume.type='button';resume.className='kd-v2-action';resume.dataset.basketResumeEdit='';resume.textContent='Продолжить редактирование';resume.onclick=()=>body.querySelector('[data-basket-edit="'+pendingEdit.id+'"]')?.click();
+        const discard=document.createElement('button');discard.type='button';discard.className='kd-v2-action';discard.textContent='Отменить изменения позиции';discard.onclick=()=>{if(window.confirm('Отменить неприменённые изменения?')){pendingEdit=null;persistBasket();render()}};
+        body.querySelector('[data-basket-root]').prepend(notice,resume,discard);
+      }
+      if(saveBasket&&basket.length&&!pendingEdit){
         const panel=document.createElement('div');panel.className='kd-v2-card kd-product-editor';
         panel.innerHTML='<h3>Сохранить замер</h3><label><span>Клиент (необязательно)</span><select data-basket-client disabled><option value="">Без клиента</option></select></label><button class="kd-v2-action primary" type="button" data-basket-save disabled>Сохранить замер</button><div role="status" data-basket-save-status></div>';
         body.querySelector('[data-basket-root]').append(panel);
@@ -434,14 +485,15 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
         }).catch(()=>{if(panel.isConnected)status.textContent='Не удалось загрузить список клиентов'});
         select.onchange=()=>{basketClientId=select.value;persistBasket()};
         button.onclick=async()=>{
-          if(basketSaving)return;
+          if(basketSaving||pendingEdit)return;
+          if(!persistBasket()){status.textContent='Не удалось сохранить локальный черновик. Проверьте другую вкладку и память устройства.';return}
           basketSaving=true;button.disabled=true;select.disabled=true;
           const snapshot=structuredClone(basket),id=basketId,client=basketClientId;
           try{
             const saved=await saveBasket(snapshot,id,client);
             if(!panel.isConnected)return;
             // Clear only after a successful persistent write.
-            basket=[];basketId=crypto.randomUUID();basketClientId='';persistBasket();basketOpen=false;objectMode=false;render();
+            basket=[];basketId=crypto.randomUUID();basketClientId='';pendingEdit=null;persistBasket();basketOpen=false;objectMode=false;render();
             try{await openSavedQuote?.(saved)}catch{navigate('surveys')}
           }catch(error){if(panel.isConnected)status.textContent=error.message||'Не удалось сохранить'}
           finally{basketSaving=false;if(panel.isConnected){button.disabled=false;select.disabled=false}}
@@ -633,5 +685,5 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
     if(history.state?.[backMarker]===true){try{const state={...history.state};delete state[backMarker];history.replaceState(state,'',location.href)}catch{}}
   }
   render();syncNav();
-  return {onScreen:syncNav,restoreBasket(items,id,clientId){if(basketSaving)return false;const restored=readBasket(items);if(!restored.length||restored.length!==items.length)return false;if(basket.length&&!window.confirm('Заменить текущую корзину сохранённым черновиком?'))return false;basket=restored;basketId=id;basketClientId=clientId;objectMode=true;persistBasket();openBasket();return true},destroy(){removeBackGuard();if(topBrand)topBrand.textContent=originalBrand;saveProductDraft(null);saveSwingDraft(null);for(const kind of recoveryKinds)persistRecovery(kind,null);basket=[];persistBasket();clearEdit();host.remove();globalTheme.remove();navNodes.forEach(n=>n.remove());oldNav.forEach(btn=>btn.classList.remove('kd-v2-legacy-nav'));root.classList.remove('kd-v2-local');delete root.dataset.kdTheme;}};
+  return {onScreen:syncNav,restoreBasket(items,id,clientId){if(basketSaving)return false;const restored=readBasket(items);if(!restored.length||restored.length!==items.length)return false;if(basket.length&&!window.confirm('Заменить текущую корзину сохранённым черновиком?'))return false;basket=restored;basketId=id;basketClientId=clientId;pendingEdit=null;editId=null;editDraft=null;objectMode=true;persistBasket();openBasket();return true},destroy(){removeBackGuard();if(topBrand)topBrand.textContent=originalBrand;saveProductDraft(null);saveSwingDraft(null);for(const kind of recoveryKinds)persistRecovery(kind,null);basket=[];pendingEdit=null;editId=null;editDraft=null;persistBasket();host.remove();globalTheme.remove();navNodes.forEach(n=>n.remove());oldNav.forEach(btn=>btn.classList.remove('kd-v2-legacy-nav'));root.classList.remove('kd-v2-local');delete root.dataset.kdTheme;}};
 }
