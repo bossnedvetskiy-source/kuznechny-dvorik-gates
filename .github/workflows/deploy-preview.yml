@@ -71,9 +71,7 @@ jobs:
           echo "### DEV checks: $mode" >> "$GITHUB_STEP_SUMMARY"
           echo "Sliding: ${sliding:-false}; fence: ${fence:-false}; canopy: ${canopy:-false}" >> "$GITHUB_STEP_SUMMARY"
 
-      # Only a changed, explicitly pinned standalone design may reuse the last
-      # successful Pages artifact. Any other change or missing artifact falls back
-      # to the existing build and mandatory application tests.
+      # Reuse only a successful artifact and only for an exact design pin change.
       - name: Reuse verified DEV artifact for design-only updates
         id: designfast
         shell: bash
@@ -90,7 +88,6 @@ jobs:
           git fetch --no-tags --depth=1 origin "$base" || exit 0
           workflow=.github/workflows/deploy-preview.yml
           [[ "$(git diff --no-renames --name-only "$base" "$GITHUB_SHA")" == "$workflow" ]] || exit 0
-          # Exactly one pin value may differ, not any other workflow line.
           git show "$base:$workflow" > "$RUNNER_TEMP/kd-prev-workflow.yml"
           python3 - "$RUNNER_TEMP/kd-prev-workflow.yml" "$workflow" <<'PY' || exit 0
           import re,sys
@@ -101,7 +98,29 @@ jobs:
           assert re.findall(p,a)!=re.findall(p,b)
           assert re.sub(p,"PIN",a)==re.sub(p,"PIN",b)
           PY
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" --jq '.jobs[] | select(.name=="deploy" and .conclusion=="success") | .id' | grep -Eq '^[0-9]+        uses: actions/setup-node@v6
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" --jq '.jobs[] | select(.name=="deploy" and .conclusion=="success") | .id' | grep -Eq '^[0-9]+$' || exit 0
+          reuse=$(mktemp -d)
+          if ! gh run download "$run" --repo "$GITHUB_REPOSITORY" --name github-pages --dir "$reuse"; then
+            echo "Previous artifact unavailable; full rebuild."
+            exit 0
+          fi
+          [[ -s "$reuse/artifact.tar" ]] || exit 0
+          mkdir "$reuse/site"
+          tar -xf "$reuse/artifact.tar" -C "$reuse/site" || exit 0
+          for file in index.html site.bundle.js surveyor-app/app.js kd-v2/index.html kd-v2/app.js robots.txt; do
+            [[ -s "$reuse/site/$file" ]] || exit 0
+          done
+          grep -Fq 'kuzdvor-dev-gate' "$reuse/site/index.html" || exit 0
+          grep -Fq 'const API_ENABLED = false;' "$reuse/site/kd-v2/app.js" || exit 0
+          (cd "$reuse/site"; find . -type f ! -path './kd-design/*' -print0 | sort -z | xargs -0 sha256sum) > "$RUNNER_TEMP/kd-reused.sha256"
+          rm -rf _site
+          mv "$reuse/site" _site
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+          echo "### Design-only deployment: reused successful artifact $run ($base)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Set up Node.js
+        if: steps.designfast.outputs.enabled != 'true'
+        uses: actions/setup-node@v6
         with:
           node-version: '22'
           cache: npm
@@ -318,7 +337,7 @@ jobs:
           from pathlib import Path
           import re,subprocess
           s=Path("_site/kd-design/index.html").read_text()
-          assert not re.search(r"<script\\s+[^>]*src\\s*=|<iframe|<link\\s+[^>]*href\\s*=|\\bfetch\\s*\\(|XMLHttpRequest|WebSocket",s,re.I)
+          assert not re.search(r"<script\s+[^>]*src\s*=|<iframe|<link\s+[^>]*href\s*=|\bfetch\s*\(|XMLHttpRequest|WebSocket",s,re.I)
           scripts=re.findall(r"<script>(.*?)</script>",s,re.S)
           assert len(scripts)==1
           subprocess.run(["node","--check"],input=scripts[0],text=True,check=True)
@@ -379,290 +398,6 @@ jobs:
         with:
           path: _site
           retention-days: 7
-
-  deploy:
-    if: github.ref == 'refs/heads/dev'
-    runs-on: ubuntu-24.04
-    needs: build
-    steps:
-      - name: Deploy protected dev site
-        id: deployment
-        uses: actions/deploy-pages@v4
- || exit 0
-          reuse=$(mktemp -d)
-          if ! gh run download "$run" --repo "$GITHUB_REPOSITORY" --name github-pages --dir "$reuse"; then
-            echo "Previous artifact unavailable; full rebuild."
-            exit 0
-          fi
-          [[ -s "$reuse/artifact.tar" ]] || exit 0
-          mkdir "$reuse/site"
-          tar -xf "$reuse/artifact.tar" -C "$reuse/site" || exit 0
-          for file in index.html site.bundle.js surveyor-app/app.js kd-v2/index.html kd-v2/app.js robots.txt; do
-            [[ -s "$reuse/site/$file" ]] || exit 0
-          done
-          grep -Fq 'kuzdvor-dev-gate' "$reuse/site/index.html" || exit 0
-          grep -Fq 'const API_ENABLED = false;' "$reuse/site/kd-v2/app.js" || exit 0
-          # Record all non-design file hashes and verify them after replacement.
-          (cd "$reuse/site"; find . -type f ! -path './kd-design/*' -print0 | sort -z | xargs -0 sha256sum) > "$RUNNER_TEMP/kd-reused.sha256"
-          rm -rf _site
-          mv "$reuse/site" _site
-          echo "enabled=true" >> "$GITHUB_OUTPUT"
-          echo "### Design-only deployment: reused successful artifact $run ($base)" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Set up Node.js
-        if: steps.designfast.outputs.enabled != 'true'
-        uses: actions/setup-node@v6
-        with:
-          node-version: '22'
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci --include=dev --no-audit --no-fund
-
-      - name: Normalize XLSX browser bundle
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ ! -s node_modules/xlsx/dist/xlsx.full.min.js ]; then
-            test -s node_modules/xlsx/xlsx.js
-            mkdir -p node_modules/xlsx/dist
-            cp node_modules/xlsx/xlsx.js node_modules/xlsx/dist/xlsx.full.min.js
-          fi
-
-      - name: Build exact Timeweb frontend
-        shell: bash
-        run: |
-          set -euo pipefail
-          node --check dev-access.js
-          node --check evroshtaketnik/engine.js
-          node --check evroshtaketnik/evroshtaketnik.js
-          node --check naves/geometry.js
-          node --check naves/pricing.js
-          node --check naves/canopy-three.js
-          node --check naves/drawing.js
-          node --check naves/naves.js
-          node --check naves/export.js
-          node --check admin-prices.js
-          node --check admin-canopy.js
-          node --check site-sw.js
-          node --check surveyor-app/app.js
-          node --check surveyor-app/3d-calculator.js
-          node --check surveyor-app/3d-compact-editor.js
-          node scripts/test-surveyor-3d-geometry.mjs
-          node --check surveyor-app/3d-sliding-frame.js
-          node --check surveyor-app/3d-sliding-render.js
-          node --check surveyor-app/3d-sliding-installation.js
-          node --check surveyor-app/3d-sliding-hardware.js
-          node scripts/test-surveyor-3d-sliding.mjs
-          node --check surveyor-app/3d-layout.js
-          node scripts/test-surveyor-3d-layout.mjs
-          node --check surveyor-app/3d-product-layout.js
-          node scripts/test-surveyor-3d-product.mjs
-          node --check surveyor-app/sw.js
-          node --check worker/site-settings-d1.js
-          php -l timeweb/local-api.php
-          php -l timeweb/backend/surveyor.php
-          node --check scripts/build-dev-preview.mjs
-          node scripts/test-offline-integrity.mjs
-          node scripts/test-picket-calculator.mjs
-          node scripts/test-owner-materials.mjs
-          php -l timeweb/backend/surveyor.php
-          node scripts/test-canopy-calculator.mjs
-          node scripts/test-surveyor-integrity.mjs
-          node scripts/test-plan-auto-divide.mjs
-          node --check dev-sync/server.mjs
-          node --test dev-sync/test.mjs
-          npm run build
-          node scripts/build-timeweb.mjs
-          test -s timeweb-dist/index.html
-          test -s timeweb-dist/site.css
-          test -s timeweb-dist/site.bundle.js
-          test -s timeweb-dist/calculator.bundle.js
-          test -s timeweb-dist/evroshtaketnik/index.html
-          test -s timeweb-dist/evroshtaketnik/engine.js
-          test -s timeweb-dist/evroshtaketnik/evroshtaketnik.js
-          test -s timeweb-dist/naves/index.html
-          test -s timeweb-dist/naves/admin.html
-          test -s timeweb-dist/admin-canopy.js
-          test -s timeweb-dist/naves/naves.css
-          test -s timeweb-dist/naves/geometry.js
-          test -s timeweb-dist/naves/pricing.js
-          test -s timeweb-dist/naves/canopy-three.js
-          test -s timeweb-dist/naves/vendor/three.module.js
-          test -s timeweb-dist/naves/vendor/OrbitControls.js
-          test -s timeweb-dist/naves/drawing.js
-          test -s timeweb-dist/naves/naves.js
-          test -s timeweb-dist/naves/export.js
-          test -s timeweb-dist/privacy.html
-          test -s timeweb-dist/evroshtaketnik/assets/fence-double-real.webp
-          test -s timeweb-dist/evroshtaketnik/assets/fence-single-real.webp
-          test -s timeweb-dist/evroshtaketnik/assets/fence-horizontal-real.webp
-          node - <<'NODE'
-          const fs = require('fs');
-          for (const name of ['fence-double-real.webp','fence-single-real.webp','fence-horizontal-real.webp']) {
-            const b = fs.readFileSync('timeweb-dist/evroshtaketnik/assets/' + name);
-            if (b.subarray(0,4).toString('ascii') !== 'RIFF' || b.subarray(8,12).toString('ascii') !== 'WEBP') {
-              throw new Error(name + ' is not a valid WebP file');
-            }
-          }
-          console.log('Fence card WebP files are valid');
-          NODE
-
-      - name: Cache Playwright Chromium
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
-
-      - name: Install Chromium for mobile UX test
-        run: npx playwright install --with-deps chromium
-
-      - name: Test base mobile UX
-        shell: bash
-        env:
-          MODE: ${{ steps.scope.outputs.mode }}
-          FENCE: ${{ steps.scope.outputs.fence }}
-          CANOPY: ${{ steps.scope.outputs.canopy }}
-        run: |
-          set -euo pipefail
-          suites=(tests/surveyor-mobile.spec.js)
-          if [[ "$MODE" == full || "$FENCE" == true ]]; then suites+=(tests/evroshtaketnik-mobile.spec.js); fi
-          if [[ "$MODE" == full || "$CANOPY" == true ]]; then suites+=(tests/naves-mobile.spec.js); fi
-          npx playwright test "${suites[@]}" --workers=2
-
-      - name: Snapshot current production data
-        continue-on-error: true
-        shell: bash
-        run: |
-          set -euo pipefail
-          rm -f /tmp/kuzdvor-live-catalog.json /tmp/kuzdvor-live-fence-prices.json
-          curl -fsS --connect-timeout 4 --max-time 15 --retry 2 --retry-delay 2 \
-            https://kuzdvor.tw1.ru/api/catalog-images \
-            -o /tmp/kuzdvor-live-catalog.json
-          curl -fsS --connect-timeout 4 --max-time 15 --retry 2 --retry-delay 2 \
-            https://kuzdvor.tw1.ru/api/fence-prices \
-            -o /tmp/kuzdvor-live-fence-prices.json
-          node -e "JSON.parse(require('fs').readFileSync('/tmp/kuzdvor-live-catalog.json','utf8')); console.log('Live catalog snapshot OK')"
-          node -e "const x=JSON.parse(require('fs').readFileSync('/tmp/kuzdvor-live-fence-prices.json','utf8')); if(!x.fence) throw Error('Fence prices missing'); console.log('Live fence prices snapshot OK')"
-
-      - name: Prepare protected dev preview
-        env:
-          DEV_SURVEYOR_API_URL: ${{ vars.DEV_SURVEYOR_API_URL }}
-        run: node scripts/build-dev-preview.mjs
-
-      # Keep role isolation, offline installation and changed calculator
-      # integration mandatory. Playwright uses isolated browser contexts.
-      - name: Test protected DEV app and changed calculators
-        shell: bash
-        env:
-          MODE: ${{ steps.scope.outputs.mode }}
-          SLIDING: ${{ steps.scope.outputs.sliding }}
-          FENCE: ${{ steps.scope.outputs.fence }}
-          CANOPY: ${{ steps.scope.outputs.canopy }}
-        run: |
-          set -euo pipefail
-          suites=(tests/dev-pwa.spec.js tests/surveyor-owner-dashboard.spec.js)
-          if [[ "$MODE" == full ]]; then
-            suites+=(tests/surveyor-3d.spec.js tests/surveyor-test-pwa.spec.js tests/surveyor-v2.spec.js tests/surveyor-persistent-session.spec.js)
-          fi
-          if [[ "$MODE" == full || "$SLIDING" == true ]]; then suites+=(tests/surveyor-sliding-gates.spec.js); fi
-          npx playwright test "${suites[@]}" --workers=2
-          if [[ "$MODE" == full || "$FENCE" == true || "$CANOPY" == true ]]; then
-            npx playwright test tests/surveyor-dev-calculator-bridge.spec.js --grep-invert 'gate calculator result returns into the same survey card'
-          fi
-
-      - name: Diagnose gate quote transfer separately
-        if: steps.scope.outputs.mode == 'full'
-        continue-on-error: true
-        run: npx playwright test tests/surveyor-dev-calculator-bridge.spec.js --grep 'gate calculator result returns into the same survey card'
-
-      # Owner-authorized phone acceptance route. Keep all existing DEV pages;
-      # publish only a synthetic, local-only copy from an explicitly pinned SHA.
-      - name: Build and test isolated KD 2.0 phone preview
-        shell: bash
-        env:
-          KD_V2_SOURCE_SHA: '628905417df02568a3c8ce443e888321bf38e8eb'
-        run: |
-          set -euo pipefail
-          test "$GITHUB_REF" = refs/heads/dev
-          git fetch --no-tags --depth=1 origin "$KD_V2_SOURCE_SHA"
-          preview="$RUNNER_TEMP/kd-v2-phone-src"
-          mkdir -p "$preview"
-          git archive "$KD_V2_SOURCE_SHA" surveyor-app scripts/build-kd-v2-phone.mjs tests/surveyor-v2-phone.spec.js | tar -x -C "$preview"
-          node "$preview/scripts/build-kd-v2-phone.mjs" "$preview/surveyor-app" _site
-          test -s _site/kd-v2/index.html
-          grep -Fq "const DB_NAME = 'kd-v2-phone-demo-v1';" _site/kd-v2/app.js
-          grep -Fq 'const API_ENABLED = false;' _site/kd-v2/app.js
-          grep -Fq 'connect-src' _site/kd-v2/index.html
-          cp "$preview/tests/surveyor-v2-phone.spec.js" tests/surveyor-v2-phone.spec.js
-          npx playwright test tests/surveyor-v2-phone.spec.js --workers=1
-          echo '### KD 2.0 phone preview: /kd-v2/ (synthetic local data only)' >> "$GITHUB_STEP_SUMMARY"
-
-      # Standalone UX review, not a replacement of the KD v2 phone application.
-      - name: Include isolated workspace design prototype
-        shell: bash
-        env:
-          KD_DESIGN_SHA: 'b1ba5cb19adc8a62b272096276420a4cf4103e69'
-        run: |
-          set -euo pipefail
-          test "$GITHUB_REF" = refs/heads/dev
-          git fetch --no-tags --depth=1 origin "$KD_DESIGN_SHA"
-          mkdir -p _site/kd-design
-          git show "$KD_DESIGN_SHA:docs/prototypes/kd-workspace/index.html" > _site/kd-design/index.html
-          test -s _site/kd-design/index.html
-          grep -Fq "connect-src 'none'" _site/kd-design/index.html
-          grep -Fq "kd-workspace-prototype-20261129-v1" _site/kd-design/index.html
-          grep -Fq "noindex,nofollow,noarchive" _site/kd-design/index.html
-          echo '### Design-only review: /kd-design/ (synthetic local data, no API)' >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Verify dev mirrors production frontend
-        shell: bash
-        run: |
-          set -euo pipefail
-          grep -Fq 'noindex,nofollow,noarchive' _site/index.html
-          grep -Fq 'kuzdvor-dev-gate' _site/index.html
-          grep -Fq '/kuznechny-dvorik-gates/site.css' _site/index.html
-          grep -Fq '/kuznechny-dvorik-gates/site.bundle.js' _site/index.html
-          grep -Fq 'window.SITE_SETTINGS' _site/index.html
-          grep -Fq 'Disallow: /' _site/robots.txt
-          test -s _site/calculator.bundle.js
-          test -s _site/catalog-enhancements.bundle.js
-          test -s _site/api/catalog-images
-          test -s _site/api/fence-prices
-          test -s _site/api/offline-version
-          test -s _site/surveyor-app/index.html
-          test -s _site/surveyor-app/app.js
-          test -s _site/surveyor-app/line-builder.js
-          test -s _site/surveyor-app/sw.js
-          test -s _site/surveyor-test/index.html
-          test -s _site/surveyor-test/manifest.webmanifest
-          test -s _site/surveyor-test/sw.js
-          test -s _site/zamer-app-v2/index.html
-          test -s _site/zamer-app-v2/manifest.webmanifest
-          test -s _site/zamer-app-v2/sw.js
-          test -s _site/zamer-app-v2/icon-192.png
-          test -s _site/zamer-app-v2/icon-512.png
-          test -s _site/dev-tools/index.html
-          test -s _site/dev-tools/manifest.webmanifest
-          test -s _site/dev-tools/sw.js
-          test -s _site/surveyor-bridge.js
-          node -e "const x=JSON.parse(require('fs').readFileSync('_site/api/offline-version','utf8')); if(!x.version || !String(x.version).startsWith('dev-')) throw Error('DEV offline version missing'); console.log('DEV offline version OK:', x.version)"
-          if grep -Fq '<script src="app.js"' _site/index.html; then
-            echo 'Dev preview is still using raw source scripts' >&2
-            exit 1
-          fi
-          if grep -Rq 'KD-Dev-9Q7M-4X2P' _site; then
-            echo 'Plain-text dev password leaked into published files' >&2
-            exit 1
-          fi
-
-      - name: Configure Pages
-        uses: actions/configure-pages@v5
-
-      - name: Upload protected dev artifact
-        uses: actions/upload-pages-artifact@v4
-        with:
-          path: _site
 
   deploy:
     if: github.ref == 'refs/heads/dev'
