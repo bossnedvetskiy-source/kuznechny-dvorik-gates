@@ -235,6 +235,12 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f4f5f7;--kd-card:#fff;--kd-soft:#
 #v2HomeScreen .kd-v2-help p{margin:0 0 6px;font-size:12px}
 #v2HomeScreen .kd-v2-backlink{background:transparent;border:0;padding:6px 0;margin:0;color:var(--vacc);width:auto;justify-self:start}
 #v2HomeScreen .kd-v2-basket-link{width:auto;margin:0;padding:6px 10px;white-space:nowrap;background:var(--vcard);border-radius:8px;flex-shrink:0}
+#v2HomeScreen .kd-v2-catalog-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#v2HomeScreen .kd-v2-catalog-grid .kd-v2-action{min-width:0;min-height:108px!important;margin:0;flex-direction:column;align-items:flex-start;gap:7px;padding:12px;overflow-wrap:normal}
+#v2HomeScreen .kd-v2-catalog-grid svg{width:34px;height:34px;flex:none}
+#v2HomeScreen .kd-v2-catalog-grid b{display:block;font-size:14px;line-height:1.25}
+#v2HomeScreen .kd-v2-catalog-grid small{margin-top:3px;font-size:12px;font-weight:400}
+@media(min-width:700px){#v2HomeScreen .kd-v2-catalog-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 #v2HomeScreen .kd-v2-editor-actions{position:sticky;bottom:0;z-index:5;background:var(--vbg);padding:8px 0 4px;border-top:1px solid var(--vline)}
 #v2HomeScreen .kd-v2-editor-actions .kd-v2-action{margin:0;min-height:48px!important}
 #v2HomeScreen [data-basket-lines]{display:grid;gap:8px}
@@ -291,13 +297,13 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f4f5f7;--kd-card:#fff;--kd-soft:#
   const tile=([id,label])=>'<button class="kd-v2-tile" type="button" data-v2-action="'+id+'">'+icon(id)+'<span>'+label+'</span>'+(upcoming.has(id)?'<small class="kd-v2-soon">Скоро</small>':'')+'</button>';
   const btn=(id,label,desc,primary=false)=>'<button class="kd-v2-action'+(primary?' primary':'')+'" type="button" data-v2-action="'+id+'">'+icon(id)+'<span><b>'+label+'</b><small>'+desc+'</small></span></button>';
   const catalogItems=[
-    ['artGates','Кованые ворота Арт.','38 артикулов · фото и размеры'],
-    ['artFences','Кованые заборы Арт.','Размеры и количество секций'],
-    ['frames','Каркасы ворот и калиток','Размеры и предварительные материалы'],
-    ['sliding','Откатные ворота','Быстрый расчёт в миллиметрах · без заказа.'],
-    ['pickets','Евроштакетник','Пролёты и материалы без подрезки'],
-    ['profileFence','Забор из профнастила','Листы, опоры и раскрой'],
-    ['canopy','Навесы','Фермы, кровля и материалы']
+    ['artGates','Кованые ворота Арт.','38 моделей'],
+    ['artFences','Кованые заборы Арт.','По секциям'],
+    ['frames','Каркасы ворот и калиток','Распашные'],
+    ['sliding','Откатные ворота','Каркас и заполнение'],
+    ['pickets','Евроштакетник','По сторонам'],
+    ['profileFence','Забор из профнастила','Пролёты и листы'],
+    ['canopy','Навесы','Арочные']
   ];
   function syncHeading(){
     if(topBrand)topBrand.textContent=currentScreen==='v2Home'?'Тестовая версия · DEV':(workspace==='owner'&&owner?'КД Управление · DEV':'КД Замерщик · DEV');
@@ -310,7 +316,7 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f4f5f7;--kd-card:#fff;--kd-soft:#
     updateThemeButton();
     const isOwner=workspace==='owner'&&owner;
     body.innerHTML='<div class="kd-v2-head"><h2>'+(isOwner?'КД УПРАВЛЕНИЕ':'КД ЗАМЕРЩИК')+'</h2><button class="kd-v2-iconbtn" type="button" data-v2-action="theme" aria-label="Переключить тему">'+(theme==='dark'?'☀':'☾')+'</button>'+(owner?'<button class="kd-v2-iconbtn" type="button" data-v2-action="workspace" aria-label="Переключить рабочее пространство">⇄</button>':'')+'</div>'+
-    (productOpen?'<div data-product-editor-root></div><div class="kd-v2-editor-actions"><button type="button" class="kd-v2-action primary" data-basket-add>'+(editId?'Сохранить изменения':'Добавить в смету')+'</button><div data-basket-add-status role="status"></div></div>':basketOpen?'<div data-basket-root></div>':catalogOpen?'<button class="kd-v2-action kd-v2-back" type="button" data-v2-action="catalogBack">← Назад</button>'+catalogItems.map(([id,label,desc])=>btn(id,label,desc)).join(''):isOwner?'<div class="kd-v2-grid two">'+['Сумма заказов','К получению','Заказы в работе','Активные клиенты'].map(x=>'<div class="kd-v2-card"><small>'+x+'</small><strong>—</strong></div>').join('')+'</div><div class="kd-v2-card kd-v2-panel"><b>Требует внимания</b><small>Рабочие показатели ещё не подключены.</small></div><h3>Управление предприятием</h3><div class="kd-v2-grid">'+ownerItems.map(tile).join('')+'</div><div class="kd-v2-card kd-v2-panel"><b>КД — Умный помощник</b><small>Скоро · подсказки по управлению</small><button class="kd-v2-question" data-v2-action="tasks">Что сделать сегодня?</button><button class="kd-v2-question" data-v2-action="wallet">Кто должен деньги?</button><button class="kd-v2-question" data-v2-action="orders">Какие заказы требуют внимания?</button></div>':
+    (productOpen?'<div data-product-editor-root></div><div class="kd-v2-editor-actions"><button type="button" class="kd-v2-action primary" data-basket-add>'+(editId?'Сохранить изменения':'Добавить в смету')+'</button><div data-basket-add-status role="status"></div></div>':basketOpen?'<div data-basket-root></div>':catalogOpen?'<button class="kd-v2-action kd-v2-back" type="button" data-v2-action="catalogBack">← Назад</button>'+'<div class="kd-v2-catalog-grid">'+catalogItems.map(([id,label,desc])=>btn(id,label,desc)).join('')+'</div>':isOwner?'<div class="kd-v2-grid two">'+['Сумма заказов','К получению','Заказы в работе','Активные клиенты'].map(x=>'<div class="kd-v2-card"><small>'+x+'</small><strong>—</strong></div>').join('')+'</div><div class="kd-v2-card kd-v2-panel"><b>Требует внимания</b><small>Рабочие показатели ещё не подключены.</small></div><h3>Управление предприятием</h3><div class="kd-v2-grid">'+ownerItems.map(tile).join('')+'</div><div class="kd-v2-card kd-v2-panel"><b>КД — Умный помощник</b><small>Скоро · подсказки по управлению</small><button class="kd-v2-question" data-v2-action="tasks">Что сделать сегодня?</button><button class="kd-v2-question" data-v2-action="wallet">Кто должен деньги?</button><button class="kd-v2-question" data-v2-action="orders">Какие заказы требуют внимания?</button></div>':
     btn('quick','Быстрый расчёт',owner?'Действующий калькулятор откатных ворот':'Выбрать изделие · без заказа',true)+btn('measure','Новый замер объекта','Создать карточку объекта')+'<h3>Работа с клиентами</h3><div class="kd-v2-grid two">'+surveyItems.map(tile).join('')+'</div>'+btn('threeD','3D-конструктор','Модель участка и изделий'))+'<div class="kd-v2-card kd-v2-detail" role="status" hidden></div>';
     if(!basketOpen&&!editId){
       const link=document.createElement('button');link.type='button';link.className='kd-v2-action kd-v2-basket-link';link.dataset.v2Action='basket';link.textContent='Смета · '+basket.length;link.setAttribute('aria-label','Черновик сметы · '+basket.length+' изд.');if(productOpen||catalogOpen)body.children[0].append(link);else body.children[0].after(link);
