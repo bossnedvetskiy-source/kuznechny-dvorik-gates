@@ -1927,3 +1927,47 @@ test('stage 3 tapping a saved gate leaf or fence side opens existing editor offl
   await expect(dialog.locator('[data-saved-basket-line]')).toHaveCount(2);
  }finally{await context.setOffline(false)}
 });
+
+
+test('stage 3 live swing dimension views follow editor inputs before any survey is saved, including offline recovery',async({page,context})=>{
+ test.setTimeout(90000);await login(page,'zamer');const home=page.locator('#v2HomeScreen');
+ await expect.poll(()=>page.evaluate(async()=>Boolean((await navigator.serviceWorker.getRegistration('./'))?.active)),{timeout:20000}).toBe(true);
+ await page.reload();await expect(home).toBeVisible({timeout:20000});
+ await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller)),{timeout:15000}).toBe(true);
+ await context.setOffline(true);
+ try{
+  const open=async()=>{await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="frames"]').click()};
+  await open();
+  const sketch=home.locator('[data-swing-sketch]'),leaf=sketch.locator('[data-swing-live-leaf]'),details=home.locator('[data-swing-live-details]'),sheet=details.locator('[data-swing-live-sheet]');
+  const width=home.locator('[data-swing-field="gateWidthMm"]');
+  await expect(leaf).toHaveCount(3);await expect(leaf.first()).toHaveAttribute('data-width-mm','1670');
+  await expect(details).not.toHaveAttribute('open','');
+  await home.locator('[data-swing-advanced] summary').click();
+  await home.locator('[data-swing-field="gapMode"]').selectOption('excel');await width.fill('3651');
+  await expect(leaf.nth(0)).toHaveAttribute('data-width-mm','1815.5');await expect(leaf.nth(1)).toHaveAttribute('data-width-mm','1815.5');
+  await expect(leaf.first().locator('[data-swing-live-width]')).toHaveText('1 815,5');
+  await details.locator('summary').first().click();await expect(sheet.locator('[data-swing-dimension-leaf]')).toHaveCount(3);
+  await expect(sheet.locator('[data-swing-opening="gate"]')).toContainText('3 651');
+  await expect(sheet.locator('[data-swing-dimension-leaf]').first()).toContainText('1 815,5');
+  for(const profile of ['40x40x2','60x40x2','40x25x2']){
+   await home.locator('[data-swing-field="profile"]').selectOption(profile);
+   await expect(leaf.first()).toHaveAttribute('data-width-mm','1815.5');
+   await expect(sheet.locator('[data-swing-dimension-leaf]').first()).toContainText('1 815,5');
+  }
+  await sheet.locator('[data-swing-view="volume"]').click();await width.fill('3700');
+  await expect(sheet.locator('[data-swing-volume-views]')).toBeVisible();await expect(sheet.locator('[data-swing-envelope-leaf]').first()).toContainText('1 840');
+  await width.fill('0');await expect(sketch.locator('svg')).toHaveCount(0);await expect(sheet.locator('svg')).toHaveCount(0);await expect(sheet).toContainText('Эскиз недоступен');
+  await width.fill('3651');await expect(leaf.first()).toHaveAttribute('data-width-mm','1815.5');await expect(sheet.locator('[data-swing-dimension-leaf]').first()).toContainText('1 815,5');
+  await home.locator('[data-swing-field="product"]').selectOption('wicket');await expect(leaf).toHaveCount(1);await expect(leaf.first()).toHaveAttribute('data-width-mm','990');
+  await home.locator('[data-swing-field="product"]').selectOption('set');await expect(leaf).toHaveCount(3);
+  for(const w of [320,390,430,768,1280]){
+   await page.setViewportSize({width:w,height:844});
+   expect(await home.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  }
+  await page.setViewportSize({width:390,height:844});
+  await home.locator('[data-swing-back]').click();await page.locator('.kd-v2-nav[data-screen="surveys"]').click();await expect(page.locator('#surveyList .survey-card')).toHaveCount(0);
+  await page.reload();await expect(home).toBeVisible({timeout:20000});await open();
+  await expect(width).toHaveValue('3651');await expect(leaf.first()).toHaveAttribute('data-width-mm','1815.5');
+  await expect(details).not.toHaveAttribute('open','');
+ }finally{await context.setOffline(false)}
+});
