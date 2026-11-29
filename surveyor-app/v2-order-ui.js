@@ -43,7 +43,7 @@ export function mountOrderBoard(dialog,{store,actor,initialId=null}){
   if(actor.role==='owner'){
    const field=(caption,key,type,value)=>{const l=add(numbering,'label');l.className='field';add(l,'span',caption);const input=add(l,'input');input.type=type;input.dataset[key]='';input.value=value;input.oninput=()=>{dirty=true;numberingDirty=true};return input};
    const date=field('Предполагаемая дата договора','orderContractDate','date',order.numbering?.date||financeBusinessDate(new Date().toISOString()));
-   const number=field('Номер договора','orderContractNumber','text',order.numbering?.number||'');number.placeholder='КД001-26';number.maxLength=11;
+   const number=field('Номер договора','orderContractNumber','text',order.numbering?.number||'');number.placeholder='№001-КД26';number.maxLength=12;
    add(numbering,'small','Оставьте номер пустым для автоматического назначения следующего по выбранному году.');
    button(numbering,'Сохранить номер','orderSaveNumber',()=>{if(paymentDirty&&!confirm('Сохранить номер и отбросить несохранённый график платежей?'))return;save('numbering',{date:date.value,number:number.value})}).classList.add('primary');
   }else if(order.numbering)add(numbering,'p',order.numbering.date+' · предварительно');

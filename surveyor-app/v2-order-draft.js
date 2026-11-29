@@ -120,7 +120,7 @@ export function changeOrderNumber(order,{date,number='',existing,actor,expectedR
  permit(actor,order.createdBy);
  if(actor.role!=='owner'||order.version!==1||order.contractStatus!=='draft'||order.canIssueContract!==false||order.canReleaseProduction!==false||order.productionStatus!=='blocked'||order.revision!==expectedRevision||!Number.isSafeInteger(expectedRevision)||expectedRevision<1||expectedRevision>=Number.MAX_SAFE_INTEGER||!stamp(now)||now<order.updatedAt)throw Error('Изменение номера недоступно');
  if(!paymentDate(date)||!/^20\d{2}-/.test(date)||typeof number!=='string'||!Array.isArray(existing))throw Error('Укажите предполагаемую дату договора');
- const year=date.slice(0,4),suffix=year.slice(-2),pattern=/^КД(\d{3,6})-(\d{2})$/u;
+ const year=date.slice(0,4),suffix=year.slice(-2),pattern=/^№(\d{3,6})-КД(\d{2})$/u;
  const used=new Map();let highest=0;
  for(const o of existing){
   const n=o?.numbering;if(!n)continue;
@@ -132,9 +132,9 @@ export function changeOrderNumber(order,{date,number='',existing,actor,expectedR
   if(n.date.slice(0,4)===year)highest=Math.max(highest,Number(m[1]));
  }
  let value=number.trim().toUpperCase();
- if(!value){if(highest>=999999)throw Error('Достигнут предел нумерации');value='КД'+String(highest+1).padStart(3,'0')+'-'+suffix}
+ if(!value){if(highest>=999999)throw Error('Достигнут предел нумерации');value='№'+String(highest+1).padStart(3,'0')+'-КД'+suffix}
  const m=pattern.exec(value);
- if(!m||m[2]!==suffix||Number(m[1])<1||m[1]!==String(Number(m[1])).padStart(3,'0'))throw Error('Формат КД001-'+suffix+'; год должен совпадать с датой договора');
+ if(!m||m[2]!==suffix||Number(m[1])<1||m[1]!==String(Number(m[1])).padStart(3,'0'))throw Error('Формат №001-КД'+suffix+'; год должен совпадать с датой договора');
  if(used.has(value)&&used.get(value)!==order.id)throw Error('Этот номер уже использован другим заказом');
  const next={number:value,date};
  if(same(next,order.numbering))return structuredClone(order);
