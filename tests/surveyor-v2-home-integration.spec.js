@@ -1724,3 +1724,56 @@ test('stage 3 forged dimensions retain exact catalogue identity and known suppor
   await expect(dialog.locator('[data-saved-basket-line]')).toHaveCount(2);
  }finally{await context.setOffline(false)}
 });
+
+
+test('stage 3 fence geometry preserves source span groups and opening positions without inventing site angles',async({page,context})=>{
+ test.setTimeout(90000);
+ await login(page,'zamer');const home=page.locator('#v2HomeScreen');
+ const results=await page.evaluate(async()=>{
+  const {fenceDimensionModel}=await import('./v2-fence-dimensions.js');
+  const {picketSitePlan}=await import('./v2-pickets.js');
+  const {profileFencePlan}=await import('./v2-profile-fence.js');
+  const common={lengthMm:12000,heightMm:1800,gateMm:3400,wicketMm:1000,openingStartMm:1000,fit:true};
+  const cases=[{},common,{...common,shareOpeningPost:false,betweenMm:1200},{...common,gateMm:0},{...common,wicketMm:0},{...common,openingStartMm:0},{...common,openingStartMm:7300},{...common,type:'horizontal-double'}];
+  const models=cases.map(d=>{
+   const sides={'А':d},q=picketSitePlan(sides,{});
+   return {model:fenceDimensionModel('pickets',{sides,corners:{}}),summary:q.summary};
+  });
+  const corners=fenceDimensionModel('pickets',{sides:{'А':{},'Б':{}},corners:{'АБ':true}});
+  const sheets=['between','continuous'].map(sheetMode=>{
+   const d={...common,sheetMode};return {model:fenceDimensionModel('profileFence',d),plan:profileFencePlan(d).plan};
+  });
+  return {models,corners,sheets};
+ });
+ for(const {model,summary} of results.models){
+  const side=model.sides[0],all=[...side.spans,...side.posts,...side.openings].sort((a,b)=>a.fromMm-b.fromMm);
+  expect(all[0].fromMm).toBeCloseTo(0,6);
+  expect(all.at(-1).toMm).toBeCloseTo(side.lengthMm,6);
+  for(let i=1;i<all.length;i++)expect(all[i].fromMm).toBeCloseTo(all[i-1].toMm,6);
+  expect(side.spans.length).toBe(summary.spans);
+  expect(model.front).toBe(summary.front);expect(model.back).toBe(summary.back);
+  expect(model.canReleaseProduction).toBe(false);
+ }
+ const gate=results.models[1].model.sides[0];
+ expect(gate.openings.map(o=>[o.role,Math.round(o.fromMm),Math.round(o.widthMm)])).toEqual([['gate',1100,3400],['wicket',4600,1000]]);
+ expect(gate.openingOrderVerified).toBe(false);
+ expect(results.models[2].model.sides[0].groups.some(g=>g.key==='between-openings')).toBe(true);
+ expect(results.corners.sharedCorners).toBe(1);
+ expect(results.corners.sides.map(s=>s.sideId)).toEqual(['А','Б']);
+ for(const {model,plan} of results.sheets){expect(model.sheets).toBe(plan.sheets);expect(model.sides[0].sheetMode).toBe(plan.sheetMode);expect(model.sides[0].groups.reduce((n,g)=>n+g.coveredWidthMm,0)).toBeCloseTo(plan.coveredWidthMm,6)}
+ await expect.poll(()=>page.evaluate(async()=>Boolean((await navigator.serviceWorker.getRegistration('./'))?.active)),{timeout:20000}).toBe(true);
+ await page.reload();await expect(home).toBeVisible({timeout:20000});
+ await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller)),{timeout:15000}).toBe(true);
+ await context.setOffline(true);
+ try{
+  await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="pickets"]').click();
+  await home.locator('[data-picket-side="Б"]').click();await home.locator('[data-picket-field="lengthMm"]').fill('15000');
+  await home.locator('[data-basket-add]').click();await home.locator('[data-basket-back]').click();await home.locator('[data-v2-action="profileFence"]').click();
+  await home.locator('[data-profile-field="lengthMm"]').fill('14000');await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+  const dialog=page.locator('#surveyDetailsDialog'),pickets=dialog.locator('[data-fence-kind="pickets"]'),profile=dialog.locator('[data-fence-kind="profileFence"]');
+  await pickets.locator('summary').click();await expect(pickets.locator('[data-fence-dimension-side]')).toHaveCount(2);
+  await expect(pickets.locator('[data-fence-dimension-side="Б"]')).toContainText('15 000');
+  await profile.locator('summary').click();await expect(profile.locator('svg')).toBeVisible();await expect(profile).toContainText('14 000');
+  await expect(dialog.locator('[data-saved-basket-line]')).toHaveCount(2);
+ }finally{await context.setOffline(false)}
+});

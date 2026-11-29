@@ -2006,6 +2006,17 @@ async function openSurveyDetails(id, {openExtra=false} = {}) {
         root.querySelector('.kd-v2-saved').append(details);
       }
     }
+    const fences=survey.configuration.basketDraft.items.filter(row=>row.kind==='pickets'||row.kind==='profileFence');
+    if(fences.length){
+      const {mountFenceDimensionSheet}=await import('./v2-fence-dimensions.js');
+      for(const row of fences){
+        const details=document.createElement('details');details.className='details-section';details.dataset.savedFenceDrawing=row.id;details.dataset.fenceKind=row.kind;
+        const summary=document.createElement('summary');summary.textContent='Размерная схема · '+(row.kind==='pickets'?'евроштакетник':'профнастил');
+        const content=document.createElement('div');details.append(summary,content);
+        details.addEventListener('toggle',()=>{if(details.open&&!content.childElementCount)mountFenceDimensionSheet(content,row.kind,row.draft)});
+        root.querySelector('.kd-v2-saved').append(details);
+      }
+    }
     root.querySelector('[data-restore-basket]').disabled=survey.createdBy!==currentUser?.id||!v2Home||API_ENABLED;
     root.querySelector('[data-restore-basket]').onclick=()=>restoreV2Basket(survey.id);
     const prep=document.createElement('details');prep.className='details-section';const title=document.createElement('summary');title.textContent='Комплектация';const content=document.createElement('div');content.dataset.basketProposal='';prep.append(title,content);root.querySelector('.kd-v2-saved').append(prep);
