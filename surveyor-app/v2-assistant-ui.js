@@ -2,14 +2,14 @@ import {financeBusinessDate} from './v2-business-date.js';
 const groups={overdueContact:'Просроченные контакты',today:'На сегодня',clarify:'Уточнить планы',unscheduled:'Без следующего действия'};
 const sources={sales:'Заявки',fulfillment:'Выдача',production:'Цех',finance:'Платежи'};
 const states={overdue:'Просрочена',today:'Сегодня',planned:'Запланирована',unscheduled:'Без даты',closed:'Завершена'};
-export function mountAssistantBoard(dialog,{actor,readAgenda,manualStore,initialTab='agenda',openSource,openSection}){
+export function mountAssistantBoard(dialog,{actor,readAgenda,manualStore,initialTab='agenda',initialFilter='all',openSource,openSection}){
  if(actor?.role!=='owner')throw Error('Раздел недоступен');
  const add=(p,t,s)=>{const e=document.createElement(t);if(s!==undefined)e.textContent=s;p.append(e);return e};
  const btn=(p,s,key,fn,primary=false)=>{const e=add(p,'button',s);e.type='button';e.dataset[key]='';e.className='kd-v2-action'+(primary?' primary':'');e.onclick=fn;return e};
  const now=()=>new Date().toISOString();
  const root=add(dialog,'div');root.className='sheet kd-v2-sales';root.dataset.assistantBoard='';
  const head=add(root,'header');head.className='sheet-head';add(head,'h2','КД — Умный помощник');
- let tab=initialTab,agenda=null,manual=null,editing=null,busy=false,dirty=false,epoch=0;
+ let tab=initialTab,filter=['all','orders','finance'].includes(initialFilter)?initialFilter:'all',agenda=null,manual=null,editing=null,busy=false,dirty=false,epoch=0;
  const leave=()=>!busy&&(!dirty||confirm('Отбросить несохранённые изменения?'));
  const close=()=>{if(leave())dialog.close()};btn(head,'Закрыть','assistantClose',close);
  dialog.addEventListener('cancel',e=>{e.preventDefault();close()});
@@ -47,16 +47,20 @@ export function mountAssistantBoard(dialog,{actor,readAgenda,manualStore,initial
   }
   btn(body,'Обновить данные','assistantRefresh',()=>{if(leave())load()});
   if(tab==='agenda'){
-   add(body,'h3','Что сделать сегодня?');
+   add(body,'h3',filter==='orders'?'Какие заказы требуют внимания?':filter==='finance'?'Кто должен деньги?':'Что сделать сегодня?');
+   const label=add(body,'label');label.className='field';add(label,'span','Показать');const select=add(label,'select');select.dataset.assistantFilter='';for(const [key,title] of [['all','Все подсказки'],['orders','Заказы и планы'],['finance','Планы платежей']])select.add(new Option(title,key));select.value=filter;select.onchange=()=>{filter=select.value;render()};
+   if(filter==='finance'){add(body,'p','Подтверждённая задолженность: нет данных. Предварительные даты не означают долг.');btn(body,'Открыть планы платежей','assistantFinance',()=>section('finance'))}
    if(!agenda){add(body,'p','Очередь недоступна. Обновите данные.');return}
    add(body,'p','Дата Мелеуза: '+agenda.today);
-   add(body,'p',agenda.complete?'Подсказок: '+agenda.totalTasks:'Известных подсказок: '+agenda.knownTasks+' · часть данных недоступна').dataset.assistantCount='';
-   for(const [key,s] of Object.entries(agenda.sources))if(s.status!=='available')add(body,'p',sources[key]+': нет данных');
+   const matches=key=>filter==='all'||filter==='orders'&&key!=='sales'||filter==='finance'&&key==='finance';
+   const tasks=agenda.tasks.filter(t=>matches(t.source)),visibleSources=Object.entries(agenda.sources).filter(([key])=>matches(key)),complete=visibleSources.every(([,s])=>s.status==='available');
+   add(body,'p',complete?'Подсказок: '+tasks.length:'Известных подсказок: '+tasks.length+' · часть данных недоступна').dataset.assistantCount='';
+   for(const [key,s] of visibleSources)if(s.status!=='available')add(body,'p',sources[key]+': нет данных');
    for(const [key,label] of Object.entries(groups)){
-    const rows=agenda.tasks.filter(t=>t.group===key);if(!rows.length)continue;add(body,'h3',label);
+    const rows=tasks.filter(t=>t.group===key);if(!rows.length)continue;add(body,'h3',label);
     for(const t of rows){const c=add(body,'section');c.className='kd-v2-card';c.dataset.assistantTask=t.key;add(c,'b',t.label);add(c,'p',sources[t.source]+(t.dueDate?' · '+t.dueDate:''));add(c,'p',t.detail);btn(c,'Открыть источник','assistantOpenSource',()=>go(t.source,t.recordId))}
    }
-   if(agenda.complete&&!agenda.tasks.length)add(body,'p','Нет подсказок по имеющимся локальным черновикам.');
+   if(complete&&!tasks.length)add(body,'p','Нет подсказок по имеющимся локальным черновикам.');
    return;
   }
   if(tab==='personal'){
