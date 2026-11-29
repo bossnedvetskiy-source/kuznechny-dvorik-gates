@@ -259,6 +259,23 @@ jobs:
           npx playwright test tests/surveyor-v2-phone.spec.js --workers=1
           echo '### KD 2.0 phone preview: /kd-v2/ (synthetic local data only)' >> "$GITHUB_STEP_SUMMARY"
 
+      # Standalone UX review, not a replacement of the KD v2 phone application.
+      - name: Include isolated workspace design prototype
+        shell: bash
+        env:
+          KD_DESIGN_SHA: 'b1ba5cb19adc8a62b272096276420a4cf4103e69'
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dev
+          git fetch --no-tags --depth=1 origin "$KD_DESIGN_SHA"
+          mkdir -p _site/kd-design
+          git show "$KD_DESIGN_SHA:docs/prototypes/kd-workspace/index.html" > _site/kd-design/index.html
+          test -s _site/kd-design/index.html
+          grep -Fq "connect-src 'none'" _site/kd-design/index.html
+          grep -Fq "kd-workspace-prototype-20261129-v1" _site/kd-design/index.html
+          grep -Fq "noindex,nofollow,noarchive" _site/kd-design/index.html
+          echo '### Design-only review: /kd-design/ (synthetic local data, no API)' >> "$GITHUB_STEP_SUMMARY"
+
       - name: Verify dev mirrors production frontend
         shell: bash
         run: |
