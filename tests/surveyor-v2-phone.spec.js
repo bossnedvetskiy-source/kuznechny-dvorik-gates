@@ -303,6 +303,10 @@ test('phone single order lifecycle and assistant survive cold offline start afte
   const contact=ra.locator('[data-assistant-task]').filter({hasText:'Учебный звонок'});await expect(contact).toHaveCount(1);await contact.locator('[data-assistant-open-source]').click();
   const rs=restored.locator('[data-sales-board]');await expect(rs.locator('[data-sales-field="description"]')).toHaveValue('Учебная сквозная заявка');await rs.locator('[data-sales-field="nextContactDate"]').fill('2099-12-31');await rs.locator('[data-sales-save]').click();await expect(rs.locator('[data-sales-record]')).toHaveAttribute('data-sales-record',id);await rs.locator('[data-sales-close]').click();
   await expect(ra.locator('[data-assistant-filter]')).toHaveValue('all');await expect(ra.locator('[data-assistant-task]').filter({hasText:'Проверить допуск в производство'})).toHaveCount(1);await expect(contact).toHaveCount(0);
+  await ra.locator('[data-assistant-filter]').selectOption('orders');
+  const release=ra.locator('[data-assistant-task]').filter({hasText:'Проверить допуск в производство'});await expect(release).toHaveCount(1);await release.locator('[data-assistant-open-source]').click();
+  const restoredOrder=restored.locator('[data-order-board]');await expect(restoredOrder).toContainText('Производство: заблокировано');await expect(restoredOrder).toContainText('2099-12-31');
+  await restored.keyboard.press('Escape');await expect(ra.locator('[data-assistant-filter]')).toHaveValue('orders');await expect(release).toHaveCount(1);
   await ra.locator('[data-assistant-tab="personal"]').click();const rt=ra.locator('[data-manual-task]');await expect(rt).toContainText('Учебная личная задача');await rt.locator('[data-manual-toggle]').click();await expect(rt).toContainText('Завершена');
   await ra.locator('[data-assistant-tab="analytics"]').click();await expect(ra).toContainText('Чистая прибыль');await expect(ra).toContainText('Нет данных');await ra.locator('[data-assistant-close]').click();
   const saved=await restored.evaluate(async()=>{
