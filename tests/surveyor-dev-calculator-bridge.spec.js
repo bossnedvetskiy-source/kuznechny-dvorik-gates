@@ -711,11 +711,20 @@ test('DEV resume opens the exact cached surveyor shell offline',async({page,cont
     const keys=await caches.keys();
     return Boolean(registration?.active&&navigator.serviceWorker.controller&&keys.some(k=>k.startsWith('kuzdvor-dev-offline-')&&k.endsWith('-shell'))&&await caches.match(scope,{ignoreSearch:true}));
   }),{timeout:30000}).toBe(true);
+  // A stale query-key response must not win over the canonical precached shell.
+  await page.evaluate(async surveyId=>{
+    const key=(await caches.keys()).find(k=>k.startsWith('kuzdvor-dev-offline-')&&k.endsWith('-shell'));
+    const cache=await caches.open(key);
+    const url=new URL('/kuznechny-dvorik-gates/dev-tools/',location.origin);
+    url.searchParams.set('resumeSurvey',surveyId);
+    await cache.put(url.href,new Response('<html><body>STALE RESUME</body></html>',{headers:{'content-type':'text/html; charset=utf-8'}}));
+  },id);
   await context.setOffline(true);
   try{
     await page.goto('/kuznechny-dvorik-gates/dev-tools/?resumeSurvey='+encodeURIComponent(id),{waitUntil:'domcontentloaded'});
     await expect(page.locator('#surveyDetailsDialog')).toBeVisible({timeout:20000});
     await expect(page.locator('#surveyDetailsContent')).toContainText('Тест возврата без сети');
+    await expect(page.locator('body')).not.toContainText('STALE RESUME');
     await expect(page).toHaveURL(/dev-tools\/\?resumeSurvey=sv_/);
   }finally{await context.setOffline(false)}
 });

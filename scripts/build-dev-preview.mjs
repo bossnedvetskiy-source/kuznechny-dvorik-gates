@@ -709,24 +709,41 @@ const surveyorTestFetchNeedle = "self.addEventListener('fetch',event=>{\n  const
 const surveyorTestFetchReplacement = surveyorTestFetchNeedle + `\n  // The un-gated test PWA has its own worker. V2 uses the shared root worker\n  // so its links to gates / fence / canopy remain available without internet.\n  if(url.pathname==='${BASE}/${SURVEYOR_TEST_DIR}'||url.pathname.startsWith('${BASE}/${SURVEYOR_TEST_DIR}/'))return;`;
 if (!devSw.includes(surveyorTestFetchNeedle)) throw new Error('DEV service worker fetch handler not found');
 devSw = devSw.replace(surveyorTestFetchNeedle, surveyorTestFetchReplacement);
-// A calculator return is a navigation to an unchanged shell with dynamic
-// resumeSurvey state in the URL. Prefer the exact, current-build precache for
-// this route; do not await writing a cloned navigation response or fall back
-// to the public catalog. This also works during offline calculator returns.
+// DEV calculator return: serve a fresh, same-origin HTML response while
+// online; offline use ONLY the canonical current-build shell. Do not return
+// a cached Response with another navigation URL, or await a cache write.
+// The comparative worker test isolates this path; regression must prove it.
 const devResumeNeedle = "if(request.method!=='GET')return;\n  if(request.mode==='navigate'){";
 const devResumeReplacement = `if(request.method!=='GET')return;
   if(request.mode==='navigate' && url.searchParams.has('resumeSurvey') &&
       ${JSON.stringify([BASE+'/'+DEV_TOOLS_DIR+'/',BASE+'/'+DEV_TOOLS_FRESH_DIR+'/',BASE+'/'+SURVEYOR_V2_DIR+'/'])}.includes(url.pathname)){
     event.respondWith((async()=>{
-      const cache=await caches.open(SHELL_CACHE);
-      const shell=await cache.match(url.pathname,{ignoreSearch:true});
-      if(shell)return shell;
       const controller=new AbortController();
       const timer=setTimeout(()=>controller.abort(),8000);
+      // Create a new document response: the browser keeps the requested
+      // resume URL and never inherits an old cached response URL or body stream.
+      async function documentResponse(response){
+        if(!response?.ok||!/^text\\/html(?:;|$)/i.test(response.headers.get('content-type')||''))return null;
+        const bytes=await response.arrayBuffer();
+        const headers=new Headers(response.headers);
+        headers.delete('content-encoding');headers.delete('content-length');
+        headers.delete('transfer-encoding');headers.set('cache-control','no-store');
+        return new Response(bytes,{status:200,headers});
+      }
       try{
-        const response=await fetch(new Request(request,{cache:'no-store',signal:controller.signal}));
-        if(response.ok)return response;
+        // Ordinary same-origin GET, not the browser's original navigate Request.
+        if(self.navigator.onLine!==false){
+          const response=await fetch(url.href,{cache:'no-store',credentials:'same-origin',signal:controller.signal,redirect:'error'});
+          const fresh=await documentResponse(response);
+          if(fresh)return fresh;
+        }
       }catch{}finally{clearTimeout(timer)}
+      try{
+        const cache=await caches.open(SHELL_CACHE);
+        const canonical=new URL(url.pathname,self.location.origin).href;
+        const shell=await documentResponse(await cache.match(canonical));
+        if(shell)return shell;
+      }catch{}
       return new Response('Не удалось открыть замер. Расчёт сохранён локально. Повторите открытие приложения.',{status:503,headers:{'content-type':'text/plain; charset=utf-8'}});
     })());
     return;
