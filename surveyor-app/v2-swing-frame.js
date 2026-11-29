@@ -51,6 +51,50 @@ export function swingFramePlan(input={}){
     accessories:{hinges:state.hinges?leaves.length*2:0,lock:state.lock&&wicket?1:0,bolts:state.bolts&&gate?1:0,posts:state.posts?(gate&&wicket?3:2):0},
     paint:state.paint,configuration:state};
 }
+// Stage 3: one read-only dimension projection of the existing calculation.
+ // No axis-to-axis conversion, no inferred distribution of the gap, no
+ // fabrication profile cuts or assumed placement of the embedded wicket.
+export function swingDimensionModel(input={}){
+  const p=swingFramePlan(input);
+  if(p.errors.length)throw Error(p.errors.join(' '));
+  const c=p.configuration,leaves=p.leaves.map((l,i)=>({kind:l.kind,index:i+1,widthMm:l.width,heightMm:l.height}));
+  const gates=leaves.filter(l=>l.kind==='gate'),wicket=leaves.find(l=>l.kind==='wicket'||l.kind==='embeddedWicket');
+  const openings=[];
+  if(gates.length)openings.push({kind:'gate',clearMm:Number(c.gateWidthMm),leafWidthSumMm:gates.reduce((n,l)=>n+l.widthMm,0),totalGapMm:Number(c.gateWidthMm)-gates.reduce((n,l)=>n+l.widthMm,0)});
+  if(wicket)openings.push({kind:wicket.kind,clearMm:Number(c.wicketWidthMm),leafWidthSumMm:wicket.widthMm,totalGapMm:Number(c.wicketWidthMm)-wicket.widthMm});
+  return {version:1,unit:'mm',status:'preliminary',canReleaseProduction:false,profile:c.profile,gapMode:c.gapMode,leaves,openings};
+}
+export function mountSwingDimensionSheet(root,input){
+  root.replaceChildren();
+  try{
+    const model=swingDimensionModel(input);
+    const note=document.createElement('p');note.className='kd-v2-note';note.textContent='Предварительный вид спереди, мм. Без монтажной раскладки зазоров, внутреннего каркаса и раскроя. Не для производства.';
+    root.append(note);
+    const labels={gate:'Ворота',wicket:'Калитка',embeddedWicket:'Встроенная калитка'};
+    const fmt=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1}).format(n);
+    for(const o of model.openings){
+      const p=document.createElement('p');p.dataset.swingOpening=o.kind;
+      p.textContent=labels[o.kind]+': проём '+fmt(o.clearMm)+' мм · сумма ширин полотен '+fmt(o.leafWidthSumMm)+' мм · суммарная разница '+fmt(o.totalGapMm)+' мм';
+      root.append(p);
+    }
+    for(const leaf of model.leaves){
+      const figure=document.createElement('figure');figure.style.cssText='margin:8px 0 12px;max-width:420px';figure.dataset.swingDimensionLeaf=String(leaf.index);
+      const caption=document.createElement('figcaption');caption.textContent=(leaf.kind==='gate'?'Створка '+leaf.index:labels[leaf.kind])+' · '+fmt(leaf.widthMm)+' × '+fmt(leaf.heightMm)+' мм';
+      caption.style.cssText='font-weight:600;margin:0 0 4px';figure.append(caption);
+      const scale=Math.min(230/leaf.widthMm,130/leaf.heightMm),w=leaf.widthMm*scale,h=leaf.heightMm*scale;
+      const x=(360-w)/2-12,y=(230-h)/2+5,b=y+h,r=x+w,dimY=y-23,dimX=r+24;
+      const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+      svg.setAttribute('viewBox','0 0 360 230');svg.setAttribute('role','img');svg.setAttribute('aria-label',caption.textContent);
+      svg.style.cssText='display:block;width:100%;height:auto;max-width:420px;background:white;stroke:none';
+      const node=(tag,attrs,text)=>{const el=document.createElementNS(svg.namespaceURI,tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));if(text!==undefined)el.textContent=text;svg.append(el)};
+      node('rect',{x,y,width:w,height:h,fill:'#f5f5f5',stroke:'#000','stroke-width':2});
+      node('path',{d:'M'+x+' '+(y-4)+'V'+(dimY-5)+' M'+r+' '+(y-4)+'V'+(dimY-5)+' M'+x+' '+dimY+'H'+r+' M'+(x-4)+' '+(dimY+4)+'l8 -8 M'+(r-4)+' '+(dimY+4)+'l8 -8 M'+(r+4)+' '+y+'H'+(dimX+5)+' M'+(r+4)+' '+b+'H'+(dimX+5)+' M'+dimX+' '+y+'V'+b+' M'+(dimX-4)+' '+(y+4)+'l8 -8 M'+(dimX-4)+' '+(b+4)+'l8 -8',stroke:'#000','stroke-width':1,fill:'none'});
+      node('text',{x:(x+r)/2,y:dimY-6,'text-anchor':'middle','font-size':12,fill:'#000',stroke:'none'},fmt(leaf.widthMm));
+      node('text',{x:dimX+14,y:(y+b)/2,'text-anchor':'middle','font-size':12,fill:'#000',stroke:'none',transform:'rotate(-90 '+(dimX+14)+' '+((y+b)/2)+')'},fmt(leaf.heightMm));
+      figure.append(svg);root.append(figure);
+    }
+  }catch(error){const p=document.createElement('p');p.setAttribute('role','status');p.textContent='Эскиз недоступен: '+error.message;root.append(p)}
+}
 const num=(k,title)=>'<label><span>'+title+'</span><input type="number" min="1" step="1" inputmode="numeric" data-swing-field="'+k+'"></label>';
 const check=(k,title)=>'<label class="kd-product-check"><input type="checkbox" data-swing-field="'+k+'"><span>'+title+'</span></label>';
 const fmt=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(n);

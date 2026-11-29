@@ -1962,6 +1962,18 @@ async function openSurveyDetails(id, {openExtra=false} = {}) {
     root.innerHTML='<div class="kd-v2-saved"><div class="notice notice-lock">Тестовый черновик · цены не подтверждены</div><section class="v3-survey-head"><div class="v3-address"><b>'+escapeHtml(survey.address||'Без адреса')+'</b></div><div class="v3-survey-meta">'+escapeHtml(survey.clientName||'Без клиента')+' '+escapeHtml(survey.clientPhone||'')+'</div></section><section class="details-section"><h3>Изделия · '+q.count+'</h3><div data-saved-basket-lines></div><p>Итог сметы не рассчитан</p><button class="btn btn-primary btn-block" type="button" data-restore-basket>Редактировать смету</button></section></div>';
     const list=root.querySelector('[data-saved-basket-lines]');
     for(const row of q.lines){const p=document.createElement('div');p.dataset.savedBasketLine=row.id;const title=document.createElement('b');title.textContent=PRODUCT_TYPES.find(x=>x.id===row.kind)?.label||'Изделие';const description=document.createElement('small');description.textContent=row.summary||row.error||'Уточнить изделие';p.append(title,description);list.append(p)}
+    // Geometry is a projection of stored inputs, never a second editable copy.
+    const frames=survey.configuration.basketDraft.items.filter(row=>row.kind==='frames');
+    if(frames.length){
+      const {mountSwingDimensionSheet}=await import('./v2-swing-frame.js');
+      for(const row of frames){
+        const details=document.createElement('details');details.className='details-section';details.dataset.savedSwingDrawing=row.id;
+        const summary=document.createElement('summary');summary.textContent='Размерный эскиз · каркас';
+        const content=document.createElement('div');details.append(summary,content);
+        details.addEventListener('toggle',()=>{if(details.open&&!content.childElementCount)mountSwingDimensionSheet(content,row.draft)});
+        root.querySelector('.kd-v2-saved').append(details);
+      }
+    }
     root.querySelector('[data-restore-basket]').disabled=survey.createdBy!==currentUser?.id||!v2Home||API_ENABLED;
     root.querySelector('[data-restore-basket]').onclick=()=>restoreV2Basket(survey.id);
     const prep=document.createElement('details');prep.className='details-section';const title=document.createElement('summary');title.textContent='Комплектация';const content=document.createElement('div');content.dataset.basketProposal='';prep.append(title,content);root.querySelector('.kd-v2-saved').append(prep);

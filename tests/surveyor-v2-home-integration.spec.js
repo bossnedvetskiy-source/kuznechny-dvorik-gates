@@ -1600,3 +1600,41 @@ test('offline multi-item basket and unapplied edit recover after session storage
   expect(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('kd-v2-basket-recovery-v2:')))).toEqual([]);
  }finally{await context.setOffline(false)}
 });
+
+
+test('stage 3 swing dimensions use calculated leaves, preserve clear openings and never release production',async({page})=>{
+ await login(page,'zamer');
+ const result=await page.evaluate(async()=>{
+  const {swingDimensionModel,swingFramePlan}=await import('./v2-swing-frame.js');
+  const inputs=[{}, {gapMode:'excel',gateWidthMm:3651}, {product:'gate',gateWidthMm:3350}, {product:'wicket',wicketWidthMm:950},{wicketType:'builtIn',profile:'60x40x2',gapMode:'excel',gateWidthMm:3400,wicketHeightMm:1700}];
+  const models=inputs.map(input=>({model:swingDimensionModel(input),leaves:swingFramePlan(input).leaves}));
+  let rejected=false;try{swingDimensionModel({gateWidthMm:0})}catch{rejected=true}
+  return {models,rejected};
+ });
+ expect(result.rejected).toBe(true);
+ for(const {model,leaves} of result.models){
+  expect(model.unit).toBe('mm');expect(model.canReleaseProduction).toBe(false);
+  expect(model.leaves.map(l=>[l.kind,l.widthMm,l.heightMm])).toEqual(leaves.map(l=>[l.kind,l.width,l.height]));
+  for(const o of model.openings)expect(o.leafWidthSumMm+o.totalGapMm).toBe(o.clearMm);
+ }
+ expect(result.models[0].model.leaves.map(l=>l.widthMm)).toEqual([1670,1670,960]);
+ expect(result.models[0].model.openings.map(o=>o.totalGapMm)).toEqual([60,40]);
+ expect(result.models[1].model.leaves[0].widthMm).toBe(1815.5);
+ expect(result.models[1].model.openings[0].totalGapMm).toBe(20);
+ expect(result.models[4].model.openings.map(o=>o.kind)).toEqual(['gate','embeddedWicket']);
+ const home=page.locator('#v2HomeScreen');
+ await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="frames"]').click();
+ await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+ const dialog=page.locator('#surveyDetailsDialog');
+ await dialog.locator('[data-saved-swing-drawing] summary').click();
+ await expect(dialog.locator('[data-swing-opening="gate"]')).toContainText('3 400');
+ await expect(dialog.locator('[data-swing-dimension-leaf]').first()).toContainText('1 670');
+ await expect(dialog.locator('[data-swing-dimension-leaf] svg')).toHaveCount(3);
+ await dialog.locator('[data-restore-basket]').click();
+ await home.locator('[data-basket-edit]').first().click();await home.locator('[data-swing-field="gateWidthMm"]').fill('3700');
+ await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+ await dialog.locator('[data-saved-swing-drawing] summary').click();
+ await expect(dialog.locator('[data-swing-opening="gate"]')).toContainText('3 700');
+ await expect(dialog.locator('[data-swing-dimension-leaf]').first()).toContainText('1 820');
+ await expect(dialog.locator('[data-saved-basket-line]')).toHaveCount(1);
+});
