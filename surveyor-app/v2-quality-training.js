@@ -1,4 +1,4 @@
-import {financeBusinessDate} from './v2-finance-training.js';
+import {financeBusinessDate} from './v2-business-date.js';
 // Isolated training only. No live order identifiers, customer contact or message transport.
 const CASES=Object.freeze(['training-gate-1','training-fence-1']);
 const types=Object.freeze(['geometry','coating','hardware','installation','other']);

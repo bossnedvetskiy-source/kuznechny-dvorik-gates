@@ -1,5 +1,5 @@
 import {normalizeSalesDraft} from './v2-sales-draft.js';
-import {financeBusinessDate} from './v2-finance-training.js';
+import {financeBusinessDate} from './v2-business-date.js';
 
 // Current-source cohort of internal drafts; never recognized sales or ROI.
 const validId=v=>typeof v==='string'&&/^[a-zA-Z0-9:_-]{1,160}$/.test(v);
