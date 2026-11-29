@@ -1605,7 +1605,7 @@ test('offline multi-item basket and unapplied edit recover after session storage
   await home.locator('[data-basket-add]').click();await expect(home.locator('[data-basket-line]').first()).toContainText('3,75');
   expect((await read()).id).toBe(before.id);await home.locator('[data-basket-save]').click();
   await expect(page.locator('#surveyDetailsDialog [data-saved-basket-line]')).toHaveCount(2);
-  await expect(page.locator('#surveyDetailsDialog')).toContainText('3750');
+  await expect(page.locator('#surveyDetailsDialog')).toContainText('3,75 × 1,8 м');
   expect(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('kd-v2-basket-recovery-v2:')))).toEqual([]);
  }finally{await context.setOffline(false)}
 });
