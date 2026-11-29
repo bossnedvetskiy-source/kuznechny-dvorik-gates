@@ -311,7 +311,7 @@ test('v2 local quick draft survives reload, reset and explicit logout without cr
   await open();
   await expect(width).toHaveValue('4100');
   page.once('dialog',dialog=>dialog.accept());
-  await home.locator('[data-product-reset]').click();
+  await home.locator('[data-editor-clear]').click();
   await expect(width).toHaveValue('4000');
   await width.fill('4250');
   await page.locator('#profileBtn').click();
@@ -1481,4 +1481,57 @@ test('seven input drafts recover without session storage and logout clears them'
   await page.locator('#logoutBtn').click();
   await expect(page.locator('#loginView')).toBeVisible();
   expect(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('kd-v2-editor-recovery-v1:')))).toEqual([]);
+});
+
+
+test('clear calculation resets all seven new editor types, including saved recovery',async({page})=>{
+ test.setTimeout(90000);await login(page,'zamer');const home=page.locator('#v2HomeScreen');
+ const cases=[
+ ['sliding','[data-product-field="widthMm"]','4200','4000','[data-product-back]'],
+ ['frames','[data-swing-field="gateWidthMm"]','3500','3400','[data-swing-back]'],
+ ['artGates','[data-art-field="gateWidthMm"]','3800',null,'[data-art-back]'],
+ ['artFences','[data-art-fence-field="count"]','3','1','[data-art-fence-back]'],
+ ['pickets','[data-picket-field="lengthMm"]','13500','12000','[data-picket-back]'],
+ ['profileFence','[data-profile-field="lengthMm"]','14000','12000','[data-profile-back]'],
+ ['canopy','[data-canopy-field="coverage"]','Профнастил',null,'[data-canopy-back]']
+ ];
+ await home.locator('[data-v2-action="catalog"]').click();
+ for(const [kind,selector,value,initial,back] of cases){
+  await home.locator('[data-v2-action="'+kind+'"]').click();
+  if(kind==='artGates')await home.locator('[data-art-article="Арт.6"]').click();
+  const field=home.locator(selector);const baseline=initial??(kind==='artGates'?null:await field.inputValue());
+  if(kind==='canopy')await field.selectOption(value);else await field.fill(value);
+  if(kind==='pickets')await home.locator('[data-picket-side="Б"]').click();
+  page.once('dialog',d=>d.accept());await home.locator('[data-editor-clear]').click();
+  if(kind==='artGates')await expect(home.locator('[data-art-selection]')).toBeHidden();else await expect(field).toHaveValue(baseline);
+  if(kind==='pickets')await expect(home.locator('[data-picket-side="Б"]')).toContainText('+');
+  await home.locator(back).click();
+ }
+ await page.reload();await expect(home).toBeVisible();
+ await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="sliding"]').click();
+ await expect(home.locator('[data-product-field="widthMm"]')).toHaveValue('4000');
+ await expect(home.locator('[data-editor-clear]')).toBeVisible();
+});
+
+test('clearing a basket preserves saved object and creates independent next identity',async({page})=>{
+ await login(page,'zamer');const home=page.locator('#v2HomeScreen'),dialog=page.locator('#surveyDetailsDialog');
+ await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="frames"]').click();
+ await home.locator('[data-swing-field="gateWidthMm"]').fill('3700');await home.locator('[data-basket-add]').click();
+ await home.locator('[data-basket-save]').click();await expect(dialog.locator('[data-saved-basket-line]')).toContainText('3700');
+ await dialog.locator('[data-restore-basket]').click();
+ await home.locator('[data-basket-edit]').first().click();
+ page.once('dialog',d=>d.accept());await home.locator('[data-editor-clear]').click();
+ await home.locator('[data-swing-back]').click();await expect(home.locator('[data-basket-line]')).toContainText('3700');
+ page.once('dialog',d=>d.dismiss());await home.locator('[data-basket-clear]').click();
+ await expect(home.locator('[data-basket-line]')).toHaveCount(1);
+ page.once('dialog',d=>d.accept());await home.locator('[data-basket-clear]').click();
+ await expect(home.locator('[data-basket-line]')).toHaveCount(0);await expect(home.locator('[data-basket-save]')).toHaveCount(0);
+ await page.reload();await expect(home).toBeVisible();await home.locator('[data-v2-action="basket"]').click();
+ await expect(home.locator('[data-basket-line]')).toHaveCount(0);
+ await home.locator('[data-basket-back]').click();await home.locator('[data-v2-action="frames"]').click();
+ await home.locator('[data-swing-field="gateWidthMm"]').fill('3900');await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+ await expect(dialog.locator('[data-saved-basket-line]')).toContainText('3900');
+ await page.locator('#closeDetailsBtn').click();await page.locator('.kd-v2-nav[data-screen="surveys"]').click();
+ await expect(page.locator('#surveyList .survey-card')).toHaveCount(2);
+ await expect(page.locator('#surveyList')).toContainText('3700');await expect(page.locator('#surveyList')).toContainText('3900');
 });

@@ -46,7 +46,7 @@ export function basketSummary(items){
  const lines=items.map(row=>{try{return {id:row.id,...basketLine(row.kind,row.draft)}}catch(e){return {id:row.id,kind:row.kind,error:e.message,referenceRub:null,priceStatus:'unconfirmed'}}});
  return {lines,count:lines.length,unpriced:lines.filter(r=>r.referenceRub===null).length,unconfirmed:lines.length,referenceSubtotal:lines.reduce((n,r)=>n+(r.referenceRub??0),0),total:null};
 }
-export function mountBasket(root,items,{onBack,onEdit,onRemove}={}){
+export function mountBasket(root,items,{onBack,onEdit,onRemove,onClear}={}){
  const q=basketSummary(items),money=n=>new Intl.NumberFormat('ru-RU').format(n)+' ₽';
  root.innerHTML='<section class="kd-product-editor"><button type="button" class="kd-v2-action" data-basket-back>+ Добавить изделие</button><h3>Черновик сметы</h3><p class="kd-v2-note">Тестовый черновик · без подтверждённых цен</p><div data-basket-lines></div><div class="kd-v2-card" data-basket-total role="status"></div></section>';
  const list=root.querySelector('[data-basket-lines]');
@@ -67,4 +67,5 @@ export function mountBasket(root,items,{onBack,onEdit,onRemove}={}){
  const total=root.querySelector('[data-basket-total]');
  total.textContent='Позиций: '+q.count+' · Без цены: '+q.unpriced+'. '+(q.referenceSubtotal?'Ориентир: '+money(q.referenceSubtotal)+'. ':'')+'Итог сметы не рассчитан.';
  root.querySelector('[data-basket-back]').onclick=()=>onBack?.();
+ if(q.count&&onClear){const clear=document.createElement('button');clear.type='button';clear.className='kd-v2-action kd-v2-clear';clear.dataset.basketClear='';clear.textContent='Очистить смету';clear.onclick=onClear;root.querySelector('section').append(clear)}
 }
