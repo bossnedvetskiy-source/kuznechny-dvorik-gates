@@ -1955,14 +1955,15 @@ async function openSurveyDetails(id, {openExtra=false} = {}) {
   $('#detailsNumber').textContent = displaySurveyNumber(survey);
   if(isV2BasketSurvey(survey)){
     const {basketSummary}=await import('./v2-basket.js');
+    const {PRODUCT_TYPES}=await import('./v2-product-editor.js');
     const q=basketSummary(survey.configuration.basketDraft.items);
     const root=$('#surveyDetailsContent');
-    root.innerHTML='<div class="notice notice-lock">Локальный черновик · не заказ, не коммерческое предложение. Цены не подтверждены.</div><section class="v3-survey-head"><div class="v3-address"><span>Объект</span><b>'+escapeHtml(survey.address||'Адрес не указан')+'</b></div><div class="v3-survey-meta">'+escapeHtml(survey.clientName||'Клиент не выбран')+' '+escapeHtml(survey.clientPhone||'')+'</div></section><section class="details-section"><h3>Изделия черновика</h3><div data-saved-basket-lines></div><p>Итог сметы не рассчитан</p><button class="btn btn-primary btn-block" type="button" data-restore-basket>Открыть в редакторе</button></section>';
+    root.innerHTML='<div class="kd-v2-saved"><div class="notice notice-lock">Тестовый черновик · цены не подтверждены</div><section class="v3-survey-head"><div class="v3-address"><b>'+escapeHtml(survey.address||'Без адреса')+'</b></div><div class="v3-survey-meta">'+escapeHtml(survey.clientName||'Без клиента')+' '+escapeHtml(survey.clientPhone||'')+'</div></section><section class="details-section"><h3>Изделия · '+q.count+'</h3><div data-saved-basket-lines></div><p>Итог сметы не рассчитан</p><button class="btn btn-primary btn-block" type="button" data-restore-basket>Редактировать смету</button></section></div>';
     const list=root.querySelector('[data-saved-basket-lines]');
-    for(const row of q.lines){const p=document.createElement('p');p.dataset.savedBasketLine=row.id;p.textContent=row.summary||row.error||'Уточнить изделие';list.append(p)}
+    for(const row of q.lines){const p=document.createElement('div');p.dataset.savedBasketLine=row.id;const title=document.createElement('b');title.textContent=PRODUCT_TYPES.find(x=>x.id===row.kind)?.label||'Изделие';const description=document.createElement('small');description.textContent=row.summary||row.error||'Уточнить изделие';p.append(title,description);list.append(p)}
     root.querySelector('[data-restore-basket]').disabled=survey.createdBy!==currentUser?.id||!v2Home||API_ENABLED;
     root.querySelector('[data-restore-basket]').onclick=()=>restoreV2Basket(survey.id);
-    const prep=document.createElement('details');prep.className='details-section';const title=document.createElement('summary');title.textContent='Подготовка комплектации для предложения';const content=document.createElement('div');content.dataset.basketProposal='';prep.append(title,content);root.append(prep);
+    const prep=document.createElement('details');prep.className='details-section';const title=document.createElement('summary');title.textContent='Комплектация';const content=document.createElement('div');content.dataset.basketProposal='';prep.append(title,content);root.querySelector('.kd-v2-saved').append(prep);
     const {mountProposalPreparation}=await import('./v2-proposal-preparation.js');
     mountProposalPreparation(content,survey.configuration.basketDraft.items);
 
