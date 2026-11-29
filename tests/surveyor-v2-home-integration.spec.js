@@ -2684,3 +2684,27 @@ test('owner training shop floor assigns, rejects, accepts and restores tasks off
   await expect(board).toContainText('реальные задания заблокированы');
  }finally{await context.setOffline(false)}
 });
+
+
+test('v2 legacy canopy calculation cannot expose production release or old job entry',async({page})=>{
+ await login(page,'admin');const home=page.locator('#v2HomeScreen');
+ await home.locator('[data-v2-action="ruler"]').click();
+ await page.locator('.kd-v2-nav[data-screen="surveys"]').click();
+ await page.locator('#newSurveyBtn').click();await page.locator('#saveSurveyBtn').click();
+ await expect(page.locator('#surveyDetailsDialog')).toBeVisible();
+ await page.evaluate(async()=>{
+  const db=await new Promise((ok,err)=>{const r=indexedDB.open('kd-surveyor-stage1');r.onsuccess=()=>ok(r.result);r.onerror=()=>err(r.error)});
+  const survey=await new Promise((ok,err)=>{const r=db.transaction('surveys').objectStore('surveys').getAll();r.onsuccess=()=>ok(r.result[0]);r.onerror=()=>err(r.error)});
+  const now=new Date().toISOString();
+  survey.configuration={...survey.configuration,calculations:[{id:'calc_canopy',type:'canopy',title:'Учебный арочный навес',total:40000,updatedAt:now,estimateRole:'included',payload:{configuration:{canopy:{input:{farmType:'Арочный',trussType:'Треугольная',widthPostsM:3,lengthM:5,coverage:'Поликарбонат',postsNeeded:true,delivery:1000}}},deliveryPending:false}}],productionJobs:[{version:1,type:'canopy',calculationId:'calc_canopy',sourceUpdatedAt:now}]};
+  await new Promise((ok,err)=>{const tx=db.transaction('surveys','readwrite');tx.oncomplete=ok;tx.onabort=()=>err(tx.error);tx.objectStore('surveys').put(survey)});db.close();
+ });
+ await page.locator('#closeDetailsBtn').click();await page.locator('.survey-card').first().click();
+ const detail=page.locator('#surveyDetailsDialog');await expect(detail.locator('.canopy-production-state')).toHaveText('КД 2.0 · выпуск ТЗ заблокирован до проверенного договора');
+ await expect(detail.locator('[data-send-canopy-production],[data-open-canopy-production]')).toHaveCount(0);
+ const jobs=await page.evaluate(async()=>{
+  const db=await new Promise((ok,err)=>{const r=indexedDB.open('kd-surveyor-stage1');r.onsuccess=()=>ok(r.result);r.onerror=()=>err(r.error)});
+  const rows=await new Promise((ok,err)=>{const r=db.transaction('surveys').objectStore('surveys').getAll();r.onsuccess=()=>ok(r.result);r.onerror=()=>err(r.error)});db.close();return rows[0].configuration.productionJobs;
+ });
+ expect(jobs).toHaveLength(1);expect(jobs[0]).toMatchObject({calculationId:'calc_canopy',version:1});
+});

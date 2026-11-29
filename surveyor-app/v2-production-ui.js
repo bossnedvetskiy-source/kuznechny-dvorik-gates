@@ -3,7 +3,7 @@ const roles={owner:'Руководитель',welder:'Сварщик',painter:'�
 const states={waiting:'Ожидает назначения',assigned:'Назначено',working:'В работе',completed:'На приёмке',accepted:'Принято',blocked:'Остановлено'};
 const scenarios={bare:'Каркас без покраски и монтажа',painted:'Каркас с покраской',installed:'Каркас с монтажом',complete:'Каркас с покраской и монтажом'};
 const actions={assign:'Назначить',start:'Начать',complete:'Передать на приёмку',accept:'Принять',return:'Вернуть на доработку',block:'Остановить',resume:'Продолжить'};
-export function mountProductionBoard(dialog,{store,orderStore,actor}){
+export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
  if(actor?.role!=='owner')throw Error('Цех недоступен');
  const add=(p,t,s)=>{const e=document.createElement(t);if(s!==undefined)e.textContent=s;p.append(e);return e};
  const button=(p,s,key,fn)=>{const e=add(p,'button',s);e.type='button';e.className='kd-v2-action';e.dataset[key]='';e.onclick=fn;return e};
@@ -37,7 +37,7 @@ export function mountProductionBoard(dialog,{store,orderStore,actor}){
   if(role==='owner'){
    const orders=add(body,'details');orders.dataset.productionBlockedOrders='';add(orders,'summary','Заказы без допуска · '+queue.length);
    if(!queue.length)add(orders,'p','Нет сохранённых заказов.');
-   for(const row of queue){const c=add(orders,'section');c.className='kd-v2-card';c.dataset.productionBlockedOrder=row.orderId;add(c,'b','Заказ · версия '+row.configurationRevision);add(c,'p','Изделий: '+(row.itemCount??'Не определено'));add(c,'p',row.reason)}
+   for(const row of queue){const c=add(orders,'section');c.className='kd-v2-card';c.dataset.productionBlockedOrder=row.orderId;add(c,'b','Заказ · версия '+row.configurationRevision);add(c,'p','Изделий: '+(row.itemCount??'Не определено'));add(c,'p',row.reason);if(typeof openOrder==='function'){const b=button(c,'Открыть заказ','productionOpenOrder',()=>{if(!busy)openOrder(row.orderId)});b.dataset.productionOrderId=row.orderId}}
   }
   add(body,'h3','Учебный маршрут');
   const roleSelect=select(body,'Учебная роль (не вход сотрудника)','productionRole',roles,role);
