@@ -1,9 +1,10 @@
-import {SALES_STAGES,salesContactState} from './v2-sales-draft.js';
+import {financeBusinessDate} from './v2-business-date.js';
+import {SALES_STAGES},salesContactState} from './v2-sales-draft.js';
 const stages={new:'Новая',contact:'Контакт',measurement:'Замер',proposalDraft:'Черновик КП',followUp:'Следующий контакт',lost:'Отказ'};
 const contact={overdue:'Просрочено',today:'Сегодня',planned:'Запланировано',unscheduled:'Без даты',closed:'Закрыта'};
 const priority={overdue:0,today:1,planned:2,unscheduled:3,closed:4};
-function localDate(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
-export function mountSalesBoard(dialog,{store,listLinks,openSurvey,createOrder}){
+function localDate(){return financeBusinessDate(new Date().toISOString())}
+export function mountSalesBoard(dialog,{store,listLinks,openSurvey,createOrder,initialId=null}){
  const add=(p,t,s)=>{const e=document.createElement(t);if(s!==undefined)e.textContent=s;p.append(e);return e};
  const button=(p,s,key,fn)=>{const e=add(p,'button',s);e.type='button';e.className='kd-v2-action';e.dataset[key]='';e.onclick=fn;return e};
  const root=add(dialog,'div');root.className='sheet kd-v2-sales';root.dataset.salesBoard='';
@@ -17,12 +18,12 @@ export function mountSalesBoard(dialog,{store,listLinks,openSurvey,createOrder})
  const body=add(root,'div');let records=[],links={clients:[],surveys:[]};
  const current=token=>dialog.isConnected&&token===epoch;
  const label=(id,rows)=>rows.find(r=>r.id===id)?.label||(id?'Связь недоступна':'Без клиента');
- async function load(){
+ async function load(id=null){
   const token=++epoch;editing=false;dirty=false;body.replaceChildren();status.textContent='Загрузка…';
   try{
    const [items,options]=await Promise.all([store.list(),listLinks()]);
    if(!current(token))return;
-   records=items;links=options;status.textContent='';renderList();
+   records=items;links=options;status.textContent='';const target=id?records.find(r=>r.id===id):null;if(target){edit(target);return}renderList();if(id)status.textContent='Заявка недоступна';
   }catch(e){if(current(token)){status.textContent=e.message;button(body,'Повторить','salesRetry',load)}}
  }
  function renderList(){
@@ -75,5 +76,5 @@ export function mountSalesBoard(dialog,{store,listLinks,openSurvey,createOrder})
   };
  }
  dialog.addEventListener('close',()=>{++epoch;dialog.remove()},{once:true});
- load();
+ load(initialId);
 }
