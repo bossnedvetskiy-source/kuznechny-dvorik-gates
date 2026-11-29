@@ -108,7 +108,7 @@ export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTarg
   const basketKey=userId?'kd-v2-basket-v1:'+String(userId):null;
   const durableKey=userId?'kd-v2-basket-recovery-v2:'+String(userId):null;
   const basketMetaKey=basketKey?basketKey+':meta':null;
-  let basket=[],basketOpen=false,editId=null,editDraft=null,pendingEdit=null,basketStorageError=false,basketId=crypto.randomUUID(),basketClientId='',basketSaving=false,editorSaving=false;
+  let basket=[],basketOpen=false,editId=null,editDraft=null,pendingEdit=null,basketStorageError=false,basketId=crypto.randomUUID(),basketClientId='',basketBaseUpdatedAt=null,basketSaving=false,editorSaving=false;
   let sitePlacements=[];
   let lastRaw=null;
   const validId=id=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id);
@@ -116,7 +116,7 @@ export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTarg
     try{
       if(!durableKey)throw Error('Нет хранилища');
       if(localStorage.getItem(durableKey)!==lastRaw)throw Error('Черновик изменён в другой вкладке');
-      const raw=basket.length?JSON.stringify({version:2,id:basketId,clientId:basketClientId,items:basket,edit:pendingEdit,sitePlacements}):null;
+      const raw=basket.length?JSON.stringify({version:2,id:basketId,clientId:basketClientId,baseUpdatedAt:basketBaseUpdatedAt,items:basket,edit:pendingEdit,sitePlacements}):null;
       if(raw===null)localStorage.removeItem(durableKey);
       else localStorage.setItem(durableKey,raw);
       lastRaw=raw;
@@ -140,6 +140,9 @@ export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTarg
       basket=rows;basketId=id;sitePlacements=recoveredPlacements;
       const client=saved?.clientId??meta?.clientId;
       basketClientId=typeof client==='string'?client:'';
+      const base=saved?.baseUpdatedAt??null;
+      if(base!==null&&(typeof base!=='string'||!Number.isFinite(Date.parse(base))||new Date(base).toISOString()!==base))throw Error('Повреждена версия черновика');
+      basketBaseUpdatedAt=base;
       if(saved?.edit){
         const row=rows.find(r=>r.id===saved.edit.id);
         if(!row)throw Error('Не найдена редактируемая позиция');
@@ -189,7 +192,7 @@ export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTarg
   function clearBasket(){
     if(basketSaving||editorSaving||!basket.length)return;
     if(!window.confirm('Очистить всю текущую смету и временные параметры изделий? Ранее сохранённые замеры не удаляются.'))return;
-    basket=[];sitePlacements=[];basketId=crypto.randomUUID();basketClientId='';pendingEdit=null;clearEdit();
+    basket=[];sitePlacements=[];basketId=crypto.randomUUID();basketClientId='';basketBaseUpdatedAt=null;pendingEdit=null;clearEdit();
     let ok=true;
     for(const kind of recoveryKinds)if(!clearNewInput(kind))ok=false;
     recoveryError=!ok;persistBasket();
@@ -501,7 +504,7 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
         onBack:()=>{if(basketSaving)return;basketOpen=false;catalogOpen=true;render()},
         onClear:clearBasket,
         onEdit:id=>editBasketItem(id),
-        onRemove:id=>{if(!basketSaving&&window.confirm('Удалить изделие из черновика?')){basket=basket.filter(row=>row.id!==id);sitePlacements=sitePlacements.filter(p=>p.itemId!==id);if(pendingEdit?.id===id)pendingEdit=null;if(!basket.length){basketId=crypto.randomUUID();basketClientId=''}persistBasket();render()}}
+        onRemove:id=>{if(!basketSaving&&window.confirm('Удалить изделие из черновика?')){basket=basket.filter(row=>row.id!==id);sitePlacements=sitePlacements.filter(p=>p.itemId!==id);if(pendingEdit?.id===id)pendingEdit=null;if(!basket.length){basketId=crypto.randomUUID();basketClientId='';basketBaseUpdatedAt=null}persistBasket();render()}}
       });
       if(basket.length&&isOwner&&!pendingEdit){const d=document.createElement('details');d.className='kd-v2-card kd-product-editor';d.dataset.ownerEconomics='';const summary=document.createElement('summary');summary.textContent='Экономика собственника';const content=document.createElement('div');d.append(summary,content);body.querySelector('[data-basket-root]').append(d);d.addEventListener('toggle',()=>{if(d.open&&!content.childElementCount)mountOwnerEconomics(content,basket,{role,onEdit:id=>editBasketItem(id),tariffBook:tariffStore?.latest()??null})})}
       if(basket.length){
@@ -531,12 +534,12 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
           if(basketSaving||pendingEdit)return;
           if(!persistBasket()){status.textContent='Не удалось сохранить локальный черновик. Проверьте другую вкладку и память устройства.';return}
           basketSaving=true;button.disabled=true;select.disabled=true;
-          const snapshot=structuredClone(basket),id=basketId,client=basketClientId;
+          const snapshot=structuredClone(basket),id=basketId,client=basketClientId,baseUpdatedAt=basketBaseUpdatedAt;
           try{
-            const saved=await saveBasket(snapshot,id,client,structuredClone(sitePlacements));
+            const saved=await saveBasket(snapshot,id,client,structuredClone(sitePlacements),baseUpdatedAt);
             if(!panel.isConnected)return;
             // Clear only after a successful persistent write.
-            basket=[];sitePlacements=[];basketId=crypto.randomUUID();basketClientId='';pendingEdit=null;persistBasket();basketOpen=false;objectMode=false;render();
+            basket=[];sitePlacements=[];basketId=crypto.randomUUID();basketClientId='';basketBaseUpdatedAt=null;pendingEdit=null;persistBasket();basketOpen=false;objectMode=false;render();
             try{await openSavedQuote?.(saved)}catch{navigate('surveys')}
           }catch(error){if(panel.isConnected)status.textContent=error.message||'Не удалось сохранить'}
           finally{basketSaving=false;if(panel.isConnected){button.disabled=false;select.disabled=false}}
@@ -753,13 +756,13 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
     if(history.state?.[backMarker]===true){try{const state={...history.state};delete state[backMarker];history.replaceState(state,'',location.href)}catch{}}
   }
   render();syncNav();
-  return {onScreen:syncNav,async openSalesForSurvey(id){if(!salesContext||host.querySelector('[data-sales-dialog]'))return false;const targetWorkspace=workspace;const links=await salesContext(targetWorkspace).listLinks();if(!host.isConnected||workspace!==targetWorkspace||!links.surveys.some(s=>s.id===id&&s.proposalAvailable))throw Error('Замер недоступен');navigate('v2Home');return openSales(null,'all',null,id)},restoreBasket(items,id,clientId,target=null,placements=[]){if(basketSaving||editorSaving)return false;const restored=readBasket(items);if(!restored.length||restored.length!==items.length)return false;
+  return {onScreen:syncNav,async openSalesForSurvey(id){if(!salesContext||host.querySelector('[data-sales-dialog]'))return false;const targetWorkspace=workspace;const links=await salesContext(targetWorkspace).listLinks();if(!host.isConnected||workspace!==targetWorkspace||!links.surveys.some(s=>s.id===id&&s.proposalAvailable))throw Error('Замер недоступен');navigate('v2Home');return openSales(null,'all',null,id)},restoreBasket(items,id,clientId,target=null,placements=[],baseUpdatedAt=null){if(basketSaving||editorSaving||typeof baseUpdatedAt!=='string'||!Number.isFinite(Date.parse(baseUpdatedAt))||new Date(baseUpdatedAt).toISOString()!==baseUpdatedAt)return false;const restored=readBasket(items);if(!restored.length||restored.length!==items.length)return false;
     if(target&&!restored.some(row=>row.id===target.itemId&&row.kind===target.kind&&(!target.sideId||row.kind!=='pickets'||Object.hasOwn(row.draft.sides,target.sideId))))return false;
     if(basket.length&&!window.confirm('Заменить текущую корзину сохранённым черновиком?'))return false;
     let nextPlacements;try{nextPlacements=normalizeSitePlacements(restored,placements)}catch{return false}
-    const previous={basket,basketId,basketClientId,pendingEdit,editId,editDraft,objectMode,sitePlacements};
-    basket=restored;sitePlacements=nextPlacements;basketId=id;basketClientId=clientId;pendingEdit=null;editId=null;editDraft=null;objectMode=true;
-    if(!persistBasket()){({basket,basketId,basketClientId,pendingEdit,editId,editDraft,objectMode,sitePlacements}=previous);return false}
+    const previous={basket,basketId,basketClientId,basketBaseUpdatedAt,pendingEdit,editId,editDraft,objectMode,sitePlacements};
+    basket=restored;sitePlacements=nextPlacements;basketId=id;basketClientId=clientId;basketBaseUpdatedAt=baseUpdatedAt;pendingEdit=null;editId=null;editDraft=null;objectMode=true;
+    if(!persistBasket()){({basket,basketId,basketClientId,basketBaseUpdatedAt,pendingEdit,editId,editDraft,objectMode,sitePlacements}=previous);return false}
     if(target)return editBasketItem(target.itemId,target);
     openBasket();return true},destroy(){removeBackGuard();if(topBrand)topBrand.textContent=originalBrand;saveProductDraft(null);saveSwingDraft(null);for(const kind of recoveryKinds)persistRecovery(kind,null);basket=[];sitePlacements=[];pendingEdit=null;editId=null;editDraft=null;persistBasket();host.remove();globalTheme.remove();navNodes.forEach(n=>n.remove());oldNav.forEach(btn=>btn.classList.remove('kd-v2-legacy-nav'));root.classList.remove('kd-v2-local');delete root.dataset.kdTheme;}};
 }

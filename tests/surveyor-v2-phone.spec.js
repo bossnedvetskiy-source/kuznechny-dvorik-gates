@@ -429,3 +429,29 @@ test('identical survey resave preserves order payment plan and warns before losi
  await order.locator('[data-order-close]').click();await home.locator('[data-v2-action="workspace"]').click();await home.locator('.kd-v2-tile[data-v2-action="orders"]').click();await order.locator('[data-order-record] [data-order-edit]').click();
  await order.locator('[data-order-contract-number]').fill('№005-КД26');let warning='';page.once('dialog',d=>{warning=d.message();return d.dismiss()});await order.locator('[data-order-refresh]').click();expect(warning).toContain('номер договора');await expect(order.locator('[data-order-contract-number]')).toHaveValue('№005-КД26');await expect(order.locator('[data-order-field="amountKop"]')).toHaveValue('50000');
 });
+
+
+test('stale recovered survey basket cannot overwrite a newer saved version',async({page})=>{
+ test.setTimeout(120000);
+ await page.goto('/kuznechny-dvorik-gates/kd-v2/');
+ await expect(page.locator('#loginForm button[type=submit]')).toBeEnabled({timeout:20000});
+ await page.locator('#loginInput').fill('admin');await page.locator('#passwordInput').fill('1234');await page.locator('#loginForm button[type=submit]').click();
+ const home=page.locator('#v2HomeScreen');await expect(home).toBeVisible({timeout:20000});await home.locator('[data-v2-action="ruler"]').click();
+ await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="frames"]').click();await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+ const detail=page.locator('#surveyDetailsDialog');await expect(detail).toBeVisible();await detail.locator('[data-restore-basket]').click();await expect(home.locator('[data-basket-save]')).toBeVisible();
+ const saved=await page.evaluate(async()=>{
+  const key=Object.keys(localStorage).find(k=>k.includes('kd-v2-basket-recovery-v2:'));const basket=JSON.parse(localStorage.getItem(key));const id='sv-basket-'+basket.id;
+  const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('kd-v2-phone-demo-v1');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
+  try{return await new Promise((resolve,reject)=>{const tx=db.transaction('surveys','readwrite'),store=tx.objectStore('surveys'),r=store.get(id);let result;tx.oncomplete=()=>resolve(result);tx.onabort=()=>reject(tx.error);r.onsuccess=()=>{const old=r.result;const updated={...old,updatedAt:new Date(Date.parse(old.updatedAt)+1000).toISOString(),note:'QA newer source'};result={id,base:basket.baseUpdatedAt,oldTimestamp:old.updatedAt,updated};store.put(updated)}})}finally{db.close()}
+ });
+ expect(saved.base).toBe(saved.oldTimestamp);
+ await home.locator('[data-basket-save]').click();await expect(home).toContainText('Замер изменился или версия черновика неизвестна');await expect(detail).not.toBeVisible();
+ const current=await page.evaluate(async id=>{
+  const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('kd-v2-phone-demo-v1');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
+  try{return await new Promise((resolve,reject)=>{const r=db.transaction('surveys').objectStore('surveys').get(id);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}finally{db.close()}
+ },saved.id);
+ expect(current).toEqual(saved.updated);
+ await expect(home.locator('[data-basket-save]')).toBeVisible();
+ const recovered=await page.evaluate(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>k.includes('kd-v2-basket-recovery-v2:')))));
+ expect(recovered.id).toBe(saved.id.slice('sv-basket-'.length));expect(recovered.baseUpdatedAt).toBe(saved.base);
+});

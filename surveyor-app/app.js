@@ -699,7 +699,7 @@ async function listV2BasketClients(){
   if(!v2LocalPreviewEnabled()||API_ENABLED||!currentUser)throw Error('Локальный режим недоступен');
   return (await idbGetAll('clients')).map(c=>({id:c.id,label:[c.name||'Контакт',c.phone,c.address].filter(Boolean).join(' · ')}));
 }
-async function saveV2Basket(items,basketId,clientId,sitePlacements=[]){
+async function saveV2Basket(items,basketId,clientId,sitePlacements=[],baseUpdatedAt=null){
   if(!v2LocalPreviewEnabled()||API_ENABLED||!currentUser||v2QuoteSaving)throw Error('Сохранение недоступно');
   if(typeof basketId!=='string'||!/^[a-f0-9-]{36}$/.test(basketId)||typeof clientId!=='string')throw Error('Некорректный черновик');
   const user=currentUser;v2QuoteSaving=true;
@@ -711,10 +711,11 @@ async function saveV2Basket(items,basketId,clientId,sitePlacements=[]){
     const placements=normalizeSitePlacements(rows,sitePlacements);
     const id='sv-basket-'+basketId,existing=await idbGet('surveys',id);
     if(existing&&(!isV2BasketSurvey(existing)||existing.createdBy!==user.id||existing.archived||existing.status!=='draft'))throw Error('Черновик недоступен');
+    if(existing?(baseUpdatedAt===null||existing.updatedAt!==baseUpdatedAt):baseUpdatedAt!==null)throw Error('Замер изменился или версия черновика неизвестна. Откройте сохранённый замер. Текущие данные не перезаписаны.');
     const client=clientId?await idbGet('clients',clientId):null;
     if(clientId&&!client)throw Error('Карточка клиента не найдена');
     if(currentUser!==user||API_ENABLED)throw Error('Войдите повторно');
-    const now=new Date().toISOString();
+    const now=new Date(Math.max(Date.now(),existing?Date.parse(existing.updatedAt)+1:0)).toISOString();
     const survey={...(existing||{id,number:await nextSurveyNumber(),localNumber:'',createdBy:user.id,createdByName:user.name,createdAt:now,serverRevision:0,archived:false,schemaVersion:4,note:''}),
       clientId:client?.id||'',clientName:client?.name||'',clientPhone:client?.phone||'',address:client?.address||'',
       updatedAt:now,status:'draft',syncState:'local',workTypes:[],
@@ -745,7 +746,7 @@ async function saveV2Basket(items,basketId,clientId,sitePlacements=[]){
 async function restoreV2Basket(id,target=null){
   const survey=await idbGet('surveys',id);
   if(!v2Home||!v2LocalPreviewEnabled()||API_ENABLED||!isV2BasketSurvey(survey)||survey.createdBy!==currentUser?.id||survey.archived||survey.status!=='draft')return showToast('Черновик недоступен');
-  if(!v2Home.restoreBasket(survey.configuration.basketDraft.items,id.slice('sv-basket-'.length),survey.clientId||'',target,survey.configuration.basketDraft.sitePlacements===undefined?[]:survey.configuration.basketDraft.sitePlacements))return;
+  if(!v2Home.restoreBasket(survey.configuration.basketDraft.items,id.slice('sv-basket-'.length),survey.clientId||'',target,survey.configuration.basketDraft.sitePlacements===undefined?[]:survey.configuration.basketDraft.sitePlacements,survey.updatedAt))return;
   $('#surveyDetailsDialog').close();switchScreen('v2Home');
 }
 async function prepareV2Home() {
