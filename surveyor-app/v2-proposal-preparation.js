@@ -13,7 +13,7 @@ function specs(kind,d){
  switch(kind){
  case 'artGates':return [['Артикул',d.article],['Ворота',mm(d.dimensions.gateWidthMm,d.dimensions.gateHeightMm)],['Калитка',mm(d.dimensions.wicketWidthMm,d.dimensions.wicketHeightMm)],['Новые усиленные столбы',yn(d.options.posts)],['Монтаж',yn(d.options.installation)]];
  case 'artFences':return [['Модель',d.article||'Не выбрана'],['Секции',d.count+' × '+mm(d.sectionWidthMm,d.heightMm)],['Заполнение',d.fill==='sheet'?'Профнастил':'Открытая ковка'],['Опоры',({existing:'Готовые',new:'Новые',mixed:'Смешанные'})[d.supportMode]],['Покраска',yn(d.paint)],['Монтаж',yn(d.install)]];
- case 'frames':return [['Изделие',({set:'Комплект',gate:'Ворота',wicket:'Калитка'})[d.product]],...(d.product!=='wicket'?[['Ворота',mm(d.gateWidthMm,d.gateHeightMm)]]:[]),...(d.product!=='gate'?[['Калитка',mm(d.wicketWidthMm,d.wicketHeightMm)],['Тип калитки',d.wicketType==='builtIn'?'Встроенная':'Отдельная']]:[]),['Профиль каркаса',d.profile],['Заполнение',fill(d.fill)],['Покраска',yn(d.paint)],['Петли / замок / засовы (выбор)',[d.hinges,d.lock,d.bolts].map(yn).join(' / ')],['Вариант установки',d.installation]];
+ case 'frames':return [['Изделие',({set:'Комплект',gate:'Ворота',wicket:'Калитка'})[d.product]],...(d.product!=='wicket'?[['Ворота',mm(d.gateWidthMm,d.gateHeightMm)]]:[]),...(d.product!=='gate'?[['Калитка',mm(d.wicketWidthMm,d.wicketHeightMm)],['Тип калитки',d.wicketType==='builtIn'?'Встроенная':'Отдельная']]:[]),['Профиль каркаса',d.profile],['Заполнение',fill(d.fill)],['Покраска',yn(d.paint)],['Петли / замок / засовы (выбор)',[d.hinges,d.lock,d.bolts].map(yn).join(' / ')],['Монтаж',({none:'Без монтажа',set:'Ворота и калитка',gate:'Только ворота',wicket:'Только калитка',builtIn:'Встроенная калитка'})[d.installation]||'Уточнить']];
  case 'sliding':return [['Проём',mm(d.widthMm,d.heightMm)],['Хвостовик',d.tail==='square'?'Квадратный':'Треугольный'],['Тип каркаса',fill(d.frame)],['Заполнение',yn(d.fill&&d.frame!=='jalousie')],['Встроенная калитка',d.builtInWicket?d.builtInWidthMm+' мм':'Нет'],['Покраска',yn(d.paint)],['Автоматика',yn(d.auto)],['Монтаж',yn(d.install)]];
  case 'pickets':return Object.entries(d.sides).flatMap(([id,s])=>[['Сторона '+id,mm(s.lengthMm,s.heightMm)],['Заполнение '+id,({'vertical-single':'Вертикальный односторонний','vertical-double':'Вертикальная шахматка','horizontal-double':'Горизонтальная шахматка'})[s.type]],['Опоры '+id,s.post],['Проёмы '+id,opening(s.gateMm,s.wicketMm)],['Подгонка зазора '+id,yn(s.fit)]]);
  case 'profileFence':return [['Участок',mm(d.lengthMm,d.heightMm)],['Укладка',d.sheetMode==='continuous'?'Столбы сзади':'Между столбами'],['Лист, полная / рабочая ширина',d.fullMm+' / '+d.workingMm+' мм'],['Столбы',d.post],['Прожилины на пролёт',d.rails],['Проёмы',opening(d.gateMm,d.wicketMm)],['Монтаж',scope(d.installationScope)]];
@@ -34,7 +34,7 @@ export function prepareProposal(items){
 export function mountProposalPreparation(root,items,{quoteProvider}={}){
  root.replaceChildren();
  let p;try{p=prepareProposal(items)}catch(e){root.textContent=e.message;return}
- const intro=document.createElement('p');intro.textContent='Внутренний лист комплектации. Не коммерческое предложение, не производственное задание.';root.append(intro);
+ const intro=document.createElement('p');intro.textContent='Внутренняя комплектация';root.append(intro);
  for(const line of p.lines){
   const section=document.createElement('section');section.className='kd-v2-card';section.dataset.proposalLine=line.id;
   const title=document.createElement('h3');title.textContent=line.title;section.append(title);
@@ -43,9 +43,9 @@ export function mountProposalPreparation(root,items,{quoteProvider}={}){
   if(line.warning){const w=document.createElement('p');w.textContent=line.warning;section.append(w)}
   const price=document.createElement('p');price.dataset.proposalPrice=line.id;price.textContent='Цена не подтверждена';section.append(price);root.append(section)
  }
- const summary=document.createElement('div');summary.dataset.proposalChecks='';const heading=document.createElement('h3');heading.textContent='Перед оформлением';summary.append(heading);
+ const summary=document.createElement('details');summary.dataset.proposalChecks='';const heading=document.createElement('summary');heading.textContent='Перед оформлением';summary.append(heading);
  for(const check of p.checks){const row=document.createElement('p');row.textContent='• '+check;summary.append(row)}
- const status=document.createElement('p');status.dataset.proposalStatus='';status.textContent='Итог не рассчитан. Выпуск КП и ТЗ заблокирован.';summary.append(status);root.append(summary);
+ const status=document.createElement('p');status.dataset.proposalStatus='';status.textContent='Выпуск КП и ТЗ заблокирован.';summary.append(status);root.append(summary);
  const controls=document.createElement('div'),button=document.createElement('button'),message=document.createElement('p');
  button.type='button';button.className='kd-v2-action';button.dataset.proposalQuote='';button.textContent='Проверить цены по тарифам';button.disabled=typeof quoteProvider!=='function';
  message.dataset.proposalQuoteStatus='';message.setAttribute('role','status');message.textContent=button.disabled?'Серверный расчёт пока не подключён.':'Цена пересчитывается по сохранённой комплектации.';
