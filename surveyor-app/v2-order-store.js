@@ -1,4 +1,4 @@
-import {createOrderDraft,refreshOrderDraft,orderSourceChanged,changeOrderPaymentPlan,changeOrderFulfillmentPlan} from './v2-order-draft.js';
+import {createOrderDraft,refreshOrderDraft,orderSourceChanged,changeOrderPaymentPlan,changeOrderFulfillmentPlan,changeOrderNumber} from './v2-order-draft.js';
 import {normalizeSalesDraft} from './v2-sales-draft.js';
 // Isolated local DEV only. Current record and append-only revisions commit together.
 const PREFIX='kd-v2-order-draft:',HISTORY='kd-v2-order-history:',LEAD='kd-v2-sales-draft:';
@@ -46,8 +46,8 @@ export function createLocalOrderStore(db,actor,isActive){
   if(!validId(id))return Promise.reject(Error('Заказ недоступен'));
   return run(['meta'],'readonly',(tx,request,done)=>{const meta=tx.objectStore('meta');request(meta.get(PREFIX+id),entry=>{if(!allowed(entry?.value)||entry.value.id!==id)throw Error('Заказ недоступен');request(meta.getAll(range(HISTORY+id+':')),rows=>done(rows.map(r=>r.value).filter(o=>o.id===id&&allowed(o)).sort((a,b)=>a.revision-b.revision)))})});
  }
- function save({id,expectedRevision,now,operation='create',rows,plan}){
-  if(!validId(id)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0||!['create','refresh','payments','fulfillment'].includes(operation))return Promise.reject(Error('Проверьте заказ'));
+ function save({id,expectedRevision,now,operation='create',rows,plan,number,date}){
+  if(!validId(id)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0||!['create','refresh','payments','fulfillment','numbering'].includes(operation))return Promise.reject(Error('Проверьте заказ'));
   return run(['meta','clients','surveys'],'readwrite',(tx,request,done)=>{
    const meta=tx.objectStore('meta');
    request(meta.get(PREFIX+id),entry=>{
@@ -59,6 +59,13 @@ export function createLocalOrderStore(db,actor,isActive){
      source(tx,request,id,(lead,survey)=>write(meta,request,done,createOrderDraft({lead,survey,actor:user,now})));return;
     }
     if(!old||old.revision!==expectedRevision)throw Error('Заказ изменился. Обновите данные');
+    if(operation==='numbering'){
+     if(user.role!=='owner')throw Error('Изменять номер может только собственник');
+     request(meta.getAll(range(HISTORY)),history=>request(meta.getAll(range(PREFIX)),current=>{
+      const next=changeOrderNumber(old,{date,number,existing:[...history,...current].map(row=>row.value),actor:user,expectedRevision,now});
+      if(next.revision===old.revision){done(next);return}write(meta,request,done,next);
+     }));return;
+    }
     source(tx,request,id,(lead,survey)=>{
      let next;
      if(operation==='refresh')next=refreshOrderDraft(old,{lead,survey,actor:user,expectedRevision,now});

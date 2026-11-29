@@ -48,7 +48,7 @@ export function orderDocumentDrafts(order,actor){
  permit(actor,order.createdBy);
  if(order.version!==1||order.contractStatus!=='draft'||order.canIssueContract!==false||order.canReleaseProduction!==false)throw Error('Черновик документов недоступен');
  const p=prepareProposal(order.source.items);
- return {version:1,orderId:order.id,configurationRevision:order.configurationRevision,status:'internalDraft',watermark:'ЧЕРНОВИК · НЕ ДОГОВОР',documents:[{type:'contract',title:'Договор · проект',number:null,totalKop:null},{type:'appendix',title:'Приложение · комплектация',lines:p.lines},{type:'acceptance',title:'Акт · проект',signedAt:null}],canIssue:false,canReleaseProduction:false};
+ return {version:1,orderId:order.id,configurationRevision:order.configurationRevision,status:'internalDraft',watermark:'ЧЕРНОВИК · НЕ ДОГОВОР',documents:[{type:'contract',title:'Договор · проект',number:order.numbering?.number??null,totalKop:null},{type:'appendix',title:'Приложение · комплектация',lines:p.lines},{type:'acceptance',title:'Акт · проект',signedAt:null}],canIssue:false,canReleaseProduction:false};
 }
 
 const paymentDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
@@ -108,9 +108,35 @@ export function orderIdentityLabels(orders){
  const counts=new Map(),valid=(Array.isArray(orders)?orders:[]).filter(o=>validId(o?.id));
  for(const o of valid){const key=compactOrderId(o.id);counts.set(key,(counts.get(key)||0)+1)}
  return new Map(valid.map(o=>{
-  const short=compactOrderId(o.id),key=counts.get(short)>1?o.id:short;
+  const short=compactOrderId(o.id),key=o.numbering?.number|| (counts.get(short)>1?o.id:short);
   const items=Array.isArray(o.source?.items)?o.source.items:[];
   const first=items[0]?.kind,name=Object.hasOwn(orderKindLabels,first)?orderKindLabels[first]:'Изделие';
   return [o.id,'Заказ '+key+(items.length?' · '+name+(items.length>1?' + '+(items.length-1):''):'')];
  }));
+}
+
+ // Draft numbering is a reservation, never a signed contract or a legal release.
+export function changeOrderNumber(order,{date,number='',existing,actor,expectedRevision,now}){
+ permit(actor,order.createdBy);
+ if(actor.role!=='owner'||order.version!==1||order.contractStatus!=='draft'||order.canIssueContract!==false||order.canReleaseProduction!==false||order.productionStatus!=='blocked'||order.revision!==expectedRevision||!Number.isSafeInteger(expectedRevision)||expectedRevision<1||expectedRevision>=Number.MAX_SAFE_INTEGER||!stamp(now)||now<order.updatedAt)throw Error('Изменение номера недоступно');
+ if(!paymentDate(date)||!/^20\d{2}-/.test(date)||typeof number!=='string'||!Array.isArray(existing))throw Error('Укажите предполагаемую дату договора');
+ const year=date.slice(0,4),suffix=year.slice(-2),pattern=/^КД(\d{3,6})-(\d{2})$/u;
+ const used=new Map();let highest=0;
+ for(const o of existing){
+  const n=o?.numbering;if(!n)continue;
+  const m=pattern.exec(n.number);
+  if(!paymentDate(n.date)||!m||m[2]!==n.date.slice(2,4)||Number(m[1])<1||m[1]!==String(Number(m[1])).padStart(3,'0')||!validId(o.id))throw Error('Проверьте реестр номеров');
+  const key=n.number,prior=used.get(key);
+  if(prior&&prior!==o.id)throw Error('В реестре обнаружены повторные номера');
+  used.set(key,o.id);
+  if(n.date.slice(0,4)===year)highest=Math.max(highest,Number(m[1]));
+ }
+ let value=number.trim().toUpperCase();
+ if(!value){if(highest>=999999)throw Error('Достигнут предел нумерации');value='КД'+String(highest+1).padStart(3,'0')+'-'+suffix}
+ const m=pattern.exec(value);
+ if(!m||m[2]!==suffix||Number(m[1])<1||m[1]!==String(Number(m[1])).padStart(3,'0'))throw Error('Формат КД001-'+suffix+'; год должен совпадать с датой договора');
+ if(used.has(value)&&used.get(value)!==order.id)throw Error('Этот номер уже использован другим заказом');
+ const next={number:value,date};
+ if(same(next,order.numbering))return structuredClone(order);
+ return {...structuredClone(order),numbering:next,revision:order.revision+1,updatedAt:now};
 }

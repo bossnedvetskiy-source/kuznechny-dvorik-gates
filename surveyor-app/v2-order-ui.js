@@ -1,3 +1,4 @@
+import {financeBusinessDate} from './v2-business-date.js';
 import {orderDocumentDrafts,FULFILLMENT_MODES,orderIdentityLabels} from './v2-order-draft.js';
 const format=n=>n===null?'Не определено':new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n/100);
 function amount(v){
@@ -14,7 +15,7 @@ export function mountOrderBoard(dialog,{store,actor,initialId=null}){
  const root=add(dialog,'div');root.className='sheet kd-v2-sales';root.dataset.orderBoard='';
  const head=add(root,'header');head.className='sheet-head';add(head,'h2','Заказы');
  let dirty=false,busy=false,epoch=0,identities=new Map();
- const close=()=>{if(busy||dirty&&!confirm('Закрыть без сохранения графика?'))return;dialog.close()};
+ const close=()=>{if(busy||dirty&&!confirm('Закрыть без сохранения изменений?'))return;dialog.close()};
  button(head,'Закрыть','orderClose',close);dialog.addEventListener('cancel',e=>{e.preventDefault();close()});
  add(root,'p','DEV · внутренние черновики. Договор и производство заблокированы.').className='kd-v2-note';
  const status=add(root,'p');status.dataset.orderStatus='';status.setAttribute('role','status');const body=add(root,'div');
@@ -30,21 +31,31 @@ export function mountOrderBoard(dialog,{store,actor,initialId=null}){
  }
  function detail(order){
   ++epoch;dirty=false;body.replaceChildren();status.textContent='';
-  const back=button(body,'← К заказам','orderBack',()=>{if(!busy&&(!dirty||confirm('Вернуться без сохранения графика?')))load()});
+  const back=button(body,'← К заказам','orderBack',()=>{if(!busy&&(!dirty||confirm('Вернуться без сохранения изменений?')))load()});
   const documents=orderDocumentDrafts(order,actor);
   add(body,'h3',(identities.get(order.id)||'Заказ '+order.id)+' · версия '+order.configurationRevision).dataset.orderIdentity='';
   const identity=add(body,'details');add(identity,'summary','Идентификатор заказа');const full=add(identity,'p',order.id);full.style.overflowWrap='anywhere';
+  let numberingDirty=false,paymentDirty=false;
   const summary=add(body,'section');summary.className='kd-v2-card';
   for(const s of ['Договор: не согласован','Производство: заблокировано',order.fulfillmentPlan?'Выдача: '+FULFILLMENT_MODES[order.fulfillmentPlan.mode]+' · '+(order.fulfillmentPlan.date||'без даты')+(order.fulfillmentPlan.configurationRevision!==order.configurationRevision?' · уточнить':' · предварительно'):'Выдача: не назначена','Стоимость: '+format(order.finance.totalKop),'Фактически оплачено: нет данных'])add(summary,'p',s);
+  const numbering=add(body,'details');numbering.className='kd-v2-card';add(numbering,'summary','Номер договора · '+(order.numbering?.number||'не назначен'));
+  add(numbering,'p','Предварительный номер заказа и договора. Дата не подтверждает подписание.');
+  if(actor.role==='owner'){
+   const field=(caption,key,type,value)=>{const l=add(numbering,'label');l.className='field';add(l,'span',caption);const input=add(l,'input');input.type=type;input.dataset[key]='';input.value=value;input.oninput=()=>{dirty=true;numberingDirty=true};return input};
+   const date=field('Предполагаемая дата договора','orderContractDate','date',order.numbering?.date||financeBusinessDate(new Date().toISOString()));
+   const number=field('Номер договора','orderContractNumber','text',order.numbering?.number||'');number.placeholder='КД001-26';number.maxLength=11;
+   add(numbering,'small','Оставьте номер пустым для автоматического назначения следующего по выбранному году.');
+   button(numbering,'Сохранить номер','orderSaveNumber',()=>{if(paymentDirty&&!confirm('Сохранить номер и отбросить несохранённый график платежей?'))return;save('numbering',{date:date.value,number:number.value})}).classList.add('primary');
+  }else if(order.numbering)add(numbering,'p',order.numbering.date+' · предварительно');
   const spec=add(body,'details');add(spec,'summary','Комплектация · '+order.source.items.length+' изделий');
   for(const row of documents.documents[1].lines){add(spec,'b',row.title);add(spec,'p',row.summary)}
   const docs=add(body,'details');add(docs,'summary','Документы · черновики');add(docs,'p',documents.watermark);
-  for(const d of documents.documents)add(docs,'p',d.title+' · не выпущен');
-  const hist=add(body,'details');add(hist,'summary','История версий');const historyBody=add(hist,'div');hist.ontoggle=async()=>{if(!hist.open)return;try{const rows=await store.history(order.id);if(!hist.isConnected)return;historyBody.replaceChildren();for(const h of rows)add(historyBody,'p','Версия '+h.revision+' · комплектация '+h.configurationRevision+' · '+h.updatedAt.slice(0,10))}catch(e){historyBody.textContent=e.message}};
+  for(const d of documents.documents)add(docs,'p',d.title+(d.number?' · '+d.number:'')+' · не выпущен');
+  const hist=add(body,'details');add(hist,'summary','История версий');const historyBody=add(hist,'div');hist.ontoggle=async()=>{if(!hist.open)return;try{const rows=await store.history(order.id);if(!hist.isConnected)return;historyBody.replaceChildren();for(const h of rows)add(historyBody,'p','Версия '+h.revision+' · комплектация '+h.configurationRevision+' · '+h.updatedAt.slice(0,10)+(h.numbering?' · '+h.numbering.number:''))}catch(e){historyBody.textContent=e.message}};
   async function save(operation,rows){
    if(busy)return;busy=true;status.textContent='Сохранение…';
    const controls=[...body.querySelectorAll('button,input')];const oldDisabled=controls.map(c=>c.disabled);controls.forEach(c=>c.disabled=true);
-   try{const result=await store.save({id:order.id,expectedRevision:order.revision,now:new Date().toISOString(),operation,rows});dirty=false;detail(result);status.textContent='Сохранено'}
+   try{const result=await store.save({id:order.id,expectedRevision:order.revision,now:new Date().toISOString(),operation,...(operation==='numbering'?rows:{rows})});dirty=false;if(operation==='numbering'){await load(result.id)}else detail(result);status.textContent='Сохранено'}
    catch(e){status.textContent=e.message}
    finally{busy=false;controls.forEach((c,i)=>c.disabled=oldDisabled[i])}
   }
@@ -60,14 +71,14 @@ export function mountOrderBoard(dialog,{store,actor,initialId=null}){
      const l=add(card,'label');l.className='field';add(l,'span',title);const e=add(l,'input');e.type=type;e.dataset.orderField=key;
      if(key==='amountKop'){e.inputMode='decimal';e.value=r.amountText??(r.amountKop===null?'':String(r.amountKop/100))}
      else e.value=r[key]??'';
-     e.oninput=()=>{dirty=true;if(key==='amountKop')r.amountText=e.value;else r[key]=e.value};
+     e.oninput=()=>{dirty=true;paymentDirty=true;if(key==='amountKop')r.amountText=e.value;else r[key]=e.value};
     }
-    button(card,'Удалить платёж','orderRemovePayment',()=>{if(busy)return;rows=rows.filter(x=>x.id!==r.id);dirty=true;renderRows()});
+    button(card,'Удалить платёж','orderRemovePayment',()=>{if(busy)return;rows=rows.filter(x=>x.id!==r.id);dirty=true;paymentDirty=true;renderRows()});
    }
   }
   renderRows();
-  button(body,'+ Добавить платёж','orderAddPayment',()=>{if(busy||rows.length>=24)return;rows.push({id:crypto.randomUUID(),label:'',dueDate:null,amountKop:null});dirty=true;renderRows()});
-  button(body,'Сохранить график','orderSavePayments',()=>{try{const clean=rows.map(r=>({id:r.id,label:r.label,dueDate:r.dueDate||null,amountKop:r.amountText===undefined?r.amountKop:amount(r.amountText)}));save('payments',clean)}catch(e){status.textContent=e.message}}).classList.add('primary');
+  button(body,'+ Добавить платёж','orderAddPayment',()=>{if(busy||rows.length>=24)return;rows.push({id:crypto.randomUUID(),label:'',dueDate:null,amountKop:null});dirty=true;paymentDirty=true;renderRows()});
+  button(body,'Сохранить график','orderSavePayments',()=>{if(numberingDirty&&!confirm('Сохранить график и отбросить несохранённый номер?'))return;try{const clean=rows.map(r=>({id:r.id,label:r.label,dueDate:r.dueDate||null,amountKop:r.amountText===undefined?r.amountKop:amount(r.amountText)}));save('payments',clean)}catch(e){status.textContent=e.message}}).classList.add('primary');
  }
  dialog.addEventListener('close',()=>{++epoch;dialog.remove()},{once:true});load(initialId);
 }
