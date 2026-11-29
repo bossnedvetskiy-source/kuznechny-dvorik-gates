@@ -1,0 +1,83 @@
+import {TRAINING_ACTORS,visibleTrainingTasks,blockedOrderQueue} from './v2-production-training.js';
+const roles={owner:'Руководитель',welder:'Сварщик',painter:'Маляр',installer:'Монтажник'};
+const states={waiting:'Ожидает назначения',assigned:'Назначено',working:'В работе',completed:'На приёмке',accepted:'Принято',blocked:'Остановлено'};
+const scenarios={bare:'Каркас без покраски и монтажа',painted:'Каркас с покраской',installed:'Каркас с монтажом',complete:'Каркас с покраской и монтажом'};
+const actions={assign:'Назначить',start:'Начать',complete:'Передать на приёмку',accept:'Принять',return:'Вернуть на доработку',block:'Остановить',resume:'Продолжить'};
+export function mountProductionBoard(dialog,{store,orderStore,actor}){
+ if(actor?.role!=='owner')throw Error('Цех недоступен');
+ const add=(p,t,s)=>{const e=document.createElement(t);if(s!==undefined)e.textContent=s;p.append(e);return e};
+ const button=(p,s,key,fn)=>{const e=add(p,'button',s);e.type='button';e.className='kd-v2-action';e.dataset[key]='';e.onclick=fn;return e};
+ const root=add(dialog,'div');root.className='sheet kd-v2-sales';root.dataset.productionBoard='';
+ const head=add(root,'header');head.className='sheet-head';add(head,'h2','Цех');
+ let state=null,role='owner',busy=false,epoch=0,queue=[];
+ const close=()=>{if(!busy)dialog.close()};
+ button(head,'Закрыть','productionClose',close);dialog.addEventListener('cancel',e=>{e.preventDefault();close()});
+ const note=add(root,'p','DEV · реальные задания заблокированы. Учебные действия не учитываются в производстве, оплате или складе.');note.className='kd-v2-note';
+ const status=add(root,'p');status.dataset.productionStatus='';status.setAttribute('role','status');
+ const body=add(root,'div');
+ const current=t=>dialog.isConnected&&t===epoch;
+ async function load(){
+  const t=++epoch;busy=true;body.replaceChildren();status.textContent='Загрузка…';
+  try{const [saved,orders]=await Promise.all([store.load(),orderStore.list()]);if(!current(t))return;state=saved;queue=blockedOrderQueue(orders,actor);status.textContent='';busy=false;render()}
+  catch(e){if(current(t)){busy=false;status.textContent=e.message;button(body,'Повторить','productionRetry',load)}}
+ }
+ async function commit(fn){
+  if(busy)return;busy=true;status.textContent='Сохранение…';
+  const controls=[...body.querySelectorAll('button,input,select')],disabled=controls.map(e=>e.disabled);controls.forEach(e=>e.disabled=true);
+  try{const saved=await fn();if(!dialog.isConnected)return;state=saved;busy=false;render();status.textContent='Сохранено'}
+  catch(e){busy=false;status.textContent=e.message;controls.forEach((el,i)=>el.disabled=disabled[i]);button(body,'Обновить данные','productionRetry',load)}
+  finally{busy=false}
+ }
+ function select(p,label,key,options,value){
+  const l=add(p,'label');l.className='field';add(l,'span',label);const e=add(l,'select');e.dataset[key]='';
+  for(const [id,name] of Object.entries(options))e.add(new Option(name,id));e.value=value;return e;
+ }
+ function render(){
+  body.replaceChildren();
+  if(role==='owner'){
+   const orders=add(body,'details');orders.dataset.productionBlockedOrders='';add(orders,'summary','Заказы без допуска · '+queue.length);
+   if(!queue.length)add(orders,'p','Нет сохранённых заказов.');
+   for(const row of queue){const c=add(orders,'section');c.className='kd-v2-card';c.dataset.productionBlockedOrder=row.orderId;add(c,'b','Заказ · версия '+row.configurationRevision);add(c,'p','Изделий: '+(row.itemCount??'Не определено'));add(c,'p',row.reason)}
+  }
+  add(body,'h3','Учебный маршрут');
+  const roleSelect=select(body,'Учебная роль (не вход сотрудника)','productionRole',roles,role);
+  roleSelect.onchange=()=>{role=roleSelect.value;render()};
+  if(role==='owner'){
+   const scenario=select(body,'Комплектация учебного каркаса','productionScenario',scenarios,state?.scenario||'bare');
+   const reset=button(body,state?'Начать новый учебный маршрут':'Создать учебный маршрут','productionCreate',()=>{
+    if(state&&!confirm('Сбросить только учебный маршрут и его историю?'))return;
+    const now=new Date().toISOString();commit(()=>state?store.reset(state.instanceId,state.revision,scenario.value,now):store.create(scenario.value,now))
+   });if(!state)reset.classList.add('primary');
+  }
+  if(!state){add(body,'p','Учебных заданий пока нет.');return}
+  add(body,'p',scenarios[state.scenario]);
+  const tasks=visibleTrainingTasks(state,TRAINING_ACTORS[role]);
+  if(!tasks.length)add(body,'p','Нет назначенных вам учебных заданий.');
+  if(role==='owner'){
+   const counts=add(body,'div');counts.className='kd-v2-grid two';
+   for(const [label,filter] of [['Ожидают',t=>['waiting','assigned'].includes(t.status)],['В работе',t=>t.status==='working'],['На приёмке',t=>t.status==='completed'],['Принято',t=>t.status==='accepted'],['Остановлено',t=>t.status==='blocked']]){const c=add(counts,'div');c.className='kd-v2-card';add(c,'small',label);add(c,'strong',String(tasks.filter(filter).length))}
+  }
+  for(const t of tasks){
+   const card=add(body,'section');card.className='kd-v2-card';card.dataset.productionTask=t.role;card.dataset.productionState=t.status;
+   add(card,'h3',t.title);add(card,'p',states[t.status]);add(card,'small',t.assignee?roles[t.role]+' · учебный исполнитель':'Исполнитель не назначен');
+   add(card,'p',t.dueDate?'Срок: '+t.dueDate:'Срок не назначен');
+   if(!t.ready)add(card,'p','Ожидает приёмки предыдущей операции');
+   if(t.lastReason)add(card,'p','Причина: '+t.lastReason);
+   const run=(action,extra={})=>commit(()=>store.transition({instanceId:state.instanceId,actor:TRAINING_ACTORS[role],taskId:t.id,action,expectedRevision:state.revision,now:new Date().toISOString(),...extra}));
+   const actionButton=(action,fn)=>{const b=button(card,actions[action],'productionAction',fn);b.dataset.productionAction=action;return b};
+   const isOwner=role==='owner';
+   if(isOwner&&['waiting','assigned'].includes(t.status)){
+    const l=add(card,'label');l.className='field';add(l,'span','Плановый срок');const due=add(l,'input');due.type='date';due.value=t.dueDate||'';due.dataset.productionDue='';
+    actionButton('assign',()=>run('assign',{assignee:TRAINING_ACTORS[t.role].id,dueDate:due.value||null}));
+   }
+   if(t.status==='assigned')actionButton('start',()=>run('start')).disabled=!t.ready;
+   if(t.status==='working')actionButton('complete',()=>run('complete'));
+   if(t.status==='blocked')actionButton('resume',()=>run('resume')).disabled=!t.ready;
+   if(t.status==='completed'&&isOwner)actionButton('accept',()=>run('accept'));
+   const reasonAction=t.status==='working'?'block':t.status==='completed'&&isOwner?'return':null;
+   if(reasonAction){const l=add(card,'label');l.className='field';add(l,'span','Причина остановки / доработки');const reason=add(l,'input');reason.maxLength=250;reason.dataset.productionReason='';actionButton(reasonAction,()=>run(reasonAction,{reason:reason.value}))}
+  }
+  if(role==='owner'){const history=add(body,'details');add(history,'summary','История действий · '+state.events.length);for(const e of state.events.slice().reverse())add(history,'p',roles[e.actor.role]+' · '+actions[e.action]+' · '+e.at.slice(0,10)+(e.reason?' · '+e.reason:''))}
+ }
+ dialog.addEventListener('close',()=>{++epoch;dialog.remove()},{once:true});load();
+}

@@ -739,6 +739,7 @@ async function prepareV2Home() {
     if(currentUser!==user || v2Home) return;
     const {createLocalSalesStore}=await import('./v2-sales-store.js');
     const {createLocalOrderStore}=await import('./v2-order-store.js');
+    const {createTrainingStore}=await import('./v2-production-store.js');
     if(currentUser!==user||v2Home)return;
     const salesContext=workspace=>{
       const role=user.role==='owner'&&workspace==='owner'?'owner':'surveyor';
@@ -752,8 +753,9 @@ async function prepareV2Home() {
       },openSurvey:async(id,{proposal=false}={})=>{const s=await idbGet('surveys',id);if(!active()||!accessible(s))throw Error('Замер недоступен');if(proposal&&!isV2BasketSurvey(s))throw Error('Черновик комплектации недоступен');switchScreen('surveys');await renderSurveys();if(!active())throw Error('Войдите повторно');await openSurveyDetails(id);if(proposal){const section=$('#surveyDetailsContent [data-basket-proposal]')?.closest('details');if(section){section.open=true;section.scrollIntoView({block:'nearest'})}}}};
     };
     const orderContext=workspace=>{const actor={id:user.id,role:user.role==='owner'&&workspace==='owner'?'owner':'surveyor'};return {actor,store:createLocalOrderStore(db,actor,()=>currentUser===user&&!API_ENABLED&&v2LocalPreviewEnabled())}};
+    const productionContext=user.role==='owner'?()=>{const active=()=>currentUser===user&&!API_ENABLED&&v2LocalPreviewEnabled();const actor={id:user.id,role:'owner'};return {actor,store:createTrainingStore(db,actor,active),orderStore:createLocalOrderStore(db,actor,active)}}:null;
     v2Home=mountV2Home({
-      salesContext,orderContext,
+      salesContext,orderContext,productionContext,
       role:user.role,userId:user.id,
       navigate:switchScreen,
       newSurvey:()=>$('#newSurveyBtn').click(),

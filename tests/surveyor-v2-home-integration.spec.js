@@ -2664,3 +2664,23 @@ test('training store restores event history, serializes competing transitions an
  });
  expect(result).toMatchObject({rejected:5,competing:1,other:null,restored:{revision:2,canReleaseProduction:false,tasks:[{role:'welder',status:'working'},{role:'painter',status:'waiting'}]},reset:{revision:0,scenario:'painted',canReleaseProduction:false}});
 });
+
+
+test('owner training shop floor assigns, rejects, accepts and restores tasks offline',async({page,context})=>{
+ await login(page,'admin');const home=page.locator('#v2HomeScreen');await home.locator('[data-v2-action="factory"]').click();const board=page.locator('[data-production-board]');
+ await board.locator('[data-production-scenario]').selectOption('painted');await board.locator('[data-production-create]').click();
+ const w=board.locator('[data-production-task="welder"]'),p=board.locator('[data-production-task="painter"]');
+ const action=(card,key)=>card.locator('[data-production-action="'+key+'"]');
+ await action(w,'assign').click();await expect(w).toHaveAttribute('data-production-state','assigned');
+ await action(p,'assign').click();await expect(action(p,'start')).toBeDisabled();
+ await board.locator('[data-production-role]').selectOption('welder');await expect(p).toHaveCount(0);
+ await action(w,'start').click();await expect(w).toHaveAttribute('data-production-state','working');
+ await context.setOffline(true);
+ try{
+  await action(w,'complete').click();await expect(w).toHaveAttribute('data-production-state','completed');await expect(action(w,'accept')).toHaveCount(0);
+  await board.locator('[data-production-role]').selectOption('owner');await w.locator('[data-production-reason]').fill('Учебная доработка');await action(w,'return').click();await expect(w).toHaveAttribute('data-production-state','assigned');
+  await action(w,'start').click();await action(w,'complete').click();await action(w,'accept').click();await expect(w).toHaveAttribute('data-production-state','accepted');
+  await expect(action(p,'start')).toBeEnabled();await board.locator('[data-production-close]').click();await home.locator('[data-v2-action="factory"]').click();await expect(w).toHaveAttribute('data-production-state','accepted');await expect(action(p,'start')).toBeEnabled();
+  await expect(board).toContainText('реальные задания заблокированы');
+ }finally{await context.setOffline(false)}
+});
