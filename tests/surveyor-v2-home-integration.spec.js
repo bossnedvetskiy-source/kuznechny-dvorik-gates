@@ -1899,3 +1899,31 @@ test('stage 3 explicit site placements preserve local lengths and do not mirror 
  expect(r.changed.placed[0].end.xMm).toBe(13000);
  expect(r.changed.placed[1].start.xMm).toBe(12000); // measured start does not silently move
 });
+
+
+test('stage 3 tapping a saved gate leaf or fence side opens existing editor offline without duplicate items',async({page,context})=>{
+ test.setTimeout(90000);await login(page,'zamer');const home=page.locator('#v2HomeScreen');
+ await expect.poll(()=>page.evaluate(async()=>Boolean((await navigator.serviceWorker.getRegistration('./'))?.active)),{timeout:20000}).toBe(true);
+ await page.reload();await expect(home).toBeVisible({timeout:20000});
+ await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller)),{timeout:15000}).toBe(true);
+ await context.setOffline(true);
+ try{
+  await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="frames"]').click();await home.locator('[data-basket-add]').click();
+  await home.locator('[data-basket-back]').click();await home.locator('[data-v2-action="pickets"]').click();
+  await home.locator('[data-picket-side="Б"]').click();await home.locator('[data-picket-field="lengthMm"]').fill('15000');await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+  const dialog=page.locator('#surveyDetailsDialog'),swing=dialog.locator('[data-saved-swing-drawing]'),fence=dialog.locator('[data-fence-kind="pickets"]');
+  await expect(dialog).toBeVisible();const id=await swing.getAttribute('data-geometry-item');
+  await swing.locator('summary').click();await swing.locator('[data-swing-front-views] [data-geometry-target="wicket"]').click();
+  const wicket=home.locator('[data-swing-field="wicketWidthMm"]');await expect(wicket).toBeVisible();await expect(wicket).toBeFocused();
+  await wicket.fill('1100');await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+  await expect(dialog).toBeVisible();await expect(swing).toHaveAttribute('data-geometry-item',id);
+  await swing.locator('summary').click();await expect(swing.locator('[data-swing-opening="wicket"]')).toContainText('1 100');
+  await fence.locator('summary').click();await fence.locator('[data-fence-dimension-side="А"] [data-geometry-side-edit="main"]').click();
+  await expect(home.locator('[data-picket-side="А"]')).toHaveAttribute('aria-pressed','true');
+  await home.locator('[data-picket-field="lengthMm"]').fill('13000');await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+  await expect(dialog).toBeVisible();await fence.locator('summary').click();
+  await expect(fence.locator('[data-fence-dimension-side="А"]')).toContainText('13 000');
+  await expect(fence.locator('[data-fence-dimension-side="Б"]')).toContainText('15 000');
+  await expect(dialog.locator('[data-saved-basket-line]')).toHaveCount(2);
+ }finally{await context.setOffline(false)}
+});

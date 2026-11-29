@@ -75,10 +75,10 @@ export function mountFenceDimensionSheet(root,kind,draft){
    const node=(tag,attrs,value)=>{const e=document.createElementNS(svg.namespaceURI,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));if(value!==undefined)e.textContent=value;svg.append(e);return e};
    const scale=Math.min(350/side.lengthMm,95/side.heightMm),a=(440-side.lengthMm*scale)/2-6,b=a+side.lengthMm*scale,y=127-side.heightMm*scale,x=v=>a+v*scale,h=side.heightMm*scale;
    const rect=(e,fill,extra={})=>node('rect',{x:x(e.fromMm),y,width:(e.toMm-e.fromMm)*scale,height:h,fill,...extra});
-   for(const span of side.spans)rect(span,'#e2e8f0',{stroke:'#64748b','stroke-width':.6});
-   for(const post of side.posts)rect(post,post.role==='opening'?'#475569':'#64748b');
-   if(side.sheetMode==='continuous')for(const g of side.groups)rect(g,'#e2e8f0',{'fill-opacity':.95,stroke:'#64748b','stroke-width':.5});
-   for(const o of side.openings)rect(o,'#fff',{stroke:'#334155','stroke-dasharray':'4 3','stroke-width':1});
+   for(const span of side.spans)rect(span,'#e2e8f0',{stroke:'#64748b','stroke-width':.6,'data-fence-edit':'main'});
+   for(const post of side.posts)rect(post,post.role==='opening'?'#475569':'#64748b',{'data-fence-edit':post.role==='opening'?'openingPost':'post'});
+   if(side.sheetMode==='continuous')for(const g of side.groups)rect(g,'#e2e8f0',{'fill-opacity':.95,stroke:'#64748b','stroke-width':.5,'data-fence-edit':'main'});
+   for(const o of side.openings)rect(o,'#fff',{stroke:'#334155','stroke-dasharray':'4 3','stroke-width':1,'data-fence-edit':o.role});
    const black={stroke:'#000','stroke-width':.8,fill:'none'};
    node('path',{d:'M'+a+' 132V158 M'+b+' 132V158 M'+a+' 150H'+b,...black});
    node('text',{x:(a+b)/2,y:145,fill:'#000','font-size':12,'text-anchor':'middle'},fmt(side.lengthMm)+' мм');

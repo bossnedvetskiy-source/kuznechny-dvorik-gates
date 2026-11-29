@@ -54,7 +54,55 @@ export function objectGeometryManifest(items){
  }
  return {version:GEOMETRY_VIEW_VERSION,unit:'mm',status:'preliminary',canReleaseProduction:false,coordinateSystem:'product-local',siteLayoutVerified:false,entries};
 }
-export function mountSavedGeometry(root,items){
+// Only fixed field selectors and source IDs; never write dimensions from SVG.
+const editFields={
+ frames:{gate:['[data-swing-field="gateWidthMm"]','Размеры ворот'],wicket:['[data-swing-field="wicketWidthMm"]','Размеры калитки']},
+ sliding:{main:['[data-product-field="widthMm"]','Размеры откатных ворот']},
+ artGates:{gate:['[data-art-field="gateWidthMm"]','Размеры ворот Арт.'],wicket:['[data-art-field="wicketWidthMm"]','Размеры калитки Арт.']},
+ artFences:{main:['[data-art-fence-field="sectionWidthMm"]','Размеры секции']},
+ pickets:{main:['[data-picket-field="lengthMm"]','Размеры стороны'],gate:['[data-picket-field="gateMm"]','Проём ворот'],wicket:['[data-picket-field="wicketMm"]','Проём калитки'],post:['[data-picket-field="post"]','Тип опор стороны'],openingPost:['[data-picket-field="openingPost"]','Тип опор проёмов']},
+ profileFence:{main:['[data-profile-field="lengthMm"]','Размеры стороны'],gate:['[data-profile-field="gateMm"]','Проём ворот'],wicket:['[data-profile-field="wicketMm"]','Проём калитки'],post:['[data-profile-field="post"]','Тип опор стороны'],openingPost:['[data-profile-field="openingPost"]','Тип опор проёмов']},
+ canopy:{main:['[data-canopy-field="widthMm"]','Ширина по опорам'],length:['[data-canopy-field="lengthMm"]','Длина навеса']}
+};
+function attachGeometryEdits(content,source,onEdit){
+ const {id,kind,draft}=source,fields=editFields[kind];
+ const active=kind==='pickets'?draft.active:null;
+ function target(key,sideId=active){const field=fields[key];return field?{itemId:id,kind,sideId,selector:field[0],label:field[1]}:null}
+ function button(key,sideId,label){
+  const t=target(key,sideId),b=document.createElement('button');b.type='button';b.className='btn btn-secondary';b.style.minHeight='44px';b.textContent=label||t.label;b.onclick=()=>onEdit(t);return b;
+ }
+ function bind(el,key,sideId=active){
+  if(!el)return;const t=target(key,sideId);if(!t)return;
+  el.setAttribute('role','button');el.setAttribute('tabindex','0');el.setAttribute('aria-label','Изменить: '+t.label+(sideId?' · сторона '+sideId:''));
+  el.dataset.geometryTarget=key;el.style.cursor='pointer';
+  el.addEventListener('click',e=>{e.stopPropagation();onEdit(t)});
+  el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();onEdit(t)}});
+ }
+ let defaultKey=Object.keys(fields)[0];
+ if(kind==='frames'&&draft.product==='wicket')defaultKey='wicket';
+ const edit=button(defaultKey,active,'Изменить размеры');edit.dataset.geometryEdit=id;edit.style.cssText='min-height:44px;width:100%;margin:8px 0';content.prepend(edit);
+ if(kind==='frames'){
+  for(const fig of content.querySelectorAll('[data-swing-dimension-leaf],[data-swing-envelope-leaf]')){
+   const key=fig.querySelector('figcaption')?.textContent.startsWith('Створка')?'gate':'wicket';bind(fig.querySelector('svg'),key);
+  }
+ }else if(kind==='artGates'){
+  for(const fig of content.querySelectorAll('[data-art-envelope]'))bind(fig.querySelector('svg'),fig.dataset.artEnvelope==='Ворота'?'gate':'wicket');
+ }else if(kind==='pickets'||kind==='profileFence'){
+  for(const side of content.querySelectorAll('[data-fence-dimension-side]')){
+   const sideId=kind==='pickets'?side.dataset.fenceDimensionSide:null;
+   for(const el of side.querySelectorAll('[data-fence-edit]'))bind(el,el.dataset.fenceEdit,sideId);
+   const bar=document.createElement('div');bar.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin:6px 0';
+   for(const key of ['main','gate','wicket','post','openingPost']){
+    if(key!=='main'&&!side.querySelector('[data-fence-edit="'+key+'"]'))continue;
+    const b=button(key,sideId);b.dataset.geometrySideEdit=key;bar.append(b);
+   }
+   side.append(bar);
+  }
+ }else if(kind==='canopy'){
+  bind(content.querySelector('[data-canopy-dimension-view="front"]'),'main');bind(content.querySelector('[data-canopy-dimension-view="side"]'),'length');
+ }else for(const svg of content.querySelectorAll('svg'))bind(svg,'main');
+}
+export function mountSavedGeometry(root,items,{onEdit=null}={}){
  const heading=document.createElement('h3');heading.textContent='Размерные схемы';root.append(heading);
  const note=document.createElement('p');note.className='kd-v2-note';note.textContent='Предварительные виды по сохранённым размерам. Расположение изделий на объекте не задано.';root.append(note);
  // Preserve the existing accepted details UI and selector semantics. Draw
@@ -72,7 +120,7 @@ export function mountSavedGeometry(root,items){
   const content=document.createElement('div');details.append(summary,content);
   details.addEventListener('toggle',()=>{
    if(!details.open||content.childElementCount)return;
-   try{adapter.mount(content,draft)}
+   try{adapter.mount(content,draft);if(onEdit&&!content.querySelector('[role="status"]'))attachGeometryEdits(content,source,onEdit)}
    catch(e){const p=document.createElement('p');p.setAttribute('role','status');p.textContent='Эскиз недоступен: '+e.message;content.append(p)}
   });
   root.append(details);

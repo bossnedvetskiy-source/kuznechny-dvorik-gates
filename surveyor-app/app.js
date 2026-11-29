@@ -723,10 +723,10 @@ async function saveV2Basket(items,basketId,clientId){
     return id;
   }finally{v2QuoteSaving=false}
 }
-async function restoreV2Basket(id){
+async function restoreV2Basket(id,target=null){
   const survey=await idbGet('surveys',id);
   if(!v2Home||!v2LocalPreviewEnabled()||API_ENABLED||!isV2BasketSurvey(survey)||survey.createdBy!==currentUser?.id||survey.archived||survey.status!=='draft')return showToast('Черновик недоступен');
-  if(!v2Home.restoreBasket(survey.configuration.basketDraft.items,id.slice('sv-basket-'.length),survey.clientId||''))return;
+  if(!v2Home.restoreBasket(survey.configuration.basketDraft.items,id.slice('sv-basket-'.length),survey.clientId||'',target))return;
   $('#surveyDetailsDialog').close();switchScreen('v2Home');
 }
 async function prepareV2Home() {
@@ -1974,7 +1974,8 @@ async function openSurveyDetails(id, {openExtra=false} = {}) {
     for(const row of q.lines){const p=document.createElement('div');p.dataset.savedBasketLine=row.id;const title=document.createElement('b');title.textContent=PRODUCT_TYPES.find(x=>x.id===row.kind)?.label||'Изделие';const description=document.createElement('small');description.textContent=row.summary||row.error||'Уточнить изделие';p.append(title,description);list.append(p)}
     // One shared presentation registry; dimensions remain product-local.
     const {mountSavedGeometry}=await import('./v2-geometry.js');
-    mountSavedGeometry(root.querySelector('.kd-v2-saved'),survey.configuration.basketDraft.items);
+    const canEditGeometry=survey.createdBy===currentUser?.id&&!survey.archived&&survey.status==='draft'&&v2Home&&!API_ENABLED&&v2LocalPreviewEnabled();
+    mountSavedGeometry(root.querySelector('.kd-v2-saved'),survey.configuration.basketDraft.items,{onEdit:canEditGeometry?target=>restoreV2Basket(survey.id,target):null});
     root.querySelector('[data-restore-basket]').disabled=survey.createdBy!==currentUser?.id||!v2Home||API_ENABLED;
     root.querySelector('[data-restore-basket]').onclick=()=>restoreV2Basket(survey.id);
     const prep=document.createElement('details');prep.className='details-section';const title=document.createElement('summary');title.textContent='Комплектация';const content=document.createElement('div');content.dataset.basketProposal='';prep.append(title,content);root.querySelector('.kd-v2-saved').append(prep);

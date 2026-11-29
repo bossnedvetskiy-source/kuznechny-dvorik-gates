@@ -185,6 +185,23 @@ export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTarg
     }
   }
   function openBasket(){productOpen=false;catalogOpen=false;basketOpen=true;clearEdit();render()}
+  function editBasketItem(id,target=null){
+    if(basketSaving||editorSaving)return false;
+    const row=basket.find(r=>r.id===id);if(!row)return false;
+    if(target?.sideId&&row.kind==='pickets'&&!Object.hasOwn(row.draft.sides,target.sideId))return false;
+    if(pendingEdit&&pendingEdit.id!==id&&!window.confirm('Отменить неприменённые изменения другой позиции?'))return false;
+    editId=id;editDraft=pendingEdit?.id===id?structuredClone(pendingEdit.fields):structuredClone(row.draft);
+    if(target?.sideId&&row.kind==='pickets'&&editDraft?.sides?.[target.sideId])editDraft.active=target.sideId;
+    pendingEdit=null;basketOpen=false;catalogOpen=false;productOpen=row.kind==='sliding'?true:row.kind;rememberEdit();render();
+    if(target?.selector){
+      const field=body.querySelector(target.selector);
+      if(field){
+        for(let p=field.parentElement;p&&p!==body;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true;
+        requestAnimationFrame(()=>{if(field.isConnected&&!field.closest('[hidden]')){field.scrollIntoView({block:'center'});field.focus({preventScroll:true})}});
+      }
+    }
+    return true;
+  }
   function addBasket(){
     const status=body.querySelector('[data-basket-add-status]');
     try{
@@ -463,7 +480,7 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
       mountBasket(body.querySelector('[data-basket-root]'),basket,{
         onBack:()=>{if(basketSaving)return;basketOpen=false;catalogOpen=true;render()},
         onClear:clearBasket,
-        onEdit:id=>{if(basketSaving)return;const row=basket.find(r=>r.id===id);if(!row)return;if(pendingEdit&&pendingEdit.id!==id&&!window.confirm('Отменить неприменённые изменения другой позиции?'))return;editId=id;editDraft=pendingEdit?.id===id?structuredClone(pendingEdit.fields):structuredClone(row.draft);pendingEdit=null;basketOpen=false;catalogOpen=false;productOpen=row.kind==='sliding'?true:row.kind;rememberEdit();render()},
+        onEdit:id=>editBasketItem(id),
         onRemove:id=>{if(!basketSaving&&window.confirm('Удалить изделие из черновика?')){basket=basket.filter(row=>row.id!==id);if(pendingEdit?.id===id)pendingEdit=null;if(!basket.length){basketId=crypto.randomUUID();basketClientId=''}persistBasket();render()}}
       });
       if(pendingEdit){
@@ -685,5 +702,12 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
     if(history.state?.[backMarker]===true){try{const state={...history.state};delete state[backMarker];history.replaceState(state,'',location.href)}catch{}}
   }
   render();syncNav();
-  return {onScreen:syncNav,restoreBasket(items,id,clientId){if(basketSaving)return false;const restored=readBasket(items);if(!restored.length||restored.length!==items.length)return false;if(basket.length&&!window.confirm('Заменить текущую корзину сохранённым черновиком?'))return false;basket=restored;basketId=id;basketClientId=clientId;pendingEdit=null;editId=null;editDraft=null;objectMode=true;persistBasket();openBasket();return true},destroy(){removeBackGuard();if(topBrand)topBrand.textContent=originalBrand;saveProductDraft(null);saveSwingDraft(null);for(const kind of recoveryKinds)persistRecovery(kind,null);basket=[];pendingEdit=null;editId=null;editDraft=null;persistBasket();host.remove();globalTheme.remove();navNodes.forEach(n=>n.remove());oldNav.forEach(btn=>btn.classList.remove('kd-v2-legacy-nav'));root.classList.remove('kd-v2-local');delete root.dataset.kdTheme;}};
+  return {onScreen:syncNav,restoreBasket(items,id,clientId,target=null){if(basketSaving||editorSaving)return false;const restored=readBasket(items);if(!restored.length||restored.length!==items.length)return false;
+    if(target&&!restored.some(row=>row.id===target.itemId&&row.kind===target.kind&&(!target.sideId||row.kind!=='pickets'||Object.hasOwn(row.draft.sides,target.sideId))))return false;
+    if(basket.length&&!window.confirm('Заменить текущую корзину сохранённым черновиком?'))return false;
+    const previous={basket,basketId,basketClientId,pendingEdit,editId,editDraft,objectMode};
+    basket=restored;basketId=id;basketClientId=clientId;pendingEdit=null;editId=null;editDraft=null;objectMode=true;
+    if(!persistBasket()){({basket,basketId,basketClientId,pendingEdit,editId,editDraft,objectMode}=previous);return false}
+    if(target)return editBasketItem(target.itemId,target);
+    openBasket();return true},destroy(){removeBackGuard();if(topBrand)topBrand.textContent=originalBrand;saveProductDraft(null);saveSwingDraft(null);for(const kind of recoveryKinds)persistRecovery(kind,null);basket=[];pendingEdit=null;editId=null;editDraft=null;persistBasket();host.remove();globalTheme.remove();navNodes.forEach(n=>n.remove());oldNav.forEach(btn=>btn.classList.remove('kd-v2-legacy-nav'));root.classList.remove('kd-v2-local');delete root.dataset.kdTheme;}};
 }
