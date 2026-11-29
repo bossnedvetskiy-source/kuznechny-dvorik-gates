@@ -72,7 +72,9 @@ export function slidingMaterialSummary(q){
 }
 // Derived geometry only: no second set of editable dimensions or tariffs.
 export function slidingDimensionModel(input={}){
- const q=slidingQuoteMm(input);
+ return slidingDimensionModelFromQuote(slidingQuoteMm(input));
+}
+function slidingDimensionModelFromQuote(q){
  if(q.errors?.length||!q.geometry||!q.configuration||q.total===null)throw Error(q.errors?.join(' ')||'Проверьте размеры');
  const g=q.geometry,c=q.configuration,mm=n=>Math.round(n*1e9)/1e6;
  const m={version:1,unit:'mm',status:'preliminary',canReleaseProduction:false,installationVerified:false,openingMm:mm(c.width),inputHeightMm:mm(c.height),frameHeightMm:mm(g.hf),frameLengthMm:mm(g.full),tailMm:mm(g.tail),tailTopMm:mm(g.tailTop),beamLengthMm:mm(g.beam),tailShape:c.tail,centerPost:g.centerPost,innerSegmentsMm:g.innerSegments.map(s=>({x1:mm(s.x1),y1:mm(s.y1),x2:mm(s.x2),y2:mm(s.y2)})),wicket:q.wicket?.valid&&q.wicketQuote?{widthMm:mm(q.wicket.width),leftMm:mm(q.wicket.left),rightMm:mm(q.wicket.right),clearHeightMm:mm(q.wicketQuote.clearHeight)}:null};
@@ -80,12 +82,15 @@ export function slidingDimensionModel(input={}){
  return m;
 }
 export function mountSlidingDimensionSheet(root,input){
+ renderSlidingDimensionSheet(root,()=>slidingDimensionModel(input));
+}
+function renderSlidingDimensionSheet(root,modelSource,compact=false){
  root.replaceChildren();
  try{
-  const m=slidingDimensionModel(input),fmt=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3}).format(n);
-  const note=document.createElement('p');note.className='kd-v2-note';note.textContent='Предварительный эскиз, мм. Хвостовик условно слева. Не монтажный чертёж и не раскрой.';root.append(note);
-  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 440 280');svg.setAttribute('role','img');svg.setAttribute('aria-label','Размерный эскиз откатных ворот');svg.dataset.slidingDimensionSvg='';svg.style.cssText='display:block;width:100%;height:auto;background:white;max-width:720px';
-  const scale=Math.min(326/m.frameLengthMm,160/m.frameHeightMm),x0=(440-m.frameLengthMm*scale)/2-10,y0=214,x=n=>x0+n*scale,y=n=>y0-n*scale;
+  const m=modelSource(),fmt=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3}).format(n);
+  const note=document.createElement('p');note.className='kd-v2-note';note.textContent='Предварительный эскиз, мм. Хвостовик условно слева. Не монтажный чертёж и не раскрой.';if(!compact)root.append(note);
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox',compact?'0 0 440 164':'0 0 440 280');svg.setAttribute('role','img');svg.setAttribute('aria-label','Размерный эскиз откатных ворот');svg.dataset.slidingDimensionSvg='';svg.style.cssText='display:block;width:100%;height:auto;background:white;max-width:720px';
+  const scale=Math.min(326/m.frameLengthMm,(compact?90:160)/m.frameHeightMm),x0=(440-m.frameLengthMm*scale)/2-10,y0=compact?128:214,x=n=>x0+n*scale,y=n=>y0-n*scale;
   const node=(tag,attrs,content)=>{const el=document.createElementNS(svg.namespaceURI,tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));if(content!==undefined)el.textContent=content;svg.append(el);return el};
   const line=(a,b,c,d,attrs={})=>node('line',{x1:x(a),y1:y(b),x2:x(c),y2:y(d),stroke:'#20262d','stroke-width':1.8,...attrs});
   const h=m.frameHeightMm,t=m.tailMm,f=m.frameLengthMm;
@@ -97,10 +102,13 @@ export function mountSlidingDimensionSheet(root,input){
   for(const s of m.innerSegmentsMm)line(t+s.x1,s.y1,t+s.x2,s.y2,{stroke:'#64748b','stroke-width':.9});
   const black={stroke:'#000','stroke-width':.85,fill:'none'};
   function dim(a,b,py,edge,label){const xa=x(a),xb=x(b);node('path',{d:'M'+xa+' '+edge+'V'+(py+5)+' M'+xb+' '+edge+'V'+(py+5)+' M'+xa+' '+py+'H'+xb+' M'+(xa-3)+' '+(py+3)+'l6 -6 M'+(xb-3)+' '+(py+3)+'l6 -6',...black});node('text',{x:(xa+xb)/2,y:py-6,'text-anchor':'middle','font-size':12,fill:'#000'},label)}
-  dim(t,f,y(h)-15,y(h)-2,fmt(m.openingMm));dim(0,f,y0+26,y0+3,fmt(f));
+  dim(t,f,y(h)-15,y(h)-2,fmt(m.openingMm));dim(0,f,y0+(compact?22:26),y0+3,fmt(f));
   const dx=x(f)+20,ty=y(h),cy=(ty+y0)/2;
   node('path',{d:'M'+(x(f)+3)+' '+ty+'H'+(dx+5)+' M'+(x(f)+3)+' '+y0+'H'+(dx+5)+' M'+dx+' '+ty+'V'+y0,...black});
   node('text',{x:dx+13,y:cy,'text-anchor':'middle','font-size':12,fill:'#000',transform:'rotate(-90 '+(dx+13)+' '+cy+')'},fmt(h));root.append(svg);
+  if(compact){
+   const label=document.createElement('small');label.style.color='#475569';label.textContent='Рама '+fmt(f)+' × '+fmt(h)+' мм · хвост '+fmt(t)+' мм. Хвост слева условно. Не монтажный чертёж.'+(m.wicket?' Синяя зона — границы калитки по ширине.':'');root.append(label);return;
+  }
   const rows=[['opening','Проём по расчёту',m.openingMm],['input-height','Введённая высота',m.inputHeightMm],['frame-height','Расчётная высота рамы',h],['tail','Хвостовик',t],['full','Полная длина рамы',f],['beam','Направляющая к закупке',m.beamLengthMm]];
   if(m.tailShape==='triangle')rows.push(['tail-top','Верх хвостовика по формуле',m.tailTopMm]);
   if(m.wicket)rows.push(['wicket-width','Калитка · ширина',m.wicket.widthMm],['wicket-height','Калитка · расчётная высота',m.wicket.clearHeightMm],['wicket-left','От левого края полотна',m.wicket.leftMm],['wicket-right','До правого края полотна',m.wicket.rightMm]);
@@ -113,26 +121,15 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const number=(key,label,min=0,step=1)=>'<label><span>'+label+'</span><input data-product-field="'+key+'" type="number" inputmode="'+(step===1?'numeric':'decimal')+'" min="'+min+'" step="'+step+'"></label>';
 const select=(key,label,options)=>'<label><span>'+label+'</span><select data-product-field="'+key+'">'+options.map(([v,t])=>'<option value="'+v+'">'+t+'</option>').join('')+'</select></label>';
 const check=(key,label)=>'<label class="kd-product-check"><input type="checkbox" data-product-field="'+key+'"><span>'+label+'</span></label>';
-function diagram(q){
-  const g=q.geometry;if(!g||!q.configuration)return '';
-  const w=q.configuration.width,scale=320/g.full,x=20+g.tail*scale,right=20+g.full*scale,top=22,bottom=118;
-  const line=(a,b,c,d)=>'<line x1="'+a+'" y1="'+b+'" x2="'+c+'" y2="'+d+'"/>';
-  let drawing=line(20,bottom,right,bottom)+line(x,top,right,top)+line(right,top,right,bottom)+line(x,top,x,bottom);
-  if(q.configuration.tail==='square')drawing+=line(20,top,20,bottom)+line(20,top,x,top)+line(20,top,x,bottom)+line(20,bottom,x,top);
-  else drawing+=line(20,bottom,x,top);
-  if(g.centerPost)drawing+=line(x+w*scale/2,top,x+w*scale/2,bottom);
-  if(q.wicket?.valid)drawing+='<rect x="'+(x+q.wicket.left*scale)+'" y="'+(top+7)+'" width="'+(q.wicket.width*scale)+'" height="'+(bottom-top-14)+'"/>';
-  return '<svg viewBox="0 0 360 145" role="img" aria-label="Условный эскиз откатных ворот, не производственный чертёж"><g fill="none" stroke="#20262d" stroke-width="2">'+drawing+'</g><text x="'+((x+right)/2)+'" y="137" fill="#20262d" text-anchor="middle" font-size="12">'+Math.round(w*1000)+' мм</text></svg>';
-}
 export function mountProductEditor(root,{onBack,onLegacy,draft,onDraft,onReset,listTargets,onSave}={}){
   let state={...SLIDING_DEFAULTS,...draft};
   root.innerHTML='<section class="kd-product-editor" aria-label="Быстрый расчёт откатных ворот">'+
-    '<button type="button" class="kd-v2-action" data-product-back>← К каталогу</button><h3>Откатные ворота</h3><p class="kd-v2-note">Предварительная цена по действующим формулам · без заказа и контактов. Эскиз условный.</p>'+
+    '<button type="button" class="kd-v2-action" data-product-back>← К каталогу</button><h3>Откатные ворота</h3><p class="kd-v2-note">Предварительная цена по действующим формулам · без заказа и контактов. Габариты предварительные.</p>'+
     '<div class="kd-v2-card"><div class="kd-product-sketch" data-product-sketch></div><div class="kd-product-grid">'+
     number('widthMm','Ширина проёма, мм',500)+number('heightMm','Высота, мм',500)+
     select('frame','Тип каркаса',[['prof','Под профнастил'],['vertical','Вертикальный штакетник'],['horizontal','Горизонтальный штакетник'],['jalousie','Под жалюзи']])+
     select('tail','Хвостовик',[['square','Квадратный'],['triangle','Треугольный']])+
-    '</div></div><div class="kd-v2-card"><h3>Комплектация</h3><div class="kd-product-checks">'+check('fill','Заполнение')+check('paint','Покраска')+check('stand','Станина')+check('bolts','Болты')+check('install','Монтаж')+check('auto','Автоматика')+check('builtInWicket','Встроенная калитка')+'</div>'+
+    '</div><details data-sliding-live-details><summary>Размерный чертёж</summary><div data-sliding-live-sheet></div></details></div><div class="kd-v2-card"><h3>Комплектация</h3><div class="kd-product-checks">'+check('fill','Заполнение')+check('paint','Покраска')+check('stand','Станина')+check('bolts','Болты')+check('install','Монтаж')+check('auto','Автоматика')+check('builtInWicket','Встроенная калитка')+'</div>'+
     '<div class="kd-product-grid" data-product-wicket hidden>'+number('builtInWidthMm','Ширина калитки, мм',700)+select('builtInMode','Расположение',[['center','По центру'],['left','Слева'],['right','Справа']])+number('builtInOffsetMm','Отступ от края, мм')+'</div>'+
     '<details><summary>Дополнительные параметры</summary><div class="kd-product-grid">'+select('picket','Штакетник',[['single','Односторонний'],['double','Двусторонний']])+select('centerPost','Центральная стойка',[['auto','По типу каркаса'],['yes','Да'],['no','Нет']])+number('distance','Доставка, км',0,.1)+number('discount','Скидка, ₽')+'</div></details></div>'+
     '<div data-product-errors role="status"></div><details class="kd-v2-card"><summary>Материалы и габариты</summary><div data-product-materials></div><p class="kd-v2-note">Метраж по действующему расчёту. Хлысты — округление суммарного метража, не карта раскроя. Материалы калитки показаны отдельно.</p></details><details class="kd-v2-card"><summary>Состав цены</summary><div data-product-rows></div></details>'+
@@ -143,11 +140,15 @@ export function mountProductEditor(root,{onBack,onLegacy,draft,onDraft,onReset,l
     '<div class="kd-product-total kd-v2-card"><small>Предварительная стоимость</small><strong data-product-total aria-live="polite">—</strong></div></section>';
   const fields=[...root.querySelectorAll('[data-product-field]')];
   for(const el of fields){const k=el.dataset.productField;if(el.type==='checkbox')el.checked=state[k];else el.value=state[k];}
-  let saving=false;
+  let saving=false,currentQuote=null;
+  const sketch=root.querySelector('[data-product-sketch]'),liveDetails=root.querySelector('[data-sliding-live-details]'),liveSheet=root.querySelector('[data-sliding-live-sheet]');
+  function renderLiveSheet(){if(currentQuote&&liveDetails.open)renderSlidingDimensionSheet(liveSheet,()=>slidingDimensionModelFromQuote(currentQuote));else liveSheet.replaceChildren()}
+  liveDetails.addEventListener('toggle',renderLiveSheet);
   function render(){
-    const q=slidingQuoteMm(state);
+    const q=slidingQuoteMm(state);currentQuote=q;
     root.querySelector('[data-product-wicket]').hidden=!state.builtInWicket;
-    root.querySelector('[data-product-sketch]').innerHTML=diagram(q);
+    renderSlidingDimensionSheet(sketch,()=>slidingDimensionModelFromQuote(q),true);
+    renderLiveSheet();
     const m=slidingMaterialSummary(q),format=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(n);
     const list=m?[['Ширина проёма, мм',m.openingMm],['Хвостовик, мм',m.tailMm],['Общая длина, мм',m.fullMm],['Балка, мм',m.beamMm],['Труба 60×40, м',format(m.tube60)],['60×40, хлысты по 6 м',m.stock60],['Труба 20×20, м',format(m.tube20)],['20×20, хлысты по 6 м',m.stock20],['Центральная стойка',m.centerPost?'Да':'Нет'],...(m.fillDescription?[['Заполнение',m.fillDescription]]:[]),...(m.wicket?[['Калитка, ширина, мм',m.wicket.widthMm],['Калитка, отступ слева, мм',m.wicket.leftMm],['Калитка, отступ справа, мм',m.wicket.rightMm],['Высота полотна калитки по формуле, мм',m.wicket.clearHeightMm],['Калитка: труба 60×40, м',format(m.wicket.tube60)],['Калитка: труба 20×20, м',format(m.wicket.tube20)],['Калитка: петли, шт',m.wicket.hinges],['Калитка: замки, шт',m.wicket.locks]]:[])]:[];
     root.querySelector('[data-product-materials]').innerHTML=list.map(([label,value])=>'<div class="kd-product-row"><span>'+esc(label)+'</span><b>'+esc(value)+'</b></div>').join('');

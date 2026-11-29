@@ -1971,3 +1971,33 @@ test('stage 3 live swing dimension views follow editor inputs before any survey 
   await expect(details).not.toHaveAttribute('open','');
  }finally{await context.setOffline(false)}
 });
+
+
+test('stage 3 sliding dimensions update in the existing editor offline without saving a survey',async({page,context})=>{
+ test.setTimeout(90000);await login(page,'zamer');const home=page.locator('#v2HomeScreen');
+ await expect.poll(()=>page.evaluate(async()=>Boolean((await navigator.serviceWorker.getRegistration('./'))?.active)),{timeout:20000}).toBe(true);
+ await page.reload();await expect(home).toBeVisible({timeout:20000});
+ await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller)),{timeout:15000}).toBe(true);
+ await context.setOffline(true);
+ try{
+  const open=async()=>{await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="sliding"]').click()};
+  await open();
+  const sketch=home.locator('[data-product-sketch]'),details=home.locator('[data-sliding-live-details]'),sheet=details.locator('[data-sliding-live-sheet]');
+  const width=home.locator('[data-product-field="widthMm"]'),height=home.locator('[data-product-field="heightMm"]');
+  await height.fill('1800');
+  await expect(sketch.locator('svg')).toBeVisible();await expect(sketch).toContainText('6 000 × 1 740 мм');
+  await expect(details).not.toHaveAttribute('open','');
+  await details.locator('summary').click();await expect(sheet.locator('[data-sliding-dimension="beam"] b')).toHaveText('6 000 мм');
+  await width.fill('4499');await expect(sheet.locator('[data-sliding-dimension="tail"] b')).toHaveText('1 501 мм');
+  await width.fill('4500');await expect(sketch).toContainText('6 750 × 1 740 мм');
+  await expect(sheet.locator('[data-sliding-dimension="beam"] b')).toHaveText('7 000 мм');
+  await home.locator('[data-product-field="tail"]').selectOption('triangle');await expect(sheet.locator('[data-sliding-dimension="tail-top"] b')).toHaveText('300 мм');
+  await home.locator('[data-product-field="builtInWicket"]').check();await expect(sheet.locator('[data-sliding-dimension="wicket-width"] b')).toHaveText('1 000 мм');
+  await width.fill('0');await expect(sketch.locator('svg')).toHaveCount(0);await expect(sheet.locator('svg')).toHaveCount(0);await expect(sheet).toContainText('Эскиз недоступен');
+  await width.fill('4500');await expect(sheet.locator('[data-sliding-dimension="full"] b')).toHaveText('6 750 мм');
+  for(const w of [320,390,430,768,1280]){await page.setViewportSize({width:w,height:844});expect(await home.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)}
+  await page.setViewportSize({width:390,height:844});await home.locator('[data-product-back]').click();await page.locator('.kd-v2-nav[data-screen="surveys"]').click();await expect(page.locator('#surveyList .survey-card')).toHaveCount(0);
+  await page.reload();await expect(home).toBeVisible({timeout:20000});await open();
+  await expect(width).toHaveValue('4500');await expect(height).toHaveValue('1800');await expect(sketch).toContainText('6 750 × 1 740 мм');
+ }finally{await context.setOffline(false)}
+});
