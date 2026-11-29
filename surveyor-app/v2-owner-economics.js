@@ -15,7 +15,7 @@ export function parseScenarioRub(value){
 }
 const money=n=>n===null?'—':new Intl.NumberFormat('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n/100)+' ₽';
 const qty=n=>n===null?'—':new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3}).format(n);
-export function mountOwnerEconomics(root,items,{role,onEdit}={}){
+export function mountOwnerEconomics(root,items,{role,onEdit,tariffBook=null}={}){
  root.replaceChildren();
  if(role!=='owner')return;
  const add=(parent,tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;parent.append(e);return e};
@@ -58,21 +58,32 @@ export function mountOwnerEconomics(root,items,{role,onEdit}={}){
   const material=add(section,'details');add(material,'summary','Материалы · расход / закупка');
   const data=view.lines.find(l=>l.id===item.id);
   const rateFields=[];
+  // A row key is positional, not a material catalogue code. Require an explicit choice.
+  const compatible=m=>tariffBook?.status==='draft'&&Number.isSafeInteger(tariffBook.revision)&&tariffBook.revision>0&&Array.isArray(tariffBook.entries)?tariffBook.entries.filter(e=>e.group==='materials'&&e.unit===({'м':'metre','шт.':'piece'})[m.unit]&&Number.isSafeInteger(e.rateKop)&&e.rateKop>=0):[];
   for(const m of data.rows){
    const line=add(material,'div');line.className='kd-product-row';add(line,'span',m.label);add(line,'b',qty(m.used)+' / '+qty(m.buy)+' '+m.unit);
    if(purchaseScenarioCost(m,0)===null)continue;
    const label=add(material,'label');add(label,'span','Сценарная ставка, ₽/'+m.unit);const input=add(label,'input');input.type='text';input.inputMode='decimal';input.autocomplete='off';input.placeholder='Не задана';input.dataset.materialScenarioRate=m.key;
-   const result=add(material,'p','Сумма: —');result.dataset.materialScenarioCost=m.key;rateFields.push({m,input,result});
+   const choices=compatible(m);let picker=null;
+   if(choices.length){
+    const l=add(material,'label');add(l,'span','Черновая ставка · версия № '+tariffBook.revision);
+    picker=add(l,'select');picker.dataset.materialTariffChoice=m.key;
+    const blank=add(picker,'option','Вручную / не выбрана');blank.value='';
+    for(const e of choices){const option=add(picker,'option',e.code+' · '+money(e.rateKop));option.value=e.code}
+    picker.onchange=()=>{const e=choices.find(x=>x.code===picker.value);input.value=e?String(e.rateKop/100):'';input.readOnly=Boolean(e);updateMaterial()};
+   }
+   const result=add(material,'p','Сумма: —');result.dataset.materialScenarioCost=m.key;rateFields.push({m,input,result,picker});
   }
   const subtotal=add(material,'p','Известная часть закупки: —');subtotal.dataset.materialScenarioSubtotal='';
-  add(material,'small','Ставки временные. Справочные строки не тарифицируются. Сумма только введённых позиций, округление строки до копейки; не переносится автоматически в полную себестоимость.');
+  add(material,'small','Ставки временные. Сверьте код с материалом вручную; одинаковая единица не доказывает совпадение материала. Справочные строки не тарифицируются. Сумма только введённых позиций, округление строки до копейки; не переносится автоматически в полную себестоимость.');
   function updateMaterial(){
    try{
     const rates=rateFields.map(({m,input})=>({key:m.key,unit:m.unit,rateKop:parseScenarioRub(input.value)}));
-    const book=scenarioTariffBook(item,data.rows,rates,'manual-scenario-v1');
+    const revision=rateFields.some(r=>r.picker?.value)?'mixed-draft-'+tariffBook.revision:'manual-scenario-v1';
+    const book=scenarioTariffBook(item,data.rows,rates,revision);
     const calc=applyScenarioTariffBook(item,data.rows,book);
     for(const {m,input,result} of rateFields){result.textContent='Сумма: '+money(calc.lines.find(l=>l.key===m.key).costKop);input.removeAttribute('aria-invalid')}
-    subtotal.textContent='Известная часть закупки: '+money(calc.knownCostKop)+' · '+calc.ratedCount+'/'+rateFields.length+' позиций';
+    subtotal.textContent='Известная часть закупки: '+money(calc.knownCostKop)+' · '+calc.ratedCount+'/'+rateFields.length+' позиций'+(revision==='manual-scenario-v1'?'':' · черновая версия № '+tariffBook.revision);
    }catch(e){for(const {result} of rateFields)result.textContent='Сумма: —';subtotal.textContent=e.message}
   }
   for(const {input} of rateFields)input.oninput=updateMaterial;

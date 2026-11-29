@@ -2397,3 +2397,31 @@ test('owner scenario recalculates revenue after costs change with explicit marku
  await field('materials').fill('2000');await expect(revenue).toContainText(/2\s*340,00/);
  await field('materials').fill('');await expect(revenue).toHaveText('—');
 });
+
+
+test('owner explicitly selects compatible draft tariff without inventing a material match',async({page})=>{
+ await login(page,'admin');
+ const result=await page.evaluate(async()=>{
+  const {mountOwnerEconomics}=await import('./v2-owner-economics.js');
+  const {createScenarioTariffStore,tariffEditorPayload}=await import('./v2-tariff-editor.js');
+  const store=createScenarioTariffStore();
+  const row=(code,group,unit,rate)=>({code,group,unit,rate});
+  store.save(tariffEditorPayload(0,'2026-11-29','synthetic-test',[row('pipe_test','materials','metre','12.50'),row('wrong_unit','materials','kg','99'),row('wrong_group','wages','metre','99')]));
+  const root=document.createElement('div');document.body.append(root);
+  const items=[{id:'f',kind:'frames',draft:{}}];
+  mountOwnerEconomics(root,items,{role:'owner',tariffBook:store.latest()});
+  const picker=root.querySelector('[data-material-tariff-choice]');
+  const key=picker.dataset.materialTariffChoice;
+  const input=root.querySelector('[data-material-scenario-rate="'+key+'"]');
+  const subtotal=root.querySelector('[data-material-scenario-subtotal]');
+  const initial=input.value,options=[...picker.options].map(o=>o.value);
+  picker.value='pipe_test';picker.dispatchEvent(new Event('change'));
+  const applied={value:input.value,readOnly:input.readOnly,version:subtotal.textContent.includes('версия № 1')};
+  picker.value='';picker.dispatchEvent(new Event('change'));
+  const cleared={value:input.value,readOnly:input.readOnly};
+  mountOwnerEconomics(root,items,{role:'surveyor',tariffBook:store.latest()});
+  const hidden=root.childElementCount===0;root.remove();
+  return {initial,options,applied,cleared,hidden};
+ });
+ expect(result).toEqual({initial:'',options:['','pipe_test'],applied:{value:'12.5',readOnly:true,version:true},cleared:{value:'',readOnly:false},hidden:true});
+});
