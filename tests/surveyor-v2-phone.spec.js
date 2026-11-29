@@ -369,3 +369,35 @@ test('saved survey opens contextual lead without duplicate or repeated selection
  await sales.locator('[data-sales-open-survey]').click();await expect(detail).toBeVisible();await expect(sales).not.toBeVisible();await detail.locator('[data-survey-sales]').click();await expect(sales.locator('[data-sales-create-order]')).toBeVisible();await expect(sales.locator('[data-sales-field="description"]')).toHaveValue('QA контекстный замер');await sales.locator('[data-sales-back]').click();await expect(sales.locator('[data-sales-record]')).toHaveCount(1);await expect(sales.locator('[data-sales-new]')).toHaveCount(0);
  await sales.locator('[data-sales-record] [data-sales-edit]').click();await sales.locator('[data-sales-create-order]').click();const order=page.locator('[data-order-board]');await expect(order.locator('[data-order-identity]')).toBeVisible();await expect(order.locator('[data-order-save-number]')).toHaveCount(0);
 });
+
+
+test('contextual lead creation across two browser tabs commits exactly one record',async({page,context})=>{
+ test.setTimeout(90000);
+ const route='/kuznechny-dvorik-gates/kd-v2/';
+ await page.goto(route);
+ const other=await context.newPage();await other.goto(route);
+ const name=await page.evaluate(async()=>{
+  const name='kd-context-race-'+crypto.randomUUID();
+  const db=await new Promise((resolve,reject)=>{const req=indexedDB.open(name,1);req.onupgradeneeded=()=>{for(const n of ['meta','clients','surveys'])req.result.createObjectStore(n,{keyPath:n==='meta'?'key':'id'})};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)});
+  try{await new Promise((resolve,reject)=>{const tx=db.transaction(['clients','surveys'],'readwrite');tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);tx.objectStore('clients').put({id:'qa-client'});tx.objectStore('surveys').put({id:'qa-survey',clientId:'qa-client',createdBy:'qa-surveyor',status:'draft',configuration:{basketDraft:{version:1,items:[{id:'qa-item'}]}}})})}finally{db.close()}
+  return name;
+ });
+ try{
+  const save=(tab,id,actor)=>tab.evaluate(async({name,id,actor})=>{
+   const {createLocalSalesStore}=await import('./v2-sales-store.js');
+   const db=await new Promise((resolve,reject)=>{const req=indexedDB.open(name);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)});
+   try{const result=await createLocalSalesStore(db,actor,()=>true).save({id,expectedRevision:0,fromSurveyId:'qa-survey',now:'2026-11-29T17:51:00.000Z',patch:{clientId:'qa-client',surveyId:'qa-survey',stage:'measurement',description:'synthetic contextual race'}});return {ok:true,id:result.id}}
+   catch(e){return {ok:false,error:e.message}}finally{db.close()}
+  },{name,id,actor});
+  const actor={id:'qa-surveyor',role:'surveyor'};
+  const results=await Promise.all([save(page,'qa-lead-one',actor),save(other,'qa-lead-two',actor)]);
+  expect(results.filter(x=>x.ok)).toHaveLength(1);
+  expect(results.find(x=>!x.ok)?.error).toContain('уже существует');
+  const outsider=await save(other,'qa-foreign',{id:'qa-other',role:'surveyor'});expect(outsider.ok).toBe(false);expect(outsider.error).toContain('Замер недоступен');
+  const rows=await other.evaluate(async name=>{
+   const {createLocalSalesStore}=await import('./v2-sales-store.js');const db=await new Promise((resolve,reject)=>{const req=indexedDB.open(name);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)});
+   try{return {owner:await createLocalSalesStore(db,{id:'qa-owner',role:'owner'},()=>true).list(),foreign:await createLocalSalesStore(db,{id:'qa-other',role:'surveyor'},()=>true).list()}}finally{db.close()}
+  },name);
+  expect(rows.owner).toHaveLength(1);expect(rows.owner[0].id).toBe(results.find(x=>x.ok).id);expect(rows.owner[0].revision).toBe(1);expect(rows.foreign).toHaveLength(0);
+ }finally{await other.close();await page.evaluate(name=>new Promise((resolve,reject)=>{const req=indexedDB.deleteDatabase(name);req.onsuccess=resolve;req.onerror=()=>reject(req.error)}),name)}
+});
