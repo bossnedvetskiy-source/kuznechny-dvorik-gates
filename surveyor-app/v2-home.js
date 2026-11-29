@@ -1,5 +1,6 @@
 import {basketLine,readBasket,mountBasket,BASKET_LIMIT} from './v2-basket.js';
 import {recoveryDraft} from './v2-basket-input.js';
+import {normalizeSitePlacements,retainSitePlacements,mountSitePlacementEditor} from './v2-site-geometry.js';
 import {mountCanopyEditor} from './v2-canopy.js';
 import {mountProfileFenceEditor} from './v2-profile-fence.js';
 import {mountPicketSiteEditor} from './v2-pickets.js';
@@ -98,13 +99,14 @@ export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTarg
   const durableKey=userId?'kd-v2-basket-recovery-v2:'+String(userId):null;
   const basketMetaKey=basketKey?basketKey+':meta':null;
   let basket=[],basketOpen=false,editId=null,editDraft=null,pendingEdit=null,basketStorageError=false,basketId=crypto.randomUUID(),basketClientId='',basketSaving=false,editorSaving=false;
+  let sitePlacements=[];
   let lastRaw=null;
   const validId=id=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id);
   function persistBasket(){
     try{
       if(!durableKey)throw Error('Нет хранилища');
       if(localStorage.getItem(durableKey)!==lastRaw)throw Error('Черновик изменён в другой вкладке');
-      const raw=basket.length?JSON.stringify({version:2,id:basketId,clientId:basketClientId,items:basket,edit:pendingEdit}):null;
+      const raw=basket.length?JSON.stringify({version:2,id:basketId,clientId:basketClientId,items:basket,edit:pendingEdit,sitePlacements}):null;
       if(raw===null)localStorage.removeItem(durableKey);
       else localStorage.setItem(durableKey,raw);
       lastRaw=raw;
@@ -124,7 +126,8 @@ export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTarg
     if(rows.length){
       const id=saved?.id??meta?.id;
       if(!validId(id))throw Error('Неизвестный ID черновика');
-      basket=rows;basketId=id;
+      const recoveredPlacements=normalizeSitePlacements(rows,saved?.sitePlacements===undefined?[]:saved.sitePlacements);
+      basket=rows;basketId=id;sitePlacements=recoveredPlacements;
       const client=saved?.clientId??meta?.clientId;
       basketClientId=typeof client==='string'?client:'';
       if(saved?.edit){
@@ -176,7 +179,7 @@ export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTarg
   function clearBasket(){
     if(basketSaving||editorSaving||!basket.length)return;
     if(!window.confirm('Очистить всю текущую смету и временные параметры изделий? Ранее сохранённые замеры не удаляются.'))return;
-    basket=[];basketId=crypto.randomUUID();basketClientId='';pendingEdit=null;clearEdit();
+    basket=[];sitePlacements=[];basketId=crypto.randomUUID();basketClientId='';pendingEdit=null;clearEdit();
     let ok=true;
     for(const kind of recoveryKinds)if(!clearNewInput(kind))ok=false;
     recoveryError=!ok;persistBasket();
@@ -209,8 +212,11 @@ export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTarg
     try{
       if(basketSaving)throw Error('Сначала завершите сохранение черновика');
       const kind=activeKind(),{draft}=basketLine(kind,currentDraft());
-      if(editId){if(!basket.some(row=>row.id===editId))throw Error('Позиция не найдена');basket=basket.map(row=>row.id===editId?{id:row.id,kind,draft}:row)}
-      else{if(basket.length>=BASKET_LIMIT)throw Error('Максимум '+BASKET_LIMIT+' изделий');basket.push({id:crypto.randomUUID(),kind,draft})}
+      let next;
+      if(editId){if(!basket.some(row=>row.id===editId))throw Error('Позиция не найдена');next=basket.map(row=>row.id===editId?{id:row.id,kind,draft}:row)}
+      else{if(basket.length>=BASKET_LIMIT)throw Error('Максимум '+BASKET_LIMIT+' изделий');next=[...basket,{id:crypto.randomUUID(),kind,draft}]}
+      const placements=sitePlacements.length?retainSitePlacements(next,sitePlacements):[];
+      basket=next;sitePlacements=placements;
       if(editId)pendingEdit=null;editId=null;editDraft=null;persistBasket();openBasket();
     }catch(error){status.textContent=error.message||'Проверьте параметры изделия'}
   }
@@ -483,8 +489,13 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
         onBack:()=>{if(basketSaving)return;basketOpen=false;catalogOpen=true;render()},
         onClear:clearBasket,
         onEdit:id=>editBasketItem(id),
-        onRemove:id=>{if(!basketSaving&&window.confirm('Удалить изделие из черновика?')){basket=basket.filter(row=>row.id!==id);if(pendingEdit?.id===id)pendingEdit=null;if(!basket.length){basketId=crypto.randomUUID();basketClientId=''}persistBasket();render()}}
+        onRemove:id=>{if(!basketSaving&&window.confirm('Удалить изделие из черновика?')){basket=basket.filter(row=>row.id!==id);sitePlacements=sitePlacements.filter(p=>p.itemId!==id);if(pendingEdit?.id===id)pendingEdit=null;if(!basket.length){basketId=crypto.randomUUID();basketClientId=''}persistBasket();render()}}
       });
+      if(basket.length){
+        const plan=document.createElement('details');plan.className='kd-v2-card kd-product-editor';plan.dataset.basketSitePlan='';
+        const heading=document.createElement('summary');heading.textContent='План объекта';const content=document.createElement('div');plan.append(heading,content);body.querySelector('[data-basket-root]').append(plan);
+        plan.addEventListener('toggle',()=>{if(plan.open&&!content.childElementCount)mountSitePlacementEditor(content,basket,sitePlacements,{disabled:Boolean(pendingEdit),onChange:next=>{if(basketSaving||editorSaving||pendingEdit)return false;const previous=sitePlacements;sitePlacements=next;if(!persistBasket()){sitePlacements=previous;return false}return true}})});
+      }
       if(pendingEdit){
         const notice=document.createElement('p');notice.className='kd-v2-note';notice.textContent='Есть неприменённые изменения. Откройте эту позицию или отмените изменения перед сохранением.';
         const resume=document.createElement('button');resume.type='button';resume.className='kd-v2-action';resume.dataset.basketResumeEdit='';resume.textContent='Продолжить редактирование';resume.onclick=()=>body.querySelector('[data-basket-edit="'+pendingEdit.id+'"]')?.click();
@@ -509,10 +520,10 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
           basketSaving=true;button.disabled=true;select.disabled=true;
           const snapshot=structuredClone(basket),id=basketId,client=basketClientId;
           try{
-            const saved=await saveBasket(snapshot,id,client);
+            const saved=await saveBasket(snapshot,id,client,structuredClone(sitePlacements));
             if(!panel.isConnected)return;
             // Clear only after a successful persistent write.
-            basket=[];basketId=crypto.randomUUID();basketClientId='';pendingEdit=null;persistBasket();basketOpen=false;objectMode=false;render();
+            basket=[];sitePlacements=[];basketId=crypto.randomUUID();basketClientId='';pendingEdit=null;persistBasket();basketOpen=false;objectMode=false;render();
             try{await openSavedQuote?.(saved)}catch{navigate('surveys')}
           }catch(error){if(panel.isConnected)status.textContent=error.message||'Не удалось сохранить'}
           finally{basketSaving=false;if(panel.isConnected){button.disabled=false;select.disabled=false}}
@@ -704,12 +715,13 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
     if(history.state?.[backMarker]===true){try{const state={...history.state};delete state[backMarker];history.replaceState(state,'',location.href)}catch{}}
   }
   render();syncNav();
-  return {onScreen:syncNav,restoreBasket(items,id,clientId,target=null){if(basketSaving||editorSaving)return false;const restored=readBasket(items);if(!restored.length||restored.length!==items.length)return false;
+  return {onScreen:syncNav,restoreBasket(items,id,clientId,target=null,placements=[]){if(basketSaving||editorSaving)return false;const restored=readBasket(items);if(!restored.length||restored.length!==items.length)return false;
     if(target&&!restored.some(row=>row.id===target.itemId&&row.kind===target.kind&&(!target.sideId||row.kind!=='pickets'||Object.hasOwn(row.draft.sides,target.sideId))))return false;
     if(basket.length&&!window.confirm('Заменить текущую корзину сохранённым черновиком?'))return false;
-    const previous={basket,basketId,basketClientId,pendingEdit,editId,editDraft,objectMode};
-    basket=restored;basketId=id;basketClientId=clientId;pendingEdit=null;editId=null;editDraft=null;objectMode=true;
-    if(!persistBasket()){({basket,basketId,basketClientId,pendingEdit,editId,editDraft,objectMode}=previous);return false}
+    let nextPlacements;try{nextPlacements=normalizeSitePlacements(restored,placements)}catch{return false}
+    const previous={basket,basketId,basketClientId,pendingEdit,editId,editDraft,objectMode,sitePlacements};
+    basket=restored;sitePlacements=nextPlacements;basketId=id;basketClientId=clientId;pendingEdit=null;editId=null;editDraft=null;objectMode=true;
+    if(!persistBasket()){({basket,basketId,basketClientId,pendingEdit,editId,editDraft,objectMode,sitePlacements}=previous);return false}
     if(target)return editBasketItem(target.itemId,target);
-    openBasket();return true},destroy(){removeBackGuard();if(topBrand)topBrand.textContent=originalBrand;saveProductDraft(null);saveSwingDraft(null);for(const kind of recoveryKinds)persistRecovery(kind,null);basket=[];pendingEdit=null;editId=null;editDraft=null;persistBasket();host.remove();globalTheme.remove();navNodes.forEach(n=>n.remove());oldNav.forEach(btn=>btn.classList.remove('kd-v2-legacy-nav'));root.classList.remove('kd-v2-local');delete root.dataset.kdTheme;}};
+    openBasket();return true},destroy(){removeBackGuard();if(topBrand)topBrand.textContent=originalBrand;saveProductDraft(null);saveSwingDraft(null);for(const kind of recoveryKinds)persistRecovery(kind,null);basket=[];sitePlacements=[];pendingEdit=null;editId=null;editDraft=null;persistBasket();host.remove();globalTheme.remove();navNodes.forEach(n=>n.remove());oldNav.forEach(btn=>btn.classList.remove('kd-v2-legacy-nav'));root.classList.remove('kd-v2-local');delete root.dataset.kdTheme;}};
 }

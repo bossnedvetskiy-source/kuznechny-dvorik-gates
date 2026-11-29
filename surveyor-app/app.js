@@ -699,7 +699,7 @@ async function listV2BasketClients(){
   if(!v2LocalPreviewEnabled()||API_ENABLED||!currentUser)throw Error('Локальный режим недоступен');
   return (await idbGetAll('clients')).map(c=>({id:c.id,label:[c.name||'Контакт',c.phone,c.address].filter(Boolean).join(' · ')}));
 }
-async function saveV2Basket(items,basketId,clientId){
+async function saveV2Basket(items,basketId,clientId,sitePlacements=[]){
   if(!v2LocalPreviewEnabled()||API_ENABLED||!currentUser||v2QuoteSaving)throw Error('Сохранение недоступно');
   if(typeof basketId!=='string'||!/^[a-f0-9-]{36}$/.test(basketId)||typeof clientId!=='string')throw Error('Некорректный черновик');
   const user=currentUser;v2QuoteSaving=true;
@@ -707,6 +707,8 @@ async function saveV2Basket(items,basketId,clientId){
     const {readBasket}=await import('./v2-basket.js');
     const rows=readBasket(items);
     if(!rows.length||rows.length!==items.length)throw Error('Проверьте все позиции черновика');
+    const {normalizeSitePlacements}=await import('./v2-site-geometry.js');
+    const placements=normalizeSitePlacements(rows,sitePlacements);
     const id='sv-basket-'+basketId,existing=await idbGet('surveys',id);
     if(existing&&(!isV2BasketSurvey(existing)||existing.createdBy!==user.id||existing.archived||existing.status!=='draft'))throw Error('Черновик недоступен');
     const client=clientId?await idbGet('clients',clientId):null;
@@ -716,7 +718,7 @@ async function saveV2Basket(items,basketId,clientId){
     const survey={...(existing||{id,number:await nextSurveyNumber(),localNumber:'',createdBy:user.id,createdByName:user.name,createdAt:now,serverRevision:0,archived:false,schemaVersion:4,note:''}),
       clientId:client?.id||'',clientName:client?.name||'',clientPhone:client?.phone||'',address:client?.address||'',
       updatedAt:now,status:'draft',syncState:'local',workTypes:[],
-      configuration:{basketDraft:{version:1,items:rows}}};
+      configuration:{basketDraft:{version:1,items:rows,sitePlacements:placements}}};
     if(currentUser!==user||API_ENABLED)throw Error('Войдите повторно');
     // Wait for commit, not just the request's success event, before clearing the draft.
     await new Promise((resolve,reject)=>{const transaction=db.transaction('surveys','readwrite');transaction.oncomplete=()=>resolve();transaction.onabort=()=>reject(transaction.error||Error('Сохранение прервано'));transaction.onerror=()=>reject(transaction.error||Error('Ошибка сохранения'));transaction.objectStore('surveys').put(survey)});
@@ -726,7 +728,7 @@ async function saveV2Basket(items,basketId,clientId){
 async function restoreV2Basket(id,target=null){
   const survey=await idbGet('surveys',id);
   if(!v2Home||!v2LocalPreviewEnabled()||API_ENABLED||!isV2BasketSurvey(survey)||survey.createdBy!==currentUser?.id||survey.archived||survey.status!=='draft')return showToast('Черновик недоступен');
-  if(!v2Home.restoreBasket(survey.configuration.basketDraft.items,id.slice('sv-basket-'.length),survey.clientId||'',target))return;
+  if(!v2Home.restoreBasket(survey.configuration.basketDraft.items,id.slice('sv-basket-'.length),survey.clientId||'',target,survey.configuration.basketDraft.sitePlacements===undefined?[]:survey.configuration.basketDraft.sitePlacements))return;
   $('#surveyDetailsDialog').close();switchScreen('v2Home');
 }
 async function prepareV2Home() {
@@ -1976,6 +1978,8 @@ async function openSurveyDetails(id, {openExtra=false} = {}) {
     const {mountSavedGeometry}=await import('./v2-geometry.js');
     const canEditGeometry=survey.createdBy===currentUser?.id&&!survey.archived&&survey.status==='draft'&&v2Home&&!API_ENABLED&&v2LocalPreviewEnabled();
     mountSavedGeometry(root.querySelector('.kd-v2-saved'),survey.configuration.basketDraft.items,{onEdit:canEditGeometry?target=>restoreV2Basket(survey.id,target):null});
+    const site=document.createElement('details');site.className='details-section';site.dataset.savedSitePlan='';const siteTitle=document.createElement('summary');siteTitle.textContent='План объекта';const siteContent=document.createElement('div');site.append(siteTitle,siteContent);root.querySelector('.kd-v2-saved').append(site);
+    const {mountSitePlan}=await import('./v2-site-geometry.js');site.addEventListener('toggle',()=>{if(site.open&&!siteContent.childElementCount)mountSitePlan(siteContent,survey.configuration.basketDraft.items,survey.configuration.basketDraft.sitePlacements===undefined?[]:survey.configuration.basketDraft.sitePlacements)});
     root.querySelector('[data-restore-basket]').disabled=survey.createdBy!==currentUser?.id||!v2Home||API_ENABLED;
     root.querySelector('[data-restore-basket]').onclick=()=>restoreV2Basket(survey.id);
     const prep=document.createElement('details');prep.className='details-section';const title=document.createElement('summary');title.textContent='Комплектация';const content=document.createElement('div');content.dataset.basketProposal='';prep.append(title,content);root.querySelector('.kd-v2-saved').append(prep);

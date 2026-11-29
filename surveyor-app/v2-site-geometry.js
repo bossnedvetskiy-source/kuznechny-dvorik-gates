@@ -31,3 +31,78 @@ export function siteGeometryView(items,placements=[]){
  return {version:1,unit:'mm',status:'preliminary',coordinateSystem:'site-local-xy',canReleaseProduction:false,siteLayoutVerified:false,placed,
    unplacedSides:[...available].filter(([key])=>!seen.has(key)).map(([,v])=>({itemId:v.entry.itemId,sideId:v.side.sideId,lengthMm:v.side.lengthMm})),unplacedProducts};
 }
+
+// Persist only measured inputs. Reject duplicates, missing sides and extra
+// fields on read by rebuilding the canonical shape. Missing legacy plan = empty.
+export function normalizeSitePlacements(items,placements=[]){
+ siteGeometryView(items,placements);
+ return placements.map(placementFor);
+}
+// A side removed explicitly from the product cannot retain its old placement.
+// Other measured starts and directions remain untouched, even after resizing.
+export function retainSitePlacements(items,placements=[]){
+ if(!Array.isArray(placements)||placements.length>200)throw Error('Некорректные привязки');
+ const sides=new Set(siteGeometryView(items).unplacedSides.map(s=>s.itemId+':'+s.sideId));
+ const valid=placements.map(placementFor).filter(p=>sides.has(p.itemId+':'+p.sideId));
+ return normalizeSitePlacements(items,valid);
+}
+const fmt=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(n);
+export function mountSitePlan(root,items,placements=[]){
+ root.replaceChildren();
+ const el=(parent,tag,value)=>{const e=document.createElement(tag);e.textContent=value;parent.append(e);return e};
+ try{
+  const m=siteGeometryView(items,placements);
+  el(root,'p','Предварительный план по заданным координатам. +X вправо, +Y вверх; угол от +X против часовой стрелки. Не монтажный чертёж.').className='kd-v2-note';
+  const ids=new Map(items.map((p,i)=>[p.id,i+1]));
+  if(m.placed.length){
+   const all=m.placed.flatMap(s=>[s.start,s.end]),xs=all.map(p=>p.xMm),ys=all.map(p=>p.yMm);
+   const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
+   const scale=Math.min(336/Math.max(1,maxX-minX),216/Math.max(1,maxY-minY));
+   const x=v=>210+(v-(minX+maxX)/2)*scale,y=v=>150-(v-(minY+maxY)/2)*scale;
+   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.dataset.sitePlan='';svg.setAttribute('viewBox','0 0 420 300');svg.setAttribute('role','img');svg.setAttribute('aria-label','План явно привязанных сторон, вид сверху');svg.style.cssText='display:block;width:100%;height:auto;background:white';root.append(svg);
+   const node=(tag,attrs,value)=>{const e=document.createElementNS(svg.namespaceURI,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));if(value!==undefined)e.textContent=value;svg.append(e);return e};
+   const line=(p,q,attrs)=>node('line',{x1:x(p.xMm),y1:y(p.yMm),x2:x(q.xMm),y2:y(q.yMm),...attrs});
+   for(const s of m.placed){
+    for(const p of s.spans)line(p.from,p.to,{stroke:'#475569','stroke-width':3,'data-site-role':'span'});
+    for(const p of s.posts)line(p.from,p.to,{stroke:'#334155','stroke-width':5,'data-site-role':'post'});
+    for(const o of s.openings)line(o.from,o.to,{stroke:'#2563eb','stroke-width':3,'stroke-dasharray':'5 3','data-site-role':o.role});
+    node('circle',{cx:x(s.start.xMm),cy:y(s.start.yMm),r:3,fill:'#111827',stroke:'none'});
+    node('text',{x:x((s.start.xMm+s.end.xMm)/2),y:y((s.start.yMm+s.end.yMm)/2)-8,'text-anchor':'middle','font-size':11,fill:'#111827',stroke:'none'},'№'+ids.get(s.itemId)+' / '+s.sideId);
+   }
+   node('path',{d:'M18 42V18 M18 42H42',stroke:'#111827',fill:'none','stroke-width':1.4});node('text',{x:46,y:45,fill:'#111827',stroke:'none','font-size':10},'X');node('text',{x:15,y:13,fill:'#111827',stroke:'none','font-size':10},'Y');
+   for(const s of m.placed){const row=el(root,'p','№'+ids.get(s.itemId)+' · '+s.sideId+': '+fmt(s.lengthMm)+' мм · начало ('+fmt(s.start.xMm)+'; '+fmt(s.start.yMm)+') · конец ('+fmt(s.end.xMm)+'; '+fmt(s.end.yMm)+') · '+fmt(s.angleDeg)+'°');row.dataset.sitePlaced=s.itemId+':'+s.sideId;if(!s.openingOrderVerified)el(root,'small','Порядок проёмов условный.');}
+  }else el(root,'p','Нет привязанных сторон. План не построен.').dataset.siteEmpty='';
+  for(const s of m.unplacedSides)el(root,'p','№'+ids.get(s.itemId)+' · '+s.sideId+' — начало и направление не указаны.').dataset.siteUnplaced=s.itemId+':'+s.sideId;
+  for(const p of m.unplacedProducts)el(root,'p','№'+ids.get(p.itemId)+' — '+p.reason).dataset.siteUnplacedProduct=p.itemId;
+  el(root,'small','Опоры показаны номинальными отрезками, не фактическими контурами. Стыки, пересечения и монтаж не подтверждены.');
+ }catch(error){el(root,'p','План недоступен: '+error.message).setAttribute('role','status')}
+}
+
+// Explicit apply/remove, no inferred coordinates and no second editable geometry.
+export function mountSitePlacementEditor(root,items,initial,{onChange,disabled=false}={}){
+ let placements=normalizeSitePlacements(items,initial);
+ const make=(tag,parent,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;parent.append(e);return e};
+ root.replaceChildren();
+ const note=make('p',root,'Выберите сторону, введите измеренное начало X/Y (мм) и направление (0–359,99°). Начало можно задать в точке 0;0.');note.className='kd-v2-note';
+ const view=make('div',root),state=siteGeometryView(items),selectLabel=make('label',root,'Сторона для привязки'),select=make('select',selectLabel);select.dataset.siteSide='';
+ const names=new Map(items.map((row,i)=>[row.id,'№'+(i+1)+' · '+(row.kind==='pickets'?'Евроштакетник':'Профнастил')]));
+ for(const s of state.unplacedSides){const o=make('option',select,names.get(s.itemId)+' · '+s.sideId);o.value=s.itemId+':'+s.sideId}
+ if(!select.options.length){selectLabel.hidden=true;mountSitePlan(view,items,placements);return}
+ const fields=make('div',root);fields.className='kd-product-grid';
+ const input=(key,title)=>{const l=make('label',fields,title),e=make('input',l);e.type='number';e.step='any';e.inputMode='decimal';e.dataset.siteField=key;return e};
+ const x=input('xMm','X, мм'),y=input('yMm','Y, мм'),angle=input('angleDeg','Угол, °');
+ const apply=make('button',root,'Применить привязку');apply.type='button';apply.className='kd-v2-action primary';apply.dataset.siteApply='';
+ const remove=make('button',root,'Убрать привязку');remove.type='button';remove.className='kd-v2-action';remove.dataset.siteRemove='';
+ const status=make('p',root);status.setAttribute('role','status');status.dataset.siteStatus='';
+ const key=p=>p.itemId+':'+p.sideId;
+ function show(){const p=placements.find(p=>key(p)===select.value);x.value=p?.xMm??'';y.value=p?.yMm??'';angle.value=p?.angleDeg??'';remove.disabled=disabled||!p;mountSitePlan(view,items,placements)}
+ function commit(next){
+  try{const clean=normalizeSitePlacements(items,next);if(onChange?.(clean)!==true)throw Error('Не удалось записать привязку. Проверьте хранилище.');placements=clean;show();status.textContent='Привязка сохранена в черновике.'}
+  catch(e){status.textContent=e.message}
+ }
+ select.onchange=()=>{status.textContent='';show()};
+ apply.onclick=()=>{if(disabled)return;if([x,y,angle].some(e=>e.value.trim()==='')){status.textContent='Введите все три значения.';return}const [itemId,sideId]=select.value.split(':');commit([...placements.filter(p=>key(p)!==select.value),{itemId,sideId,xMm:Number(x.value),yMm:Number(y.value),angleDeg:Number(angle.value)}])};
+ remove.onclick=()=>{if(!disabled)commit(placements.filter(p=>key(p)!==select.value))};
+ for(const e of [select,x,y,angle,apply])e.disabled=disabled;
+ show();
+}

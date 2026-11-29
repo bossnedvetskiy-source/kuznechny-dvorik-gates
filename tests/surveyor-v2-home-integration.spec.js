@@ -2095,3 +2095,46 @@ test('stage 3 live canopy views use current calculated axes and recover without 
   await home.locator('[data-canopy-live-details] summary').click();await expect(row('length')).toHaveText('9 000 мм');
  }finally{await context.setOffline(false)}
 });
+
+test('stage 3 site plan renders only explicit measured sides and keeps unrelated starts unchanged',async({page})=>{
+ await login(page,'zamer');
+ const result=await page.evaluate(async()=>{
+  const {mountSitePlan,normalizeSitePlacements,retainSitePlacements,siteGeometryView}=await import('./v2-site-geometry.js');
+  const items=[{id:'one',kind:'pickets',draft:{version:2,active:'А',sides:{'А':{lengthMm:12000},'Б':{lengthMm:15000},'В':{lengthMm:10000}},corners:{}}},{id:'two',kind:'profileFence',draft:{lengthMm:14000}}];
+  const placements=[{itemId:'one',sideId:'А',xMm:0,yMm:0,angleDeg:0},{itemId:'one',sideId:'Б',xMm:12000,yMm:0,angleDeg:90}];
+  const root=document.createElement('div');mountSitePlan(root,items,placements);
+  const output={placed:root.querySelectorAll('[data-site-placed]').length,unplaced:root.querySelectorAll('[data-site-unplaced]').length,svg:root.querySelectorAll('[data-site-plan]').length};
+  const changed=structuredClone(items);changed[0].draft.sides['А'].lengthMm=13000;
+  const after=siteGeometryView(changed,normalizeSitePlacements(changed,placements));
+  delete changed[0].draft.sides['Б'];
+  const retained=retainSitePlacements(changed,placements);
+  mountSitePlan(root,items,[]);output.empty=root.querySelectorAll('[data-site-empty]').length;output.emptySvg=root.querySelectorAll('svg').length;
+  let rejected=0;for(const bad of [[...placements,placements[0]],[{...placements[0],angleDeg:360}],[{...placements[0],sideId:'Г'}]])try{normalizeSitePlacements(items,bad)}catch{rejected++}
+  return {output,secondStart:after.placed[1].start,retained,rejected};
+ });
+ expect(result.output).toEqual({placed:2,unplaced:2,svg:1,empty:1,emptySvg:0});
+ expect(result.secondStart).toEqual({xMm:12000,yMm:0});expect(result.retained).toHaveLength(1);expect(result.rejected).toBe(3);
+});
+
+test('site placement is saved in the same offline basket and survey and restored with measured starts',async({page,context})=>{
+ test.setTimeout(90000);await login(page,'zamer');const home=page.locator('#v2HomeScreen');
+ await expect.poll(()=>page.evaluate(async()=>Boolean((await navigator.serviceWorker.getRegistration('./'))?.active)),{timeout:20000}).toBe(true);
+ await page.reload();await expect(home).toBeVisible({timeout:20000});await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller)),{timeout:15000}).toBe(true);
+ await context.setOffline(true);
+ try{
+  await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="pickets"]').click();await home.locator('[data-picket-side="Б"]').click();await home.locator('[data-basket-add]').click();
+  const d=home.locator('[data-basket-site-plan]'),f=k=>d.locator('[data-site-field="'+k+'"]');
+  await d.locator('summary').click();await expect(d.locator('[data-site-empty]')).toBeVisible();
+  const select=d.locator('[data-site-side]');const options=await select.locator('option').evaluateAll(es=>es.map(e=>e.value));
+  await select.selectOption(options[0]);await f('xMm').fill('0');await f('yMm').fill('0');await f('angleDeg').fill('0');await d.locator('[data-site-apply]').click();await expect(d.locator('[data-site-placed]')).toHaveCount(1);
+  await select.selectOption(options[1]);await f('xMm').fill('12000');await f('yMm').fill('0');await f('angleDeg').fill('360');await d.locator('[data-site-apply]').click();await expect(d.locator('[data-site-placed]')).toHaveCount(1);
+  await f('angleDeg').fill('90');await d.locator('[data-site-apply]').click();await expect(d.locator('[data-site-placed]')).toHaveCount(2);
+  const stored=await page.evaluate(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>k.startsWith('kd-v2-basket-recovery-v2:')))));expect(stored.sitePlacements.map(p=>[p.xMm,p.yMm,p.angleDeg])).toEqual([[0,0,0],[12000,0,90]]);
+  await home.locator('[data-basket-save]').click();const dialog=page.locator('#surveyDetailsDialog'),saved=dialog.locator('[data-saved-site-plan]');
+  await saved.locator('summary').click();await expect(saved.locator('[data-site-placed]')).toHaveCount(2);
+  await dialog.locator('[data-restore-basket]').click();await d.locator('summary').click();await expect(d.locator('[data-site-placed]')).toHaveCount(2);
+  await select.selectOption(options[1]);await expect(f('xMm')).toHaveValue('12000');await expect(f('angleDeg')).toHaveValue('90');
+  await d.locator('[data-site-remove]').click();await expect(d.locator('[data-site-placed]')).toHaveCount(1);
+  await home.locator('[data-basket-save]').click();await saved.locator('summary').click();await expect(saved.locator('[data-site-placed]')).toHaveCount(1);
+ }finally{await context.setOffline(false)}
+});
