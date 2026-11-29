@@ -2521,3 +2521,34 @@ test('CRM opens the existing saved estimate proposal without issuing a quote',as
  await expect(detail).toBeVisible();await expect(detail.locator('[data-basket-proposal]')).toBeVisible();await expect(detail.locator('[data-basket-proposal]')).toContainText('Цена не подтверждена');
  await expect(page.locator('[data-sales-dialog]')).toHaveCount(0);
 });
+
+
+test('order draft snapshots source configuration and blocks unapproved contract and production',async({page})=>{
+ await login(page,'admin');
+ const r=await page.evaluate(async()=>{
+  const {createOrderDraft,refreshOrderDraft,orderSourceChanged,orderDocumentDrafts}=await import('./v2-order-draft.js');
+  const now='2026-11-29T10:00:00.000Z',later='2026-11-29T11:00:00.000Z',actor={id:'a',role:'surveyor'};
+  const lead={id:'r1',revision:1,createdBy:'a',clientId:'c1',surveyId:'s1',stage:'proposalDraft',source:'synthetic',description:'synthetic',nextContactDate:null,nextAction:'',lostReason:'',createdAt:now,updatedAt:now};
+  const survey={id:'s1',createdBy:'a',clientId:'c1',status:'draft',updatedAt:now,configuration:{basketDraft:{version:1,items:[{id:'f1',kind:'frames',draft:{gateWidthMm:3400}}],sitePlacements:[]}}};
+  const order=createOrderDraft({lead,survey,actor,now});
+  const docs=orderDocumentDrafts(order,actor);
+  survey.configuration.basketDraft.items[0].draft.gateWidthMm=4000;survey.updatedAt=later;
+  const changed=orderSourceChanged(order,{lead,survey,actor});
+  const updated=refreshOrderDraft(order,{lead,survey,actor,expectedRevision:1,now:later});
+  let rejected=0;
+  for(const f of [
+   ()=>createOrderDraft({lead:{...lead,stage:'lost',lostReason:'test'},survey,actor,now:later}),
+   ()=>createOrderDraft({lead,survey:{...survey,clientId:'c2'},actor,now:later}),
+   ()=>createOrderDraft({lead,survey,actor:{id:'b',role:'surveyor'},now:later}),
+   ()=>refreshOrderDraft(updated,{lead,survey,actor,expectedRevision:1,now:later}),
+   ()=>refreshOrderDraft({...order,contractStatus:'signed'},{lead,survey,actor,expectedRevision:1,now:later}),
+   ()=>orderDocumentDrafts(order,{id:'b',role:'surveyor'})
+  ])try{f()}catch{rejected++}
+  return {order,docs,changed,updated,rejected,stable:!orderSourceChanged(updated,{lead,survey,actor})};
+ });
+ expect(r.order).toMatchObject({id:'r1',revision:1,configurationRevision:1,contractStatus:'draft',productionStatus:'blocked',finance:{totalKop:null,actualPaidKop:null,paymentStatus:'unknown',plannedPayments:[]},canIssueContract:false,canReleaseProduction:false});
+ expect(Number(r.order.source.items[0].draft.gateWidthMm)).toBe(3400);expect(Number(r.updated.source.items[0].draft.gateWidthMm)).toBe(4000);
+ expect(r.updated).toMatchObject({revision:2,configurationRevision:2,finance:{totalKop:null}});expect(r.docs).toMatchObject({status:'internalDraft',canIssue:false,canReleaseProduction:false});
+ expect(r.docs.documents.map(d=>d.type)).toEqual(['contract','appendix','acceptance']);expect(r.docs.documents[1].lines[0].priceRub).toBeNull();
+ expect(r).toMatchObject({changed:true,stable:true,rejected:6});
+});
