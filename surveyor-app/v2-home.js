@@ -192,7 +192,7 @@ export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTarg
       const kind=activeKind(),{draft}=basketLine(kind,currentDraft());
       if(editId){if(!basket.some(row=>row.id===editId))throw Error('Позиция не найдена');basket=basket.map(row=>row.id===editId?{id:row.id,kind,draft}:row)}
       else{if(basket.length>=BASKET_LIMIT)throw Error('Максимум '+BASKET_LIMIT+' изделий');basket.push({id:crypto.randomUUID(),kind,draft})}
-      pendingEdit=null;editId=null;editDraft=null;persistBasket();openBasket();
+      if(editId)pendingEdit=null;editId=null;editDraft=null;persistBasket();openBasket();
     }catch(error){status.textContent=error.message||'Проверьте параметры изделия'}
   }
   const host=document.createElement('section');
@@ -463,7 +463,7 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
       mountBasket(body.querySelector('[data-basket-root]'),basket,{
         onBack:()=>{if(basketSaving)return;basketOpen=false;catalogOpen=true;render()},
         onClear:clearBasket,
-        onEdit:id=>{if(basketSaving)return;const row=basket.find(r=>r.id===id);if(!row)return;if(pendingEdit&&pendingEdit.id!==id&&!window.confirm('Отменить неприменённые изменения другой позиции?'))return;editId=id;editDraft=pendingEdit?.id===id?structuredClone(pendingEdit.fields):structuredClone(row.draft);pendingEdit=null;rememberEdit();basketOpen=false;catalogOpen=false;productOpen=row.kind==='sliding'?true:row.kind;render()},
+        onEdit:id=>{if(basketSaving)return;const row=basket.find(r=>r.id===id);if(!row)return;if(pendingEdit&&pendingEdit.id!==id&&!window.confirm('Отменить неприменённые изменения другой позиции?'))return;editId=id;editDraft=pendingEdit?.id===id?structuredClone(pendingEdit.fields):structuredClone(row.draft);pendingEdit=null;basketOpen=false;catalogOpen=false;productOpen=row.kind==='sliding'?true:row.kind;rememberEdit();render()},
         onRemove:id=>{if(!basketSaving&&window.confirm('Удалить изделие из черновика?')){basket=basket.filter(row=>row.id!==id);if(pendingEdit?.id===id)pendingEdit=null;if(!basket.length){basketId=crypto.randomUUID();basketClientId=''}persistBasket();render()}}
       });
       if(pendingEdit){
