@@ -2261,11 +2261,11 @@ test('offline saved geometry print preview is isolated from prices and includes 
 test('economics separates planned and actual, preserves missing values, and rejects invalid private input',async({page})=>{
  await login(page,'admin');
  const r=await page.evaluate(async()=>{
-  const {calculateBasketEconomics,COST_GROUPS}=await import('./v2-economics.js');
+  const {calculateBasketEconomics,COST_GROUPS,economicsConfigurationKey}=await import('./v2-economics.js');
   const items=[{id:'f',kind:'frames',draft:{}},{id:'s',kind:'sliding',draft:{}}];
   const costs=Object.fromEntries(COST_GROUPS.map(({key})=>[key,0]));costs.materials=100000;costs.wages=50000;
   const planned={revenue:200000,costs,sourceRevision:'synthetic-test-v1'};
-  const full=[{id:'f',kind:'frames',planned},{id:'s',kind:'sliding',planned:{...planned,revenue:100000}}];
+  const full=[{id:'f',kind:'frames',configurationKey:economicsConfigurationKey(items[0]),planned},{id:'s',kind:'sliding',configurationKey:economicsConfigurationKey(items[1]),planned:{...planned,revenue:100000}}];
   const before=JSON.stringify({items,full}),complete=calculateBasketEconomics(items,full),partial=calculateBasketEconomics(items,[full[0]]),empty=calculateBasketEconomics(items);
   const actual=calculateBasketEconomics(items,[{...full[0],actual:{revenue:0,costs,sourceRevision:'synthetic-fact-v1'}},full[1]]);
   const invalid=[[full[0],full[0]],[{...full[0],kind:'canopy'}],[{...full[0],planned:{...planned,sourceRevision:null}}],[{...full[0],planned:{...planned,costs:{...costs,materials:-1}}}],[{...full[0],planned:{...planned,revenue:'100'}}],[{...full[0],planned:{...planned,costs:{...costs,materials:1.2}}}]];
@@ -2335,4 +2335,21 @@ test('surveyor login cannot open owner scenario via normal navigation',async({pa
  await home.locator('[data-v2-action="quick"]').click();await home.locator('[data-v2-action="frames"]').click();await home.locator('[data-basket-add]').click();
  await expect(home.locator('[data-owner-economics]')).toHaveCount(0);
  await expect(home.locator('[data-material-scenario-rate]')).toHaveCount(0);
+});
+
+test('versioned scenario tariff book and economics reject stale configuration and incompatible rates',async({page})=>{
+ await login(page,'admin');
+ const r=await page.evaluate(async()=>{
+  const {scenarioTariffBook,applyScenarioTariffBook}=await import('./v2-scenario-tariffs.js');
+  const {economicsConfigurationKey,calculateBasketEconomics}=await import('./v2-economics.js');
+  const item={id:'f',kind:'frames',draft:{}},changed={...item,draft:{gateWidthMm:4000}};
+  const materials=[{key:'pipe',unit:'м',buy:6},{key:'ref',unit:'шт.',buy:2,referenceOnly:true}];
+  const rates=[{key:'pipe',unit:'м',rateKop:10000}],book=scenarioTariffBook(item,materials,rates,'synthetic-v1');
+  const calc=applyScenarioTariffBook(item,materials,book);
+  const checks=[()=>applyScenarioTariffBook(changed,materials,book),()=>applyScenarioTariffBook({...item,id:'other'},materials,book),()=>scenarioTariffBook(item,materials,[{...rates[0],unit:'шт.'}],'v1'),()=>scenarioTariffBook(item,materials,[rates[0],rates[0]],'v1'),()=>scenarioTariffBook(item,materials,[{key:'ref',unit:'шт.',rateKop:100}],'v1'),()=>calculateBasketEconomics([changed],[{id:'f',kind:'frames',configurationKey:economicsConfigurationKey(item)}])];
+  let rejected=0;for(const f of checks)try{f()}catch{rejected++}
+  return {calc,rejected,stable:economicsConfigurationKey(item)===economicsConfigurationKey({...item,draft:{...item.draft}})};
+ });
+ expect(r.calc).toMatchObject({knownCostKop:60000,ratedCount:1,totalCostKop:null,complete:false,revision:'synthetic-v1'});
+ expect(r.rejected).toBe(6);expect(r.stable).toBe(true);
 });

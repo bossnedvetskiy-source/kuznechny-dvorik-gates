@@ -34,12 +34,26 @@ function totals(period){
  const result=cost!==null&&period.revenue!==null?period.revenue-cost:null;
  return {...period,knownCost,cost,result,marginPct:result!==null&&period.revenue>0?result/period.revenue*100:null,missing:[...(period.revenue===null?['revenue']:[]),...missing],complete:result!==null};
 }
+// Canonical normalized input identity, not a security token. A conservative
+// mismatch invalidates the old scenario; presentation-only active side omitted.
+function canonical(v){
+ if(Array.isArray(v))return v.map(canonical);
+ if(plain(v))return Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])]));
+ return v;
+}
+export function economicsConfigurationKey(item){
+ const rows=readBasket([item]);if(rows.length!==1)throw Error('Некорректная конфигурация');
+ const {kind,draft}=rows[0];
+ if(kind==='pickets')delete draft.active;
+ return JSON.stringify(canonical({version:1,kind,draft}));
+}
 export function calculateBasketEconomics(items,records=[]){
  const rows=readBasket(items);
  if(!Array.isArray(items)||!rows.length||rows.length!==items.length||!Array.isArray(records)||records.length>rows.length)throw Error('Проверьте состав сметы');
  const ids=new Set(rows.map(r=>r.id)),byId=new Map();
  for(const r of records){
-  if(!plain(r)||!ids.has(r.id)||byId.has(r.id)||Object.keys(r).some(k=>!['id','kind','planned','actual'].includes(k))||rows.find(x=>x.id===r.id).kind!==r.kind)throw Error('Некорректная позиция экономики');
+  if(!plain(r)||!ids.has(r.id)||byId.has(r.id)||Object.keys(r).some(k=>!['id','kind','configurationKey','planned','actual'].includes(k))||rows.find(x=>x.id===r.id).kind!==r.kind)throw Error('Некорректная позиция экономики');
+  if(r.configurationKey!==economicsConfigurationKey(rows.find(x=>x.id===r.id)))throw Error('Конфигурация изменилась: пересчитайте экономику');
   byId.set(r.id,r);
  }
  const lines=rows.map(row=>({id:row.id,kind:row.kind,planned:totals(normalizePeriod(byId.get(row.id)?.planned)),actual:totals(normalizePeriod(byId.get(row.id)?.actual))}));

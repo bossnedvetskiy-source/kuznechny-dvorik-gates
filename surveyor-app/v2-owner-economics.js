@@ -1,4 +1,6 @@
-import {calculateBasketEconomics,COST_GROUPS} from './v2-economics.js';
+import {calculateBasketEconomics,COST_GROUPS,economicsConfigurationKey} from './v2-economics.js';
+import {purchaseScenarioCost,scenarioTariffBook,applyScenarioTariffBook} from './v2-scenario-tariffs.js';
+export {purchaseScenarioCost};
 import {basketMaterialQuantities} from './v2-material-quantities.js';
 import {basketLine} from './v2-basket.js';
 import {PRODUCT_TYPES} from './v2-product-editor.js';
@@ -9,17 +11,6 @@ export function parseScenarioRub(value){
  if(!/^\d{1,13}(\.\d{1,2})?$/.test(s))throw Error('Введите неотрицательную сумму, до двух знаков после запятой');
  const [whole,fraction='']=s.split('.'),n=Number(whole)*100+Number(fraction.padEnd(2,'0'));
  if(!Number.isSafeInteger(n))throw Error('Сумма слишком велика');return n;
-}
-// Scenario convention: round each line to nearest kopeck, halves up.
-// Only known purchase quantities in pieces or exact millimetre-resolution metres.
-export function purchaseScenarioCost(material,rateKop){
- if(!material||material.referenceOnly||material.buy===null||!['шт.','м'].includes(material.unit)||!Number.isFinite(material.buy)||material.buy<0)return null;
- const factor=material.unit==='м'?1000:1,scaled=Math.round(material.buy*factor);
- if(!Number.isSafeInteger(scaled)||Math.abs(material.buy*factor-scaled)>1e-7)return null;
- if(rateKop===null)return null;
- if(!Number.isSafeInteger(rateKop)||rateKop<0)throw Error('Некорректная ставка');
- const den=BigInt(factor),result=(BigInt(scaled)*BigInt(rateKop)+den/2n)/den;
- if(result>BigInt(Number.MAX_SAFE_INTEGER))throw Error('Сумма слишком велика');return Number(result);
 }
 const money=n=>n===null?'—':new Intl.NumberFormat('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n/100)+' ₽';
 const qty=n=>n===null?'—':new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3}).format(n);
@@ -44,7 +35,7 @@ export function mountOwnerEconomics(root,items,{role,onEdit}={}){
   try{
    const rows=items.map(item=>{
     const fields=records.get(item.id),costs=Object.fromEntries(COST_GROUPS.map(g=>[g.key,parseScenarioRub(fields[g.key].value)]));
-    return {id:item.id,kind:item.kind,planned:{revenue:parseScenarioRub(fields.revenue.value),costs,sourceRevision:'manual-scenario-v1'}};
+    return {id:item.id,kind:item.kind,configurationKey:economicsConfigurationKey(item),planned:{revenue:parseScenarioRub(fields.revenue.value),costs,sourceRevision:'manual-scenario-v1'}};
    });
    const calc=calculateBasketEconomics(items,rows);display(total,calc.planned);
    for(const l of calc.lines)display(outputs.get(l.id),l.planned);error.textContent='';
@@ -67,12 +58,13 @@ export function mountOwnerEconomics(root,items,{role,onEdit}={}){
   const subtotal=add(material,'p','Известная часть закупки: —');subtotal.dataset.materialScenarioSubtotal='';
   add(material,'small','Ставки временные. Справочные строки не тарифицируются. Сумма только введённых позиций, округление строки до копейки; не переносится автоматически в полную себестоимость.');
   function updateMaterial(){
-   let sum=0,count=0,invalid=false;
-   for(const {m,input,result} of rateFields){
-    try{const value=purchaseScenarioCost(m,parseScenarioRub(input.value));result.textContent='Сумма: '+money(value);if(value!==null){sum+=value;count++}if(!Number.isSafeInteger(sum))invalid=true;input.removeAttribute('aria-invalid')}
-    catch(e){invalid=true;result.textContent=e.message;input.setAttribute('aria-invalid','true')}
-   }
-   subtotal.textContent='Известная часть закупки: '+(invalid||!count?'—':money(sum))+' · '+count+'/'+rateFields.length+' позиций';
+   try{
+    const rates=rateFields.map(({m,input})=>({key:m.key,unit:m.unit,rateKop:parseScenarioRub(input.value)}));
+    const book=scenarioTariffBook(item,data.rows,rates,'manual-scenario-v1');
+    const calc=applyScenarioTariffBook(item,data.rows,book);
+    for(const {m,input,result} of rateFields){result.textContent='Сумма: '+money(calc.lines.find(l=>l.key===m.key).costKop);input.removeAttribute('aria-invalid')}
+    subtotal.textContent='Известная часть закупки: '+money(calc.knownCostKop)+' · '+calc.ratedCount+'/'+rateFields.length+' позиций';
+   }catch(e){for(const {result} of rateFields)result.textContent='Сумма: —';subtotal.textContent=e.message}
   }
   for(const {input} of rateFields)input.oninput=updateMaterial;
   updateMaterial();
