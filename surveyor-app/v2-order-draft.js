@@ -71,3 +71,32 @@ export function changeOrderPaymentPlan(order,{rows,actor,expectedRevision,now}){
  if(same(canonical(plan.payments),canonical(order.finance.plannedPayments)))return structuredClone(order);
  return {...structuredClone(order),revision:order.revision+1,updatedAt:now,finance:{...order.finance,plannedPayments:plan.payments}};
 }
+
+export const FULFILLMENT_MODES=Object.freeze({pickup:'Самовывоз',delivery:'Доставка',installation:'Монтаж'});
+function installationRequested(items){
+ return items.some(({kind,draft:d})=>kind==='frames'?['set','gate','wicket','builtIn'].includes(d.installation):kind==='artGates'?d.options?.installation===true:['artFences','sliding'].includes(kind)?d.install===true:['profileFence','canopy'].includes(kind)?d.installationScope==='included':false);
+}
+export function changeOrderFulfillmentPlan(order,{plan,actor,expectedRevision,now}){
+ permit(actor,order.createdBy);
+ if(actor.role!=='owner'||order.version!==1||order.contractStatus!=='draft'||order.productionStatus!=='blocked'||order.canIssueContract!==false||order.canReleaseProduction!==false||order.revision!==expectedRevision||!Number.isSafeInteger(expectedRevision)||expectedRevision<1||expectedRevision>=Number.MAX_SAFE_INTEGER||!stamp(now)||now<order.updatedAt)throw Error('Черновой план выдачи недоступен');
+ let next=null;
+ if(plan!==null){
+  if(!plan||typeof plan!=='object'||Array.isArray(plan)||Object.keys(plan).some(k=>!['mode','date','responsible'].includes(k))||!Object.hasOwn(FULFILLMENT_MODES,plan.mode)||plan.date!==null&&!paymentDate(plan.date)||typeof plan.responsible!=='string'||plan.responsible.trim().length>120)throw Error('Проверьте план выдачи');
+  if(plan.mode==='installation'&&!installationRequested(order.source.items))throw Error('Монтаж не выбран в комплектации. Уточните состав заказа');
+  next={mode:plan.mode,date:plan.date,responsible:plan.responsible.trim(),configurationRevision:order.configurationRevision};
+ }
+ if(same(canonical(next),canonical(order.fulfillmentPlan??null)))return structuredClone(order);
+ return {...structuredClone(order),fulfillmentPlan:next,revision:order.revision+1,updatedAt:now};
+}
+export function draftFulfillmentQueue(orders,actor){
+ if(actor?.role!=='owner'||!validId(actor.id)||!Array.isArray(orders))return [];
+ const seen=new Set();
+ return orders.map(o=>{
+  if(!validId(o?.id)||seen.has(o.id)||!Number.isSafeInteger(o.configurationRevision)||o.configurationRevision<1)throw Error('Проверьте версии заказов');
+  seen.add(o.id);
+  const p=o.fulfillmentPlan??null;
+  if(p&&(!Object.hasOwn(FULFILLMENT_MODES,p.mode)||p.date!==null&&!paymentDate(p.date)||typeof p.responsible!=='string'||p.responsible.length>120||!Number.isSafeInteger(p.configurationRevision)||p.configurationRevision<1))throw Error('Проверьте сохранённый план выдачи');
+  const plan=p?{mode:p.mode,date:p.date,responsible:p.responsible,configurationRevision:p.configurationRevision}:null;
+  return {orderId:o.id,configurationRevision:o.configurationRevision,revision:o.revision,plan,status:!plan?'notPlanned':plan.configurationRevision!==o.configurationRevision?'outdated':'draft',installationAvailable:Array.isArray(o.source?.items)&&installationRequested(o.source.items),actualAt:null,canConfirmHandover:false};
+ }).sort((a,b)=>(a.status==='outdated'?1:0)-(b.status==='outdated'?1:0)||(a.plan?.date??'9999-12-31').localeCompare(b.plan?.date??'9999-12-31')||a.orderId.localeCompare(b.orderId));
+}

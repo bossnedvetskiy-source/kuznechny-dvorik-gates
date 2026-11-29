@@ -1,4 +1,4 @@
-import {createOrderDraft,refreshOrderDraft,orderSourceChanged,changeOrderPaymentPlan} from './v2-order-draft.js';
+import {createOrderDraft,refreshOrderDraft,orderSourceChanged,changeOrderPaymentPlan,changeOrderFulfillmentPlan} from './v2-order-draft.js';
 import {normalizeSalesDraft} from './v2-sales-draft.js';
 // Isolated local DEV only. Current record and append-only revisions commit together.
 const PREFIX='kd-v2-order-draft:',HISTORY='kd-v2-order-history:',LEAD='kd-v2-sales-draft:';
@@ -46,8 +46,8 @@ export function createLocalOrderStore(db,actor,isActive){
   if(!validId(id))return Promise.reject(Error('Заказ недоступен'));
   return run(['meta'],'readonly',(tx,request,done)=>{const meta=tx.objectStore('meta');request(meta.get(PREFIX+id),entry=>{if(!allowed(entry?.value)||entry.value.id!==id)throw Error('Заказ недоступен');request(meta.getAll(range(HISTORY+id+':')),rows=>done(rows.map(r=>r.value).filter(o=>o.id===id&&allowed(o)).sort((a,b)=>a.revision-b.revision)))})});
  }
- function save({id,expectedRevision,now,operation='create',rows}){
-  if(!validId(id)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0||!['create','refresh','payments'].includes(operation))return Promise.reject(Error('Проверьте заказ'));
+ function save({id,expectedRevision,now,operation='create',rows,plan}){
+  if(!validId(id)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0||!['create','refresh','payments','fulfillment'].includes(operation))return Promise.reject(Error('Проверьте заказ'));
   return run(['meta','clients','surveys'],'readwrite',(tx,request,done)=>{
    const meta=tx.objectStore('meta');
    request(meta.get(PREFIX+id),entry=>{
@@ -64,7 +64,7 @@ export function createLocalOrderStore(db,actor,isActive){
      if(operation==='refresh')next=refreshOrderDraft(old,{lead,survey,actor:user,expectedRevision,now});
      else{
       if(orderSourceChanged(old,{lead,survey,actor:user}))throw Error('Сначала обновите комплектацию заказа');
-      next=changeOrderPaymentPlan(old,{rows,actor:user,expectedRevision,now});
+      next=operation==='fulfillment'?changeOrderFulfillmentPlan(old,{plan,actor:user,expectedRevision,now}):changeOrderPaymentPlan(old,{rows,actor:user,expectedRevision,now});
      }
      if(next.revision===old.revision){done(next);return}
      write(meta,request,done,next);

@@ -2834,3 +2834,51 @@ test('finance keeps draft plans separate from debt and checks synthetic receipts
  expect(r.before).toMatchObject({netPaidKop:5000000,netCashExpensesKop:0,overdueKop:0});
  expect(r).toMatchObject({rejected:6,foreign:[],privateFields:false});
 });
+
+
+test('fulfillment plan is revisioned, respects selected installation and does not confirm delivery',async({page})=>{
+ await login(page,'admin');
+ const r=await page.evaluate(async()=>{
+  const {createOrderDraft,changeOrderFulfillmentPlan,draftFulfillmentQueue,refreshOrderDraft}=await import('./v2-order-draft.js');
+  const now='2026-11-29T10:00:00.000Z',later='2026-11-29T11:00:00.000Z',actor={id:'a',role:'owner'};
+  const lead={id:'r1',revision:1,createdBy:'a',clientId:'',surveyId:'s1',stage:'proposalDraft',source:'synthetic',description:'synthetic',nextContactDate:null,nextAction:'',lostReason:'',createdAt:now,updatedAt:now};
+  const survey={id:'s1',createdBy:'a',clientId:'',status:'draft',updatedAt:now,configuration:{basketDraft:{version:1,items:[{id:'f1',kind:'frames',draft:{gateWidthMm:3400,installation:'none'}}],sitePlacements:[]}}};
+  const o=createOrderDraft({lead,survey,actor,now});let rejected=0;
+  const fail=f=>{try{f()}catch{rejected++}};
+  const plan={mode:'pickup',date:'2026-12-05',responsible:'Учебный исполнитель'};
+  fail(()=>changeOrderFulfillmentPlan(o,{plan:{...plan,mode:'installation'},actor,expectedRevision:1,now}));
+  fail(()=>changeOrderFulfillmentPlan(o,{plan:{...plan,date:'2026-02-30'},actor,expectedRevision:1,now}));
+  fail(()=>changeOrderFulfillmentPlan(o,{plan,actor:{id:'a',role:'surveyor'},expectedRevision:1,now}));
+  const next=changeOrderFulfillmentPlan(o,{plan,actor,expectedRevision:1,now});
+  fail(()=>changeOrderFulfillmentPlan(next,{plan,actor,expectedRevision:1,now}));
+  survey.configuration.basketDraft.items[0].draft.gateWidthMm=4000;survey.updatedAt=later;
+  const refreshed=refreshOrderDraft(next,{lead,survey,actor,expectedRevision:2,now:later});
+  const stale=draftFulfillmentQueue([refreshed],actor)[0];
+  const replanned=changeOrderFulfillmentPlan(refreshed,{plan,actor,expectedRevision:3,now:later});
+  const cleared=changeOrderFulfillmentPlan(replanned,{plan:null,actor,expectedRevision:4,now:later});
+  return {rejected,next,stale,replanned:draftFulfillmentQueue([replanned],actor)[0],cleared:draftFulfillmentQueue([cleared],actor)[0],foreign:draftFulfillmentQueue([next],{id:'a',role:'surveyor'})};
+ });
+ expect(r).toMatchObject({rejected:4,next:{revision:2,fulfillmentStatus:'notScheduled',productionStatus:'blocked',fulfillmentPlan:{mode:'pickup',configurationRevision:1}},stale:{status:'outdated',configurationRevision:2,canConfirmHandover:false,actualAt:null},replanned:{status:'draft',plan:{configurationRevision:2}},cleared:{status:'notPlanned',plan:null},foreign:[]});
+});
+
+
+test('training finance store restores events and rejects competing or stale operations',async({page})=>{
+ await login(page,'admin');
+ const r=await page.evaluate(async()=>{
+  const {createTrainingFinanceStore}=await import('./v2-finance-store.js');
+  const {trainingFinanceSummary,financeBusinessDate}=await import('./v2-finance-training.js');
+  const name='kd-finance-test-'+crypto.randomUUID();
+  const open=()=>new Promise((resolve,reject)=>{const r=indexedDB.open(name,1);r.onupgradeneeded=()=>r.result.createObjectStore('meta',{keyPath:'key'});r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
+  let db=await open(),active=true,rejected=0;
+  const actor={id:'a',role:'owner'},now='2026-12-01T21:00:00.000Z';
+  let store=createTrainingFinanceStore(db,actor,()=>active),s=await store.create(now);
+  const input={instanceId:s.instanceId,expectedRevision:0,event:{id:'e1',action:'receipt',amountKop:12345,occurredDate:'2026-12-02',method:'bank',installmentId:'advance',at:now}};
+  const results=await Promise.allSettled([store.post(input),store.post(input)]);
+  const fail=async f=>{try{await f()}catch{rejected++}};
+  await fail(()=>store.post({...input,expectedRevision:1}));const other=await createTrainingFinanceStore(db,{id:'b',role:'owner'},()=>true).load();
+  active=false;await fail(()=>store.load());db.close();db=await open();store=createTrainingFinanceStore(db,actor,()=>true);
+  const saved=await store.load();const reset=await store.reset(s.instanceId,1,now);await fail(()=>store.post(input));db.close();indexedDB.deleteDatabase(name);
+  return {committed:results.filter(x=>x.status==='fulfilled').length,rejected,other,events:saved.events.length,summary:trainingFinanceSummary(saved,'2026-12-02'),reset:reset.events.length,businessDate:financeBusinessDate(now)};
+ });
+ expect(r).toMatchObject({committed:1,rejected:3,other:null,events:1,summary:{netPaidKop:12345,profitKop:null},reset:0,businessDate:'2026-12-02'});
+});

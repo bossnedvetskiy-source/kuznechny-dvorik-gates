@@ -4,6 +4,8 @@ const id=v=>typeof v==='string'&&/^[a-zA-Z0-9:_-]{1,160}$/.test(v);
 const date=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
 const stamp=v=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
 const amount=v=>Number.isSafeInteger(v)&&v>0;
+const businessDateFormatter=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Yekaterinburg',year:'numeric',month:'2-digit',day:'2-digit'});
+export function financeBusinessDate(at){if(!stamp(at))throw Error('Проверьте дату');const parts=Object.fromEntries(businessDateFormatter.formatToParts(new Date(at)).map(p=>[p.type,p.value]));return parts.year+'-'+parts.month+'-'+parts.day}
 const sum=(a,b)=>{const n=a+b;if(!Number.isSafeInteger(n))throw Error('Сумма вне допустимого диапазона');return n};
 export function draftFinanceQueue(orders,actor,today){
  if(actor?.role!=='owner'||!id(actor.id)||!Array.isArray(orders))return [];
@@ -43,7 +45,7 @@ function metrics(state,today){
  return {trainingOnly:true,totalKop:TOTAL,receiptsKop:receipts,refundsKop:refunds,netPaidKop:netPaid,debtKop:TOTAL-netPaid,overdueKop:installments.filter(p=>p.dueDate<today).reduce((n,p)=>sum(n,p.remainingKop),0),netCashExpensesKop:netExpenses,cashFlowKop:sum(netPaid,-netExpenses),profitKop:null,installments};
 }
 function apply(s,e){
- if(!e||typeof e!=='object'||Array.isArray(e)||Object.keys(e).some(k=>!fields.includes(k))||!id(e.id)||s.events.some(x=>x.id===e.id)||s.events.length>=500||!stamp(e.at)||e.at<s.updatedAt||!date(e.occurredDate)||e.occurredDate>e.at.slice(0,10)||!amount(e.amountKop)||!methods.includes(e.method))throw Error('Проверьте учебную операцию');
+ if(!e||typeof e!=='object'||Array.isArray(e)||Object.keys(e).some(k=>!fields.includes(k))||!id(e.id)||s.events.some(x=>x.id===e.id)||s.events.length>=500||!stamp(e.at)||e.at<s.updatedAt||!date(e.occurredDate)||e.occurredDate>financeBusinessDate(e.at)||!amount(e.amountKop)||!methods.includes(e.method))throw Error('Проверьте учебную операцию');
  const base={id:e.id,action:e.action,amountKop:e.amountKop,at:e.at,occurredDate:e.occurredDate,method:e.method};
  if(e.action==='receipt'){
   if(!INSTALLMENTS.some(p=>p.id===e.installmentId)||e.category!==undefined||e.reference!==undefined||e.reason!==undefined)throw Error('Выберите учебный платёж');
