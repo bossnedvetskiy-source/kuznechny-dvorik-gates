@@ -1678,3 +1678,49 @@ test('stage 3 sliding dimensions follow a saved draft across offline editing',as
   await expect(dialog).toContainText('цены не подтверждены');
  }finally{await context.setOffline(false)}
 });
+
+
+test('stage 3 forged dimensions retain exact catalogue identity and known support positions',async({page,context})=>{
+ test.setTimeout(90000);
+ await login(page,'zamer');const home=page.locator('#v2HomeScreen');
+ const models=await page.evaluate(async()=>{
+  const {artGateDimensionModel,artFenceDimensionModel}=await import('./v2-art-dimensions.js');
+  const {ART_GATE_CATALOG}=await import('./v2-art-gates.js');
+  const all=ART_GATE_CATALOG.map(r=>artGateDimensionModel({article:r.article,dimensions:{gateWidthMm:3851,gateHeightMm:1900,wicketWidthMm:950,wicketHeightMm:1750}}));
+  const fences=['new','existing','mixed'].map(supportMode=>artFenceDimensionModel({article:'<test>',count:3,sectionWidthMm:1250,postSizeMm:80,supportMode,manualNewPosts:1}));
+  let rejects=0;for(const fn of [()=>artGateDimensionModel({article:'unknown'}),()=>artFenceDimensionModel({count:0})])try{fn()}catch{rejects++}
+  return {all,fences,rejects};
+ });
+ expect(models.all).toHaveLength(38);
+ expect(models.all.every(m=>m.envelopes[0].widthMm===3851&&m.envelopes[1].widthMm===950&&!m.ornamentVerified&&!m.canReleaseProduction)).toBe(true);
+ expect(models.fences[0].outerLengthMm).toBe(4070);
+ expect(models.fences[0].sections.map(s=>[s.fromMm,s.toMm])).toEqual([[80,1330],[1410,2660],[2740,3990]]);
+ expect(models.fences[0].posts.at(-1).toMm).toBe(4070);
+ expect(models.fences.slice(1).every(m=>m.outerLengthMm===null&&m.posts===null&&m.sections.every(s=>s.fromMm===null))).toBe(true);
+ expect(models.rejects).toBe(2);
+ await expect.poll(()=>page.evaluate(async()=>Boolean((await navigator.serviceWorker.getRegistration('./'))?.active)),{timeout:20000}).toBe(true);
+ await page.reload();await expect(home).toBeVisible({timeout:20000});
+ await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller)),{timeout:15000}).toBe(true);
+ await context.setOffline(true);
+ try{
+  await home.locator('[data-v2-action="catalog"]').click();
+  await home.locator('[data-v2-action="artGates"]').click();await home.locator('[data-art-article="Арт.6"]').click();
+  await home.locator('[data-art-field="gateWidthMm"]').fill('3851');await home.locator('[data-basket-add]').click();
+  await home.locator('[data-basket-back]').click();await home.locator('[data-v2-action="artFences"]').click();
+  await home.locator('[data-art-fence-field="article"]').fill('Тест секции');
+  await home.locator('[data-art-fence-field="sectionWidthMm"]').fill('1250');
+  await home.locator('[data-art-fence-field="count"]').fill('3');
+  await home.locator('[data-art-fence-field="supportMode"]').selectOption('new');
+  await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+  const dialog=page.locator('#surveyDetailsDialog'),gate=dialog.locator('[data-art-kind="artGates"]'),fence=dialog.locator('[data-art-kind="artFences"]');
+  await gate.locator('summary').click();await expect(gate.locator('[data-art-envelope="Ворота"]')).toContainText('3 851');
+  await expect(gate).toContainText('Арт.6');await expect(gate).toContainText('Не для производства');
+  await fence.locator('summary').click();await expect(fence.locator('[data-art-dimension="outer"]')).toContainText('4 070');
+  await expect(dialog.locator('[data-saved-basket-line]')).toHaveCount(2);
+  await dialog.locator('[data-restore-basket]').click();await home.locator('[data-basket-edit]').last().click();
+  await home.locator('[data-art-fence-field="supportMode"]').selectOption('existing');
+  await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+  await fence.locator('summary').click();await expect(fence.locator('[data-art-dimension="outer"]')).toContainText('Нужны размеры готовых опор');
+  await expect(dialog.locator('[data-saved-basket-line]')).toHaveCount(2);
+ }finally{await context.setOffline(false)}
+});
