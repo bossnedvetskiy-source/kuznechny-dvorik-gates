@@ -2449,3 +2449,35 @@ test('sales draft links existing records, checks role and revision and never imp
  expect(r.next).toMatchObject({revision:2,clientId:'client-1',surveyId:'survey-1',stage:'proposalDraft'});
  expect(r).toMatchObject({original:1,rejected:7,own:1,other:0,owner:1,state:'overdue'});
 });
+
+
+test('local sales store commits references atomically, restores and rejects conflicts and foreign records',async({page,context})=>{
+ await login(page,'admin');
+ const result=await page.evaluate(async()=>{
+  const {createLocalSalesStore}=await import('./v2-sales-store.js');
+  const name='kd-sales-test-'+crypto.randomUUID();
+  const open=()=>new Promise((resolve,reject)=>{const r=indexedDB.open(name,1);r.onupgradeneeded=()=>{for(const s of ['meta','clients','surveys'])r.result.createObjectStore(s,{keyPath:s==='meta'?'key':'id'})};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
+  let db=await open();
+  await new Promise((resolve,reject)=>{const tx=db.transaction(['clients','surveys'],'readwrite');tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);tx.objectStore('clients').put({id:'c1',name:'synthetic'});tx.objectStore('clients').put({id:'c2'});for(const s of [{id:'s1',clientId:'c1',createdBy:'a'},{id:'s2',clientId:'c1',createdBy:'b'},{id:'s3',clientId:'c2',createdBy:'a'},{id:'s4',clientId:'c1',createdBy:'a',archived:true},{id:'s5',clientId:'c1',createdBy:'a',configuration:{testOnly:true}}])tx.objectStore('surveys').put(s)});
+  let active=true;
+  const a={id:'a',role:'surveyor'},b={id:'b',role:'surveyor'},owner={id:'admin',role:'owner'},now='2026-11-29T10:00:00.000Z';
+  let store=createLocalSalesStore(db,a,()=>active);
+  const save=(id,expectedRevision,patch)=>store.save({id,expectedRevision,patch,now});
+  const original=await save('r1',0,{clientId:'c1',description:'synthetic request'});
+  await save('r2',0,{clientId:'c1',description:'another request'});
+  let rejected=0;
+  for(const patch of [{surveyId:'s2'},{surveyId:'s3'},{surveyId:'s4'},{surveyId:'s5'},{clientId:'missing'},{createdBy:'b'}])try{await save('r1',1,patch)}catch{rejected++}
+  try{await save('r1',0,{description:'duplicate'})}catch{rejected++}
+  const competing=await Promise.allSettled([save('r1',1,{surveyId:'s1',stage:'proposalDraft'}),save('r1',1,{description:'racing edit'})]);
+  const succeeded=competing.filter(x=>x.status==='fulfilled').length;
+  const other=createLocalSalesStore(db,b,()=>true);
+  try{await other.save({id:'r1',expectedRevision:2,patch:{description:'foreign'},now})}catch{rejected++}
+  const foreign=(await other.list()).length,all=(await createLocalSalesStore(db,owner,()=>true).list()).length;
+  active=false;try{await store.list()}catch{rejected++}
+  db.close();db=await open();store=createLocalSalesStore(db,a,()=>true);
+  const restored=await store.list(),first=restored.find(x=>x.id==='r1');
+  db.close();indexedDB.deleteDatabase(name);
+  return {rejected,succeeded,foreign,all,original:original.revision,restored:restored.length,first,hasCopiedName:Object.hasOwn(first,'name')};
+ });
+ expect(result).toMatchObject({rejected:9,succeeded:1,foreign:0,all:2,original:1,restored:2,hasCopiedName:false,first:{revision:2,clientId:'c1',surveyId:'s1',stage:'proposalDraft'}});
+});
