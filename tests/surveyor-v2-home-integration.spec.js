@@ -1436,3 +1436,49 @@ test('new object entry starts with product, creates no empty survey and resumes 
   await expect(page.locator('#surveyDetailsDialog [data-saved-basket-line]')).toHaveCount(2);
   expect(await count()).toBe(before+1);
 });
+
+
+test('seven input drafts recover without session storage and logout clears them',async({page})=>{
+  test.setTimeout(90000);
+  await login(page,'zamer');
+  const home=page.locator('#v2HomeScreen');
+  const cases=[
+    ['sliding','[data-product-field="widthMm"]','4200','[data-product-back]'],
+    ['frames','[data-swing-field="gateWidthMm"]','3500','[data-swing-back]'],
+    ['artGates','[data-art-field="gateWidthMm"]','0','[data-art-back]'],
+    ['artFences','[data-art-fence-field="count"]','3','[data-art-fence-back]'],
+    ['pickets','[data-picket-field="lengthMm"]','13500','[data-picket-back]'],
+    ['profileFence','[data-profile-field="lengthMm"]','14000','[data-profile-back]'],
+    ['canopy','[data-canopy-field="coverage"]','Профнастил','[data-canopy-back]']
+  ];
+  await home.locator('[data-v2-action="catalog"]').click();
+  for(const [kind,selector,value,back] of cases){
+    await home.locator('[data-v2-action="'+kind+'"]').click();
+    if(kind==='artGates')await home.locator('[data-art-article="Арт.6"]').click();
+    const field=home.locator(selector);
+    if(kind==='canopy')await field.selectOption(value);else await field.fill(value);
+    await home.locator(back).click();
+  }
+  const records=await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('kd-v2-editor-recovery-v1:')).map(k=>JSON.parse(localStorage.getItem(k))));
+  expect(records).toHaveLength(7);
+  expect(JSON.stringify(records)).not.toMatch(/"total"|"profit"|"referenceRub"|"clientId"|"owner"/);
+  await page.evaluate(()=>{for(const k of Object.keys(sessionStorage))if(k.startsWith('kd-v2-sliding-draft-v1:')||k.startsWith('kd-v2-swing-draft-v1:'))sessionStorage.removeItem(k)});
+  await page.reload();
+  await expect(home).toBeVisible({timeout:20000});
+  await home.locator('[data-v2-action="catalog"]').click();
+  for(const [kind,selector,value,back] of cases){
+    await home.locator('[data-v2-action="'+kind+'"]').click();
+    await expect(home.locator(selector)).toHaveValue(value);
+    if(kind==='artGates'){
+      await home.locator('[data-basket-add]').click();
+      await expect(home.locator('[data-basket-add-status]')).not.toBeEmpty();
+    }
+    await home.locator(back).click();
+  }
+  await page.locator('.kd-v2-nav[data-screen="surveys"]').click();
+  await expect(page.locator('#surveyList .survey-card')).toHaveCount(0);
+  await page.locator('#profileBtn').click();
+  await page.locator('#logoutBtn').click();
+  await expect(page.locator('#loginView')).toBeVisible();
+  expect(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('kd-v2-editor-recovery-v1:')))).toEqual([]);
+});

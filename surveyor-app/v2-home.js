@@ -1,4 +1,5 @@
 import {basketLine,readBasket,mountBasket,BASKET_LIMIT} from './v2-basket.js';
+import {recoveryDraft} from './v2-basket-input.js';
 import {mountCanopyEditor} from './v2-canopy.js';
 import {mountProfileFenceEditor} from './v2-profile-fence.js';
 import {mountPicketSiteEditor} from './v2-pickets.js';
@@ -59,6 +60,36 @@ export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTarg
       swingDraft=Object.fromEntries(Object.entries(value.fields).filter(([k,v])=>Object.hasOwn(SWING_DEFAULTS,k)&&['number','string','boolean'].includes(typeof v)));
   }catch{}
 
+  // Persist only input fields for a new item; an edit of a saved line remains
+  // isolated until explicitly applied. Explicit logout clears all these inputs.
+  const recoveryKinds=['sliding','frames','artGates','artFences','pickets','profileFence','canopy'];
+  const recoveryKey=kind=>userId?'kd-v2-editor-recovery-v1:'+String(userId)+':'+kind:null;
+  let recoveryError=false;
+  function readRecovery(kind,fallback=null){
+    const key=recoveryKey(kind);if(!key)return fallback;
+    try{
+      const raw=localStorage.getItem(key);if(raw===null)return fallback;
+      const saved=JSON.parse(raw);
+      if(saved?.version!==1)throw Error('Версия черновика');
+      return recoveryDraft(kind,saved.fields);
+    }catch{recoveryError=true;return fallback}
+  }
+  function persistRecovery(kind,value){
+    const key=recoveryKey(kind);
+    try{
+      if(!key||!recoveryKinds.includes(kind))throw Error('Нет локального хранилища');
+      if(value===null)localStorage.removeItem(key);
+      else localStorage.setItem(key,JSON.stringify({version:1,fields:recoveryDraft(kind,value)}));
+      recoveryError=false;
+    }catch{recoveryError=true}
+    const note=body.querySelector('[data-editor-recovery-status]');
+    if(note){note.hidden=!recoveryError;note.textContent=recoveryError?'Не удалось сохранить введённые параметры на устройстве. Не закрывайте приложение.':'';}
+  }
+  productDraft=readRecovery('sliding',productDraft);
+  swingDraft=readRecovery('frames',swingDraft);
+  artDraft=readRecovery('artGates');artFenceDraft=readRecovery('artFences');
+  picketDraft=readRecovery('pickets');profileFenceDraft=readRecovery('profileFence');canopyDraft=readRecovery('canopy');
+
   const basketKey=userId?'kd-v2-basket-v1:'+String(userId):null;
   let basket=[],basketOpen=false,editId=null,editDraft=null,basketStorageError=false,basketId=crypto.randomUUID(),basketClientId='',basketSaving=false;
   const basketMetaKey=basketKey?basketKey+':meta':null;
@@ -72,7 +103,7 @@ export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTarg
   const activeKind=()=>productOpen===true?'sliding':productOpen;
   function currentDraft(){return editId?editDraft:({sliding:productDraft,frames:swingDraft,artGates:artDraft,artFences:artFenceDraft,pickets:picketDraft,profileFence:profileFenceDraft,canopy:canopyDraft})[activeKind()]}
   function draftFor(value){return editId?editDraft:value}
-  function changeDraft(save,value){if(editId)editDraft=value;else save(value)}
+  function changeDraft(save,value){if(editId)editDraft=value;else{save(value);persistRecovery(activeKind(),value)}}
   function resetDraft(save){changeDraft(save,null);render()}
   function openBasket(){productOpen=false;catalogOpen=false;basketOpen=true;clearEdit();render()}
   function addBasket(){
@@ -392,14 +423,14 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
     }else if(productOpen==='artGates'){
       mountArtGateCatalog(body.querySelector('[data-product-editor-root]'),{draft:draftFor(artDraft),onDraft:value=>changeDraft(value=>{artDraft=value},value),onQuote:quoteArtGate,onBack:backToCatalogue});
     }else if(productOpen==='frames'){
-      mountSwingFrameEditor(body.querySelector('[data-product-editor-root]'),{draft:draftFor(swingDraft),onDraft:value=>changeDraft(saveSwingDraft,value),onQuote:quoteSwing,onSave:saveSwing&&!editId&&!objectMode?async input=>{const id=await saveSwing(input);saveSwingDraft(null);productOpen=false;catalogOpen=false;render();await openSavedQuote?.(id)}:null,onReset:()=>resetDraft(saveSwingDraft),onBack:backToCatalogue});
+      mountSwingFrameEditor(body.querySelector('[data-product-editor-root]'),{draft:draftFor(swingDraft),onDraft:value=>changeDraft(saveSwingDraft,value),onQuote:quoteSwing,onSave:saveSwing&&!editId&&!objectMode?async input=>{const id=await saveSwing(input);saveSwingDraft(null);persistRecovery('frames',null);productOpen=false;catalogOpen=false;render();await openSavedQuote?.(id)}:null,onReset:()=>resetDraft(saveSwingDraft),onBack:backToCatalogue});
     }else if(productOpen){
       mountProductEditor(body.querySelector('[data-product-editor-root]'),{
         draft:draftFor(productDraft),onDraft:value=>changeDraft(saveProductDraft,value),onReset:()=>resetDraft(saveProductDraft),
         listTargets:listQuoteTargets,
         onSave:saveQuote&&!editId&&!objectMode?async(input,targetId)=>{
           const id=await saveQuote(input,targetId);
-          saveProductDraft(null);productOpen=false;catalogOpen=false;render();
+          saveProductDraft(null);persistRecovery('sliding',null);productOpen=false;catalogOpen=false;render();
           try{await openSavedQuote?.(id)}catch(error){console.warn('Saved quote could not open',error);navigate('surveys')}
         }:null,
         onBack:backToCatalogue,
@@ -408,6 +439,7 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
     }
     if(productOpen){
       const editor=body.querySelector('[data-product-editor-root]');
+      const recoveryNote=document.createElement('p');recoveryNote.className='kd-v2-note';recoveryNote.dataset.editorRecoveryStatus='';recoveryNote.setAttribute('role','status');recoveryNote.hidden=!recoveryError;recoveryNote.textContent=recoveryError?'Не удалось восстановить или сохранить параметры на устройстве. Проверьте введённые значения.':'';editor.prepend(recoveryNote);
       if(objectMode){for(const el of editor.querySelectorAll('[data-product-add],[data-product-legacy],[data-swing-demo-save],[data-v2-action="measure"]')){el.hidden=true;if(el.parentElement?.getAttribute('role')==='status'&&el.dataset.v2Action==='measure')el.parentElement.hidden=true;}}
       for(const back of editor.querySelectorAll('section.kd-product-editor>button[data-product-back],section.kd-product-editor>button[data-swing-back],section.kd-product-editor>button[data-art-back],section.kd-product-editor>button[data-art-fence-back],section.kd-product-editor>button[data-picket-back],section.kd-product-editor>button[data-profile-back],section.kd-product-editor>button[data-canopy-back]')){back.classList.add('kd-v2-backlink');back.textContent=editId?'← К смете':'← Каталог'}
       const notes=[...editor.querySelectorAll('section.kd-product-editor>p.kd-v2-note')];
@@ -491,5 +523,5 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
     if(focusedTarget)navNodes.find(n=>n.dataset.screen===focusedTarget)?.focus({preventScroll:true});
   }
   render();syncNav();
-  return {onScreen:syncNav,restoreBasket(items,id,clientId){if(basketSaving)return false;const restored=readBasket(items);if(!restored.length||restored.length!==items.length)return false;if(basket.length&&!window.confirm('Заменить текущую корзину сохранённым черновиком?'))return false;basket=restored;basketId=id;basketClientId=clientId;objectMode=true;persistBasket();openBasket();return true},destroy(){if(topBrand)topBrand.textContent=originalBrand;saveProductDraft(null);saveSwingDraft(null);basket=[];persistBasket();clearEdit();host.remove();globalTheme.remove();navNodes.forEach(n=>n.remove());oldNav.forEach(btn=>btn.classList.remove('kd-v2-legacy-nav'));root.classList.remove('kd-v2-local');delete root.dataset.kdTheme;}};
+  return {onScreen:syncNav,restoreBasket(items,id,clientId){if(basketSaving)return false;const restored=readBasket(items);if(!restored.length||restored.length!==items.length)return false;if(basket.length&&!window.confirm('Заменить текущую корзину сохранённым черновиком?'))return false;basket=restored;basketId=id;basketClientId=clientId;objectMode=true;persistBasket();openBasket();return true},destroy(){if(topBrand)topBrand.textContent=originalBrand;saveProductDraft(null);saveSwingDraft(null);for(const kind of recoveryKinds)persistRecovery(kind,null);basket=[];persistBasket();clearEdit();host.remove();globalTheme.remove();navNodes.forEach(n=>n.remove());oldNav.forEach(btn=>btn.classList.remove('kd-v2-legacy-nav'));root.classList.remove('kd-v2-local');delete root.dataset.kdTheme;}};
 }

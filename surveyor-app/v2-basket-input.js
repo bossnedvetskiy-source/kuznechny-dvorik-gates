@@ -1,6 +1,6 @@
 import {SLIDING_DEFAULTS,PRODUCT_TYPES} from './v2-product-editor.js';
 import {SWING_DEFAULTS} from './v2-swing-frame.js';
-import {ART_GATE_STANDARD,artGateRequest} from './v2-art-gates.js';
+import {ART_GATE_STANDARD,ART_GATE_CATALOG,artGateRequest} from './v2-art-gates.js';
 import {ART_FENCE_DEFAULTS} from './v2-art-fences.js';
 import {PICKET_DEFAULTS,PICKET_SIDES,PICKET_CORNERS} from './v2-pickets.js';
 import {PROFILE_FENCE_DEFAULTS} from './v2-profile-fence.js';
@@ -36,4 +36,17 @@ export function normalizeBasketDraft(kind,input){
   return {version:2,active:PICKET_SIDES.includes(input?.active)&&Object.hasOwn(sides,input.active)?input.active:Object.keys(sides)[0],sides,corners};
  }
  return fields(input,defaults[kind]);
+}
+
+// Recovery input is NOT an accepted basket line. Preserve unfinished numeric
+// strings (including empty strings), never a quote, customer or owner costs.
+export function recoveryDraft(kind,source){
+ if(!plain(source)||!PRODUCT_TYPES.some(p=>p.id===kind))throw Error('Некорректный черновик');
+ if(kind==='artGates'){
+  if(!ART_GATE_CATALOG.some(x=>x.article===source.article))throw Error('Выберите артикул');
+  return {article:source.article,dimensions:fields(source.dimensions,ART_GATE_STANDARD),options:fields(source.options,{installation:false,posts:false})};
+ }
+ // Picket normalization only filters known sides/fields; no geometry is approved.
+ if(kind==='pickets')return normalizeBasketDraft(kind,source);
+ return fields(source,defaults[kind]);
 }
