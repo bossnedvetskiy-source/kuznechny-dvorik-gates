@@ -81,6 +81,22 @@ export function serialSwingNominalGeometry(input={}){
     ...(construction.bracing?{bracingNominalMm:leaves.reduce((n,l)=>n+l.bracing.nominalMm,0),mainNominalMm:leaves.reduce((n,l)=>n+l.outerNominalMm+l.bracing.nominalMm,0)}:{}),
     warnings,fillCalculated:false,canReleaseProduction:false,canQuote:false};
 }
+// Finished geometric dimensions of the owner-approved outer mitred frame.
+// Not a purchasing/cutting plan: kerf, allowances, stock and internal joints
+// are deliberately absent. Both lengths refer to the outside/inside faces.
+export function serialSwingOuterCutPreview(input={}){
+  const g=serialSwingNominalGeometry(input),face=g.construction.outer.faceMm;
+  const groups=g.leaves.flatMap((leaf,i)=>[
+    {leafIndex:i+1,kind:leaf.kind,member:'vertical',profile:g.construction.profile,count:2,longMm:leaf.heightMm,shortMm:leaf.heightMm-2*face,endJointDeg:45},
+    {leafIndex:i+1,kind:leaf.kind,member:'horizontal',profile:g.construction.profile,count:2,longMm:leaf.widthMm,shortMm:leaf.widthMm-2*face,endJointDeg:45}
+  ]);
+  if(groups.some(x=>x.shortMm<=0))throw Error('Недостаточные размеры рамы');
+  return {version:'serialOuterMitrePreviewV1',unit:'mm',status:'preliminary',groups,
+    totalLongMm:groups.reduce((n,x)=>n+x.longMm*x.count,0),
+    receiverNominalMm:g.receiverGeometry.receiverTotalMm,
+    rearClosureNominalMm:g.rear?.closureNominalMm??0,
+    kerfMm:null,allowanceMm:null,purchaseMm:null,canReleaseProduction:false};
+}
 export function simpleGateGeometry(input={}){
   const c={widthMm:3400,heightMm:1800,wicketWidthMm:1000,wicketHeightMm:1800,profile:'60x40x2',wicketType:'separate',gapMode:'excel',...input};
   const newMode=c.gapMode===SWING_RECEIVER_MODE;

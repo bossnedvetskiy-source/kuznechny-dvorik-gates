@@ -205,3 +205,29 @@ test('serial editor, basket and geometry share nominal quantities, not purchasin
  assert.ok(swingFramePlan({gapMode:'serialConstructionV2',purpose:'universal',profile:'40x20x2',includeReceivers:true}).errors.length);
  assert.equal(normalizeBasketDraft('frames',{}).gapMode,'sideClearance');
 });
+
+
+import {serialSwingOuterCutPreview} from '../surveyor-app/simple-gate-engine.js';
+test('outer mitre preview uses actual face width and excludes rear, receivers and internal members',()=>{
+ for(const [purpose,profile,face,w,k,total] of [
+  ['universal','40x20x2',40,1690,990,19540],
+  ['sheet','40x25x2',25,1665,940,19340],
+  ['chess','60x40x2',40,1650,910,19220],
+  ['louver','60x40x2',40,1650,910,19220]
+ ]){
+  const base={...standard,purpose,profile,includeReceivers:purpose!=='universal'};
+  const a=serialSwingOuterCutPreview(base);
+  assert.equal(a.groups.length,6);assert.equal(a.groups.reduce((n,x)=>n+x.count,0),12);
+  assert.equal(a.totalLongMm,total);
+  assert.deepEqual(a.groups.map(x=>[x.longMm,x.shortMm]),[[1800,1800-2*face],[w,w-2*face],[1800,1800-2*face],[w,w-2*face],[1800,1800-2*face],[k,k-2*face]]);
+  assert.ok(a.groups.every(x=>x.endJointDeg===45&&x.profile===profile));
+  assert.equal(a.receiverNominalMm,purpose==='universal'?0:7200);
+  assert.equal(a.rearClosureNominalMm,4200);assert.equal(a.purchaseMm,null);assert.equal(a.kerfMm,null);assert.equal(a.allowanceMm,null);assert.equal(a.canReleaseProduction,false);
+  const none=serialSwingOuterCutPreview({...base,includeReceivers:false,includeRearClosure:false});
+  assert.equal(none.totalLongMm,19540);assert.equal(none.receiverNominalMm,0);assert.equal(none.rearClosureNominalMm,0);
+  const wicket=serialSwingOuterCutPreview({...base,product:'wicket'});
+  assert.equal(wicket.groups.length,2);assert.equal(wicket.totalLongMm,2*(1800+k));assert.equal(wicket.rearClosureNominalMm,0);
+ }
+ const odd=serialSwingOuterCutPreview({...standard,purpose:'universal',profile:'40x20x2',widthMm:3651});
+ assert.equal(odd.groups[1].longMm,1815.5);assert.equal(odd.groups[1].shortMm,1735.5);
+});
