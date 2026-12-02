@@ -168,3 +168,24 @@ test('current serial topology: optional rear supply and no internal louver membe
  const only=serialSwingNominalGeometry({purpose:'louver',profile:'60x40x2',product:'wicket',wicketWidthMm:1000,wicketHeightMm:1800});
  assert.equal(only.rear,null);assert.equal(only.innerNominalMm,0);assert.equal(only.construction.louverInternalMembers,false);assert.equal(only.canReleaseProduction,false);
 });
+
+
+test('universal 40x20 frame: gate and wicket, no receivers, nominal bracing only',()=>{
+ const base={...standard,purpose:'universal',profile:'40x20x2'};
+ const a=serialSwingNominalGeometry(base);
+ assert.deepEqual(a.construction.outer,{faceMm:40,depthMm:20,wallMm:2,cornerJointDeg:45});
+ assert.equal(a.construction.inner,null);assert.equal(a.innerNominalMm,0);
+ assert.equal(a.receiverGeometry.includeReceivers,false);assert.equal(a.receiverGeometry.receiverTotalMm,0);
+ assert.deepEqual(a.leaves.map(l=>[l.widthMm,l.clearWidthMm,l.clearHeightMm]),[[1690,1610,1720],[1690,1610,1720],[990,910,1720]]);
+ assert.ok(a.leaves.every(l=>l.bracing.diagonalPieces===2&&l.bracing.middleHorizontalContinuous));
+ assert.equal(a.outerNominalMm,19540);
+ near(a.bracingNominalMm,2*(1610+Math.hypot(1610,1720))+910+Math.hypot(910,1720));
+ near(a.mainNominalMm,a.outerNominalMm+a.bracingNominalMm);
+ assert.equal(a.rear.closureNominalMm,4200);assert.equal(a.canQuote,false);assert.equal(a.canReleaseProduction,false);
+ for(const product of ['gate','wicket']){
+  const b=serialSwingNominalGeometry({...base,product});assert.equal(b.leaves.length,product==='gate'?2:1);assert.equal(b.receiverGeometry.receiverTotalMm,0);
+ }
+ for(const patch of [{includeReceivers:true},{includeReceivers:'false'},{purpose:'chess'},{purpose:'louver'},{purpose:'sheet'},{fill:'sheet'},{wicketType:'builtIn'}])assert.throws(()=>serialSwingNominalGeometry({...base,...patch}));
+ assert.throws(()=>serialSwingNominalGeometry({...base,profile:'40x25x2'}));
+ assert.throws(()=>simpleGateGeometry({...standard,profile:'40x20x2',gapMode:SWING_RECEIVER_MODE,includeReceivers:false}));
+});

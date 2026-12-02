@@ -17,8 +17,8 @@ export const SWING_RECEIVER_MODE='receiverV1';
 export function swingReceiverDimensions(input={}){
   const {profile,product='set',wicketType='separate',widthMm,heightMm,wicketWidthMm,wicketHeightMm,includeReceivers=true}=input;
   if(typeof includeReceivers!=='boolean')throw Error('Некорректный выбор ответных профилей');
-  const p=profile==='40x25x2'?25:profile==='60x40x2'?40:null;
-  if(p===null||wicketType!=='separate'||!['set','gate','wicket'].includes(product))throw Error('Ответные профили утверждены для 40×25 и 60×40 с отдельной калиткой');
+  const p=profile==='40x25x2'?25:profile==='60x40x2'?40:profile==='40x20x2'&&includeReceivers===false?0:null;
+  if(p===null||wicketType!=='separate'||!['set','gate','wicket'].includes(product))throw Error('Допустимы 40×25 и 60×40, либо 40×20 без ответок, с отдельной калиткой');
   const valid=n=>Number.isSafeInteger(n)&&n>0&&n<=6000;
   const gate=product!=='wicket',wicket=product!=='gate';
   if(gate&&(!valid(widthMm)||!valid(heightMm)||heightMm<=80)||wicket&&(!valid(wicketWidthMm)||!valid(wicketHeightMm)||wicketHeightMm<=80))throw Error('Проверьте размеры проёмов и полотен');
@@ -35,7 +35,12 @@ export function swingReceiverDimensions(input={}){
 export const SERIAL_SWING_CONSTRUCTION_VERSION='serialConstructionV2';
 export function serialSwingConstruction(input={}){
   const {purpose,profile,fill='none'}=input;
-  const small=profile==='40x25x2',large=profile==='60x40x2';
+  const small=profile==='40x25x2',large=profile==='60x40x2',universal=profile==='40x20x2';
+  if(universal){
+    if(purpose!=='universal'||fill!=='none'||input.includeReceivers===true)throw Error('40×20 — универсальный каркас без ответок, без расчёта заполнения');
+    if(input.includeReceivers!==undefined&&input.includeReceivers!==false)throw Error('Некорректный выбор ответных профилей');
+    return {version:SERIAL_SWING_CONSTRUCTION_VERSION,purpose,profile,fill,outer:{faceMm:40,depthMm:20,wallMm:2,cornerJointDeg:45},inner:null,bracing:{profile:'40x20x2',middleHorizontalContinuous:true,diagonalPieces:2},louverInternalMembers:null,canReleaseProduction:false};
+  }
   if(!['sheet','single','chess','louver'].includes(purpose)||!small&&!large)throw Error('Выберите назначение и утверждённый профиль каркаса');
   if((purpose==='chess'||purpose==='louver')&&!large)throw Error('Для шахматки и жалюзи требуется профиль 60×40×2');
   if(fill!=='none'&&(purpose==='louver'||fill!==purpose))throw Error('Заполнение не соответствует назначению каркаса или пока не рассчитывается');
@@ -45,16 +50,16 @@ export function serialSwingConstruction(input={}){
 }
 export function serialSwingNominalGeometry(input={}){
   const construction=serialSwingConstruction(input);
-  const receiverGeometry=swingReceiverDimensions(input);
+  const receiverGeometry=swingReceiverDimensions(construction.bracing?{...input,includeReceivers:false}:input);
   const leaves=[];
   const {faceMm}=construction.outer;
   const add=(kind,widthMm,heightMm)=>{
     const clearWidthMm=widthMm-2*faceMm,clearHeightMm=heightMm-2*faceMm;
-    if(clearWidthMm<=0||clearHeightMm<=0||construction.inner&&(clearWidthMm<=40||clearHeightMm<=60))throw Error('Недостаточные внутренние размеры рамы');
+    if(clearWidthMm<=0||clearHeightMm<=0||construction.inner&&(clearWidthMm<=40||clearHeightMm<=60)||construction.bracing&&clearHeightMm<=40)throw Error('Недостаточные внутренние размеры рамы');
     // Keep the earlier workbook's nominal spacing rule. Joint deductions
     // and exact positions are deliberately not asserted as saw lengths.
     const extraVerticals=construction.inner?Math.max(0,Math.ceil(widthMm/1000)-1):null;
-    leaves.push({kind,widthMm,heightMm,clearWidthMm,clearHeightMm,outerNominalMm:2*(widthMm+heightMm),inner:construction.inner?{perimeterVerticals:2,perimeterHorizontals:2,middleHorizontals:1,extraVerticals,nominalMm:(2+extraVerticals)*clearHeightMm+3*clearWidthMm}:null});
+    leaves.push({kind,widthMm,heightMm,clearWidthMm,clearHeightMm,outerNominalMm:2*(widthMm+heightMm),...(construction.bracing?{bracing:{...construction.bracing,middleNominalMm:clearWidthMm,diagonalAxisNominalMm:Math.hypot(clearWidthMm,clearHeightMm),nominalMm:clearWidthMm+Math.hypot(clearWidthMm,clearHeightMm)}}:{}),inner:construction.inner?{perimeterVerticals:2,perimeterHorizontals:2,middleHorizontals:1,extraVerticals,nominalMm:(2+extraVerticals)*clearHeightMm+3*clearWidthMm}:null});
   };
   if(receiverGeometry.leafWidthMm!==null){add('gate',receiverGeometry.leafWidthMm,input.heightMm);add('gate',receiverGeometry.leafWidthMm,input.heightMm)}
   if(receiverGeometry.wicketLeafWidthMm!==null)add('wicket',receiverGeometry.wicketLeafWidthMm,input.wicketHeightMm);
@@ -65,13 +70,15 @@ export function serialSwingNominalGeometry(input={}){
   const rear=receiverGeometry.leafWidthMm===null?null:{includeRearClosure,bolts,closureProfile:'40x20x2',closureNominalMm:includeRearClosure?input.widthMm+800:0,nominalOnly:true,pinCount:null};
   const warnings=['Не утверждены технологические припуски, ширина реза и раскрой'];
   if(rear===null)warnings.push('Уточнить заднюю комплектацию отдельно стоящей калитки');
-  else if(rear.includeRearClosure||rear.bolts)warnings.push('Уточнить длину закрывашки, состав штырей и правила стоимости неполного комплекта');
+  else if(rear.includeRearClosure||rear.bolts)warnings.push('Уточнить состав штырей и правила стоимости неполного комплекта');
   if(construction.inner)warnings.push('Уточнить стыки внутренней рамки');
+  if(construction.bracing)warnings.push('Диагональ разделена средней горизонталью; осевая длина не является длиной заготовок. Заполнение выбирает клиент, пригодность под нагрузку не подтверждена');
   if(input.widthMm>4000&&receiverGeometry.leafWidthMm!==null)warnings.push('Уточнить усиление при проёме ворот более 4 м');
   if(construction.purpose==='louver')warnings.push('Ламели жалюзи не рассчитываются');
   return {version:SERIAL_SWING_CONSTRUCTION_VERSION,unit:'mm',status:'preliminary',construction,receiverGeometry,leaves,rear,
     outerNominalMm:leaves.reduce((n,l)=>n+l.outerNominalMm,0)+receiverGeometry.receiverTotalMm,
     innerNominalMm:construction.inner?leaves.reduce((n,l)=>n+l.inner.nominalMm,0):0,
+    ...(construction.bracing?{bracingNominalMm:leaves.reduce((n,l)=>n+l.bracing.nominalMm,0),mainNominalMm:leaves.reduce((n,l)=>n+l.outerNominalMm+l.bracing.nominalMm,0)}:{}),
     warnings,fillCalculated:false,canReleaseProduction:false,canQuote:false};
 }
 export function simpleGateGeometry(input={}){
