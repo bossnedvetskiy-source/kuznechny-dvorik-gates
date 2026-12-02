@@ -347,3 +347,12 @@ test('built-in placement selects either leaf, mirrors manual offset, and never a
   assert.throws(()=>serialBuiltInWicketPlacement({...base,wicketWidthMm:w}));
  }
 });
+
+
+test('serial built-in draft keeps two gate leaves and blocks complete material and quote',()=>{
+ for(const purpose of ['sheet','universal'])for(const wicketSide of ['left','right']){
+ const draft=normalizeBasketDraft('frames',{gapMode:'serialConstructionV2',purpose,profile:purpose==='sheet'?'40x25x2':'40x20x2',includeReceivers:purpose==='sheet',wicketType:'builtIn',wicketSide,wicketPositionMode:'manual',wicketOffsetMm:100,wicketHeightMm:1600,hinges:true,lock:true});
+ const plan=swingFramePlan(draft),model=swingDimensionModel(draft);
+ assert.deepEqual(plan.errors,[]);assert.equal(plan.leaves.length,2);assert.equal(model.openings.length,1);assert.equal(model.openings[0].kind,'gate');assert.equal(plan.builtInPlacement.wicketSide,wicketSide);assert.equal(plan.builtInPlacement.offsetMm,100);assert.deepEqual(plan.materials,[]);assert.equal(plan.quoteInput,null);assert.equal(plan.accessories.hinges,6);assert.equal(plan.accessories.lock,1);assert.equal(model.canReleaseProduction,false);assert.equal(model.cutRegister,undefined);
+ }
+});
