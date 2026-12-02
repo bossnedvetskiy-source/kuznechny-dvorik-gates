@@ -1,6 +1,6 @@
 import {formatMetres,parseMetres,dimensionInputAttrs,displayDimension,readDimension} from './v2-dimension-units.js';
 const METRE_FIELDS=["gateWidthMm","gateHeightMm","wicketWidthMm","wicketHeightMm"];
-import {simpleGateGeometry,simpleGateFill,simpleGateExtras,SWING_RECEIVER_MODE,SERIAL_SWING_CONSTRUCTION_VERSION,serialSwingNominalGeometry} from './simple-gate-engine.js';
+import {simpleGateGeometry,simpleGateFill,simpleGateExtras,SWING_RECEIVER_MODE,SERIAL_SWING_CONSTRUCTION_VERSION,serialSwingNominalGeometry,serialSwingCutRegister,serialSwingInnerCutPreview} from './simple-gate-engine.js';
 import {calculatedSwingEnvelope} from './3d-gate-frame.js';
 // Serial unfilled swing frames. Dimensions are clear openings between posts.
 // Geometry/material estimate only. Never use illustrative lengths as a cut list.
@@ -27,12 +27,13 @@ export function swingFramePlan(input={}){
     if(state.link||state.installation!=='none'||state.postType!=='none'||state.manualPosts!==''||state.posts||built)errors.push('Новая схема: отдельная калитка, без столбов, связки и монтажа. Для старой сметы вернитесь к прежней схеме.');
     if(errors.length)return {errors:[...new Set(errors)],leaves:[],materials:[],total:null};
     try{
-      const g=serialSwingNominalGeometry({...state,widthMm:Number(state.gateWidthMm),heightMm:Number(state.gateHeightMm),wicketWidthMm:Number(state.wicketWidthMm),wicketHeightMm:Number(state.wicketHeightMm)});
+      const input={...state,widthMm:Number(state.gateWidthMm),heightMm:Number(state.gateHeightMm),wicketWidthMm:Number(state.wicketWidthMm),wicketHeightMm:Number(state.wicketHeightMm)};
+      const g=serialSwingNominalGeometry(input),cutRegister=serialSwingCutRegister(input),innerCut=serialSwingInnerCutPreview(input);
       const leaves=g.leaves.map(l=>({kind:l.kind,width:l.widthMm,height:l.heightMm}));
       const materials=[{profile:state.profile,mm:g.mainNominalMm??g.outerNominalMm,nominal:true,role:'Основной каркас'}];
-      if(g.innerNominalMm)materials.push({profile:'20x20x1.5',mm:g.innerNominalMm,nominal:true,role:'Внутренняя рамка'});
+      if(g.innerNominalMm)materials.push({profile:'20x20x1.5',mm:innerCut.totalMm??g.innerNominalMm,nominal:true,role:'Внутренняя рамка'});
       if(g.rear?.closureNominalMm)materials.push({profile:'40x20x2',mm:g.rear.closureNominalMm,nominal:true,role:'Задняя закрывашка'});
-      return {errors:[],leaves,materials,serialGeometry:g,receiverGeometry:g.receiverGeometry,total:null,quoteInput:null,rearNeedsJoin:(g.rear?.closureNominalMm??0)>6000,configuration:state,paint:state.paint,
+      return {errors:[],leaves,materials,serialGeometry:g,cutRegister,receiverGeometry:g.receiverGeometry,total:null,quoteInput:null,rearNeedsJoin:(g.rear?.closureNominalMm??0)>6000,configuration:state,paint:state.paint,
         accessories:{hinges:state.hinges?leaves.length*2:0,lock:state.lock&&wicket?1:0,bolts:state.bolts&&gate?1:0,posts:0}};
     }catch(error){return {errors:[error.message],leaves:[],materials:[],total:null}}
   }
@@ -99,7 +100,7 @@ function swingDimensionModelFromPlan(p){
   const openings=[];
   if(gates.length)openings.push({kind:'gate',clearMm:Number(c.gateWidthMm),leafWidthSumMm:gates.reduce((n,l)=>n+l.widthMm,0),totalGapMm:Number(c.gateWidthMm)-gates.reduce((n,l)=>n+l.widthMm,0)});
   if(wicket)openings.push({kind:wicket.kind,clearMm:Number(c.wicketWidthMm),leafWidthSumMm:wicket.widthMm,totalGapMm:Number(c.wicketWidthMm)-wicket.widthMm});
-  return {version:1,unit:'mm',status:'preliminary',canReleaseProduction:false,profile:c.profile,gapMode:c.gapMode,leaves,openings,...(p.receiverGeometry?{receiverGeometry:p.receiverGeometry}:{}),...(p.serialGeometry?{serialGeometry:p.serialGeometry}:{})};
+  return {version:1,unit:'mm',status:'preliminary',canReleaseProduction:false,profile:c.profile,gapMode:c.gapMode,leaves,openings,...(p.receiverGeometry?{receiverGeometry:p.receiverGeometry}:{}),...(p.serialGeometry?{serialGeometry:p.serialGeometry,cutRegister:p.cutRegister}:{})};
 }
 export function mountSwingDimensionSheet(root,input){
   renderSwingDimensionSheet(root,()=>swingDimensionModel(input));
@@ -111,7 +112,7 @@ function renderSwingDimensionSheet(root,modelSource){
     const envelope=calculatedSwingEnvelope(model);
     const note=document.createElement('p');note.className='kd-v2-note';note.textContent='Предварительный вид спереди, мм. Без монтажной раскладки зазоров, внутреннего каркаса и раскроя. Не для производства.';
     if(model.receiverGeometry)note.textContent='Предварительные габариты полотен и ответных профилей, мм. Не монтажный чертёж и не раскрой.';
-    if(model.serialGeometry)note.textContent='Утверждённая схема конструкции, размеры в мм. Стыки, рез и раскрой ещё не утверждены.';
+    if(model.serialGeometry)note.textContent='Согласованная схема конструкции, размеры в мм. Допуски и полный раскрой ещё не проверены. НЕ ДЛЯ ПРОИЗВОДСТВА.';
     root.append(note);
     const labels={gate:'Ворота',wicket:'Калитка',embeddedWicket:'Встроенная калитка'};
     const fmt=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1}).format(n);
@@ -195,10 +196,15 @@ function renderSwingDimensionSheet(root,modelSource){
         node('rect',{x:x+face,y:y+face,width:w-2*face,height:h-2*face,fill:'none',stroke:'#475569','stroke-width':1});
         const a=x+face,c=r-face,d=y+face,f=b-face,mid=(d+f)/2;
         if(member.inner){
-          const inset=10*scale,L=a+inset,R=c-inset,T=d+inset,B=f-inset;
-          node('rect',{x:L,y:T,width:R-L,height:B-T,fill:'none',stroke:'#986b35','stroke-width':20*scale,'data-serial-inner':''});
-          node('path',{d:'M'+L+' '+mid+'H'+R,stroke:'#986b35','stroke-width':20*scale});
-          for(let i=1;i<=member.inner.extraVerticals;i++){const X=L+(R-L)*i/(member.inner.extraVerticals+1);node('path',{d:'M'+X+' '+T+'V'+B,stroke:'#986b35','stroke-width':20*scale})}
+          const q=20*scale,L=a+q,R=c-q,T=d+q,B=f-q;
+          const bar=(x,y,width,height,attrs={})=>node('rect',{x,y,width,height,fill:'#b48142',stroke:'#986b35','stroke-width':.5,...attrs});
+          bar(a,d,q,f-d,{'data-serial-inner':''});bar(c-q,d,q,f-d);
+          bar(L,d,R-L,q);bar(L,f-q,R-L,q);bar(L,mid-q/2,R-L,q,{'data-serial-continuous-rail':''});
+          for(let i=1;i<=member.inner.extraVerticals;i++){
+            const X=L+(R-L)*i/(member.inner.extraVerticals+1);
+            bar(X-q/2,T,q,mid-q/2-T,{'data-serial-split-vertical':''});
+            bar(X-q/2,mid+q/2,q,B-mid-q/2,{'data-serial-split-vertical':''});
+          }
         }
         if(member.bracing){
           const rail=sg.construction.outer.faceMm*scale;
@@ -212,6 +218,20 @@ function renderSwingDimensionSheet(root,modelSource){
       node('text',{x:(x+r)/2,y:dimY-6,'text-anchor':'middle','font-size':12,fill:'#000',stroke:'none'},fmt(leaf.widthMm));
       node('text',{x:dimX+14,y:(y+b)/2,'text-anchor':'middle','font-size':12,fill:'#000',stroke:'none',transform:'rotate(-90 '+(dimX+14)+' '+((y+b)/2)+')'},fmt(leaf.heightMm));
       figure.append(svg);frontViews.append(figure);
+    }
+    if(model.cutRegister){
+      const cut=model.cutRegister,details=document.createElement('details');details.dataset.serialCutRegister='';
+      const heading=document.createElement('summary');heading.textContent='Ведомость деталей · предварительно';details.append(heading);
+      const warning=document.createElement('p');warning.className='kd-v2-note';warning.textContent='НЕ ДЛЯ ПРОИЗВОДСТВА. Геометрические длины без припусков. Ширина реза '+fmt(cut.kerfMm)+' мм; закупка не рассчитана. Осевая длина диагонали — не длина заготовки.';details.append(warning);
+      const names={'outer-vertical':'Стойка наружной рамы','outer-horizontal':'Горизонталь наружной рамы','inner-sideVertical':'Боковая стойка 20×20','inner-perimeterHorizontal':'Горизонталь контура 20×20','inner-middleHorizontal':'Цельная перемычка 20×20','inner-splitCentralVertical':'Половина центральной стойки','receiver':'Ответный профиль','brace-rail':'Цельная перемычка 40×20','brace-diagonal':'Половина диагонали','rear-closure':'Задняя закрывашка'};
+      for(const row of cut.rows){
+        const el=document.createElement('div');el.className='kd-product-row';el.dataset.serialCutRole=row.role;
+        const label=document.createElement('span');label.textContent=(row.leafIndex?'Полотно '+row.leafIndex+' · ':'')+(names[row.role]??row.role)+' · '+row.profile.replaceAll('x','×');
+        const value=document.createElement('b');value.textContent=row.count+' × '+fmt(row.lengthMm)+' мм'+(row.lengthBasis==='axisOnly'?' (по оси)':row.lengthBasis==='longPoint'?' (длинная сторона; короткая '+fmt(row.shortMm)+')':row.lengthBasis==='nominal'?' (номинально)':'')+(row.endJointDeg?' · '+row.endJointDeg+'°':'');
+        el.append(label,value);details.append(el);
+      }
+      if(cut.pending.length){const h=document.createElement('p');h.textContent='Требует уточнения:';details.append(h);const ul=document.createElement('ul');for(const issue of cut.pending){const li=document.createElement('li');li.textContent=issue.reason;ul.append(li)}details.append(ul)}
+      root.append(details);
     }
   }catch(error){const p=document.createElement('p');p.setAttribute('role','status');p.textContent='Эскиз недоступен: '+error.message;root.append(p)}
 }

@@ -317,3 +317,16 @@ test('unified cut register keeps geometry, axis and nominal rows distinct',()=>{
   const k=serialSwingCutRegister({...base,product:'wicket'});assert.equal(k.rows.filter(x=>x.role.startsWith('outer')).reduce((n,x)=>n+x.count,0),4);assert.ok(!k.rows.some(x=>x.role==='rear-closure'));
  }
 });
+
+
+test('serial drawings and material estimates use the same preliminary register',()=>{
+ for(const [purpose,profile,total] of [['sheet','40x25x2',25880],['chess','60x40x2',25190],['universal','40x20x2',0],['louver','60x40x2',0]]){
+  const draft=normalizeBasketDraft('frames',{gapMode:'serialConstructionV2',purpose,profile,includeReceivers:purpose!=='universal'});
+  const plan=swingFramePlan(draft),model=swingDimensionModel(draft);
+  assert.deepEqual(plan.errors,[]);assert.deepEqual(model.cutRegister,plan.cutRegister);
+  assert.equal(model.cutRegister.canReleaseProduction,false);assert.equal(model.cutRegister.purchaseMm,null);
+  assert.equal(plan.materials.find(m=>m.role==='Внутренняя рамка')?.mm??0,total);
+  const inner=model.cutRegister.rows.filter(x=>x.role.startsWith('inner-')).reduce((n,x)=>n+x.count*x.lengthMm,0);assert.equal(inner,total);
+ }
+ assert.equal(swingDimensionModel({}).cutRegister,undefined);
+});
