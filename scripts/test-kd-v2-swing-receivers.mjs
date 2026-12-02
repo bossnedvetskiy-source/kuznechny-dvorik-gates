@@ -300,3 +300,20 @@ test('universal brace axes exclude continuous middle rail, not saw lengths',()=>
  assert.equal(serialSwingBracePreview({...base,product:'wicket'}).leaves.length,1);
  assert.throws(()=>serialSwingBracePreview({...base,purpose:'sheet',profile:'40x25x2'}));
 });
+
+
+import {serialSwingCutRegister} from '../surveyor-app/simple-gate-engine.js';
+test('unified cut register keeps geometry, axis and nominal rows distinct',()=>{
+ for(const [purpose,profile] of [['sheet','40x25x2'],['single','40x25x2'],['sheet','60x40x2'],['single','60x40x2'],['chess','60x40x2'],['louver','60x40x2'],['universal','40x20x2']]){
+  const base={...standard,purpose,profile};
+  const a=serialSwingCutRegister(base);
+  const count=role=>a.rows.filter(x=>x.role.startsWith(role)).reduce((n,x)=>n+x.count,0);
+  assert.equal(count('outer'),12);assert.equal(count('inner'),['louver','universal'].includes(purpose)?0:19);
+  assert.equal(count('receiver'),purpose==='universal'?0:4);assert.equal(count('rear-closure'),1);
+  assert.equal(count('brace-rail'),purpose==='universal'?3:0);assert.equal(count('brace-diagonal'),purpose==='universal'?6:0);
+  assert.ok(a.rows.filter(x=>x.role==='brace-diagonal').every(x=>x.lengthBasis==='axisOnly'&&x.endJointDeg===null));
+  assert.equal(a.kerfMm,3);assert.equal(a.purchaseMm,null);assert.equal(a.canQuote,false);assert.equal(a.canReleaseProduction,false);
+  const bare=serialSwingCutRegister({...base,includeReceivers:false,includeRearClosure:false,bolts:false});assert.ok(!bare.rows.some(x=>x.role==='receiver'||x.role==='rear-closure'));
+  const k=serialSwingCutRegister({...base,product:'wicket'});assert.equal(k.rows.filter(x=>x.role.startsWith('outer')).reduce((n,x)=>n+x.count,0),4);assert.ok(!k.rows.some(x=>x.role==='rear-closure'));
+ }
+});

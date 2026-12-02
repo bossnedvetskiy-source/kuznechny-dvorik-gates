@@ -176,6 +176,32 @@ export function serialSwingBracePreview(input={}){
   });
   return {version:'serialBraceAxisPreviewV1',unit:'mm',status:'preliminary',leaves,railTotalMm:leaves.reduce((n,l)=>n+l.railLengthMm,0),diagonalAxisTotalMm:leaves.reduce((n,l)=>n+2*l.diagonalAxisLengthEachMm,0),purchaseMm:null,canReleaseProduction:false};
 }
+// One versioned preliminary member register. Do not mix axis lengths,
+// finished long-point dimensions and unapproved end treatments in one total.
+export function serialSwingCutRegister(input={}){
+  const g=serialSwingNominalGeometry(input),outer=serialSwingOuterCutPreview(input),inner=serialSwingInnerCutPreview(input);
+  const rows=[],pending=[];
+  const add=(role,profile,count,lengthMm,lengthBasis,extra={})=>rows.push({role,profile,count,lengthMm,lengthBasis,...extra});
+  for(const x of outer.groups)add('outer-'+x.member,x.profile,x.count,x.longMm,'longPoint',{leafIndex:x.leafIndex,shortMm:x.shortMm,endJointDeg:45});
+  for(const x of inner.groups)add('inner-'+x.member,x.profile,x.count,x.lengthMm,'finishedGeometry',{leafIndex:x.leafIndex,endJointDeg:90});
+  for(const x of inner.unconfirmed)pending.push({role:'inner',...x});
+  for(const x of g.receiverGeometry.receivers)add('receiver',x.profile,1,x.lengthMm,'nominal',{part:x.part,side:x.side,endJointDeg:null});
+  if(g.receiverGeometry.receivers.length)pending.push({role:'receiver',reason:'Подтвердить торцы и технологический припуск ответок'});
+  if(g.construction.bracing){
+    const brace=serialSwingBracePreview(input);
+    for(const l of brace.leaves){
+      add('brace-rail',l.profile,1,l.railLengthMm,'finishedGeometry',{leafIndex:l.leafIndex,endJointDeg:90});
+      add('brace-diagonal',l.profile,2,l.diagonalAxisLengthEachMm,'axisOnly',{leafIndex:l.leafIndex,endJointDeg:null,axisAngleFromHorizontalDeg:l.axisAngleFromHorizontalDeg});
+    }
+    pending.push({role:'brace-diagonal',reason:'Подтвердить форму угловых торцов и точные размеры заготовок'});
+  }
+  if(g.rear?.closureNominalMm){
+    add('rear-closure',g.rear.closureProfile,1,g.rear.closureNominalMm,'nominal',{endJointDeg:null});
+    pending.push({role:'rear-closure',reason:g.rear.closureNominalMm>6000?'Нужно согласовать стыковку':'Подтвердить торцы и припуск закрывашки'});
+  }
+  if(g.rear?.bolts)pending.push({role:'rear-pins',reason:'Подтвердить состав штырей и запоров'});
+  return {version:'serialCutRegisterV1',unit:'mm',status:'preliminary',rows,pending,kerfMm:SERIAL_SWING_KERF_MM,pieceAllowanceMm:null,endTrimMm:null,purchaseMm:null,canQuote:false,canReleaseProduction:false};
+}
 export function simpleGateGeometry(input={}){
   const c={widthMm:3400,heightMm:1800,wicketWidthMm:1000,wicketHeightMm:1800,profile:'60x40x2',wicketType:'separate',gapMode:'excel',...input};
   const newMode=c.gapMode===SWING_RECEIVER_MODE;
