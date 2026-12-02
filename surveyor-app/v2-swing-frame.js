@@ -278,7 +278,12 @@ export function mountSwingFrameEditor(root,{draft,onDraft,onBack,onReset,onQuote
     const complete=state.product==='set'&&state.diagonal==='40x25x2';
     const serial=state.gapMode===SERIAL_SWING_CONSTRUCTION_VERSION,approved=state.gapMode===SWING_RECEIVER_MODE||serial;
     const profileSelect=root.querySelector('[data-swing-field="profile"]');
-    for(const option of profileSelect.options){const allowed=serial?(state.purpose==='universal'?option.value==='40x20x2':state.purpose==='chess'||state.purpose==='louver'?option.value==='60x40x2':['40x25x2','60x40x2'].includes(option.value)):option.value!=='40x20x2';option.disabled=option.hidden=!allowed;}
+    // Do not rely on mobile/browser rendering of hidden or disabled options.
+    const allowedProfiles=serial?(state.purpose==='universal'?['40x20x2']:['chess','louver'].includes(state.purpose)?['60x40x2']:['40x25x2','60x40x2']):['40x25x2','40x40x2','60x40x2'];
+    if(Array.from(profileSelect.options,o=>o.value).join('|')!==allowedProfiles.join('|')){
+      profileSelect.replaceChildren(...allowedProfiles.map(value=>{const option=document.createElement('option');option.value=value;option.textContent=value.replaceAll('x','×');return option}));
+    }
+    profileSelect.value=state.profile;
     root.querySelector('[data-swing-purpose]').hidden=!serial;
     root.querySelector('[data-swing-field="diagonal"]').closest('label').hidden=serial;
     root.querySelector('[data-swing-field="includeReceivers"]').closest('label').hidden=!approved||serial&&state.purpose==='universal';
@@ -351,6 +356,7 @@ export function mountSwingFrameEditor(root,{draft,onDraft,onBack,onReset,onQuote
       if(state.fill!=='none'&&(!['sheet','single','chess'].includes(state.purpose)||state.fill!==state.purpose))set('fill','none');
       if(k==='gapMode'){set('bolts',true);set('wicketType','separate');set('diagonal','40x25x2')}
     }
+    if(k==='gapMode'&&state.gapMode!==SERIAL_SWING_CONSTRUCTION_VERSION&&state.profile==='40x20x2')state.profile='40x25x2';
     if(state.product!=='set'||state.diagonal!=='40x25x2'){state.wicketType='separate';root.querySelector('[data-swing-field="wicketType"]').value='separate'}
     if(k==='wicketType'||k==='product'||k==='diagonal'){
       if((state.wicketType==='builtIn'&& !['none','builtIn'].includes(state.installation))||(state.wicketType!=='builtIn'&&state.installation==='builtIn')){state.installation='none';root.querySelector('[data-swing-field="installation"]').value='none'}
