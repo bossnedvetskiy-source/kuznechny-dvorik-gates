@@ -67,16 +67,21 @@ for(const profile of ['40x25x2','60x40x2'])test(profile+' editor, saved projecti
  assert.equal(normalizeBasketDraft('frames',{}).gapMode,'sideClearance');assert.throws(()=>serialFrameParts(draft),/Тарифы/);
 });
 
-for(const profile of ['40x25x2','60x40x2'])test(profile+' all 32 independent serial supply options',()=>{
+for(const profile of ['40x25x2','60x40x2'])test(profile+' all 64 independent serial supply options',()=>{
  const base={profile,gapMode:SWING_RECEIVER_MODE};
  const complete=swingFramePlan({...base,includeReceivers:true});
- for(let bits=0;bits<32;bits++){
-  const [includeReceivers,hinges,lock,bolts,paint]=Array.from({length:5},(_,i)=>Boolean(bits&(1<<i)));
-  const d=normalizeBasketDraft('frames',{...base,includeReceivers,hinges,lock,bolts,paint});
-  const p=swingFramePlan(d);assert.deepEqual(p.errors,[]);assert.deepEqual(p.leaves,complete.leaves);
+ for(let bits=0;bits<64;bits++){
+  const [includeReceivers,hinges,lock,bolts,paint,includeRearClosure]=Array.from({length:6},(_,i)=>Boolean(bits&(1<<i)));
+  const d=normalizeBasketDraft('frames',{...base,includeReceivers,hinges,lock,bolts,paint,includeRearClosure});
+  const p=swingFramePlan(d);assert.deepEqual(p.errors,[]);
+  const width=includeReceivers?(profile==='40x25x2'?1665:1650):1690,kw=includeReceivers?(profile==='40x25x2'?940:910):990;
+  assert.deepEqual(p.leaves.map(l=>l.width),[width,width,kw]);
   assert.equal(p.receiverGeometry.receivers.length,includeReceivers?4:0);
   assert.equal(p.receiverGeometry.receiverTotalMm,includeReceivers?7200:0);
-  near(p.materials[0].mm,complete.materials[0].mm-(includeReceivers?0:7200));
+  const main=profile==='40x25x2'?6*1800+6*width+3*kw+2*Math.hypot(1800,width)+Math.hypot(1800,kw):6*1800+4*width+2*kw;
+  near(p.materials[0].mm,main+(includeReceivers?7200:0));
+  assert.equal(p.materials.some(m=>m.profile==='40x20x2'),includeRearClosure);
+  if(includeRearClosure)near(p.materials.find(m=>m.profile==='40x20x2').mm,4200);
   assert.equal(p.accessories.hinges,hinges?6:0);assert.equal(p.accessories.lock,lock?1:0);assert.equal(p.accessories.bolts,bolts?1:0);assert.equal(p.paint,paint);assert.equal(p.quoteInput,null);
   const model=swingDimensionModel(d);assert.equal(model.receiverGeometry.includeReceivers,includeReceivers);
   const quantities=basketMaterialQuantities([{id:'qa-options',kind:'frames',draft:d}]);const line=quantities.lines[0];
@@ -89,8 +94,11 @@ for(const profile of ['40x25x2','60x40x2'])test(profile+' all 32 independent ser
  assert.equal(swingFramePlan({...base,includeReceivers:'false'}).errors.length>0,true);
  for(const product of ['gate','wicket']){
   const a=swingFramePlan({...base,product,includeReceivers:true}),b=swingFramePlan({...base,product,includeReceivers:false});
-  assert.deepEqual(a.leaves,b.leaves);near(a.materials[0].mm-b.materials[0].mm,3600);
+  const p=profile==='40x25x2'?25:40;
+  assert.equal(b.leaves[0].width-a.leaves[0].width,product==='gate'?p:2*p);
+  assert.equal(b.receiverGeometry.receiverTotalMm,0);
  }
+ assert.equal(swingFramePlan({...base,includeRearClosure:'false'}).errors.length>0,true);
  const old={profile,gapMode:'excel'};
- assert.deepEqual(swingFramePlan({...old,includeReceivers:true}).materials,swingFramePlan({...old,includeReceivers:false}).materials);
+ assert.deepEqual(swingFramePlan({...old,includeReceivers:true}).materials,swingFramePlan({...old,includeReceivers:false,includeRearClosure:false}).materials);
 });

@@ -22,16 +22,17 @@ export function swingReceiverDimensions(input={}){
   const valid=n=>Number.isSafeInteger(n)&&n>0&&n<=6000;
   const gate=product!=='wicket',wicket=product!=='gate';
   if(gate&&(!valid(widthMm)||!valid(heightMm)||heightMm<=80)||wicket&&(!valid(wicketWidthMm)||!valid(wicketHeightMm)||wicketHeightMm<=80))throw Error('Проверьте размеры проёмов и полотен');
-  const w=gate?(widthMm-2*p-20)/2:null,k=wicket?wicketWidthMm-2*p-10:null;
+  const reserved=includeReceivers?p:0;
+  const w=gate?(widthMm-2*reserved-20)/2:null,k=wicket?wicketWidthMm-2*reserved-10:null;
   if(gate&&w<=80||wicket&&k<=80)throw Error('Недостаточная ширина полотна с ответными профилями');
-  // Preserve the measured opening's reserved mounting space even when the
-  // receiver tubes are supplied by the customer. No implicit leaf resize.
+  // Owner confirmed: omit receiver widths from deductions when omitted from supply.
   const receivers=includeReceivers?[...(gate?[{part:'gate',side:'left',profile,lengthMm:heightMm,widthMm:p},{part:'gate',side:'right',profile,lengthMm:heightMm,widthMm:p}]:[]),...(wicket?[{part:'wicket',side:'hinge',profile,lengthMm:wicketHeightMm,widthMm:p},{part:'wicket',side:'lock',profile,lengthMm:wicketHeightMm,widthMm:p}]:[])]:[];
-  return {version:SWING_RECEIVER_MODE,unit:'mm',profile,includeReceivers,receiverWidthMm:p,leafWidthMm:w,wicketLeafWidthMm:k,gateGapMm:gate?20:null,wicketLockGapMm:wicket?10:null,receivers,receiverTotalMm:receivers.reduce((n,x)=>n+x.lengthMm,0),canReleaseProduction:false};
+  return {version:SWING_RECEIVER_MODE,unit:'mm',profile,includeReceivers,receiverWidthMm:reserved,leafWidthMm:w,wicketLeafWidthMm:k,gateGapMm:gate?20:null,wicketLockGapMm:wicket?10:null,receivers,receiverTotalMm:receivers.reduce((n,x)=>n+x.lengthMm,0),canReleaseProduction:false};
 }
 export function simpleGateGeometry(input={}){
   const c={widthMm:3400,heightMm:1800,wicketWidthMm:1000,wicketHeightMm:1800,profile:'60x40x2',wicketType:'separate',gapMode:'excel',...input};
   const newMode=c.gapMode===SWING_RECEIVER_MODE;
+  if(newMode&&c.includeRearClosure!==undefined&&typeof c.includeRearClosure!=='boolean')throw Error('Некорректный выбор задней закрывашки');
   const product=newMode?(c.product??'set'):'set';
   const approved=newMode?swingReceiverDimensions({...c,product}):null;
   const gate=product!=='wicket',wicket=product!=='gate';
@@ -67,7 +68,7 @@ export function simpleGateGeometry(input={}){
   if(!gate){mainG=[];innerG=[]}
   if(!wicket){mainK=[];innerK=[]}
   const sum=a=>a.reduce((n,x)=>n+x,0);
-  const main=packStock([...mainG,...mainK]),inner=packStock([...innerG,...innerK]),rear=gate?W+800:0;
+  const main=packStock([...mainG,...mainK]),inner=packStock([...innerG,...innerK]),rear=gate&&(!newMode||c.includeRearClosure!==false)?W+800:0;
   return {configuration:c,leafWidthMm:gate?w:null,wicketLeafWidthMm:wicket?k:null,builtIn:built,main,inner,...(approved?{receiverGeometry:approved,canReleaseProduction:false}:{}),rearActualMm:rear,rearPurchaseMm:Math.ceil(rear/6000)*6000,rearNeedsJoin:rear>6000,
     gate:{mainMm:sum(mainG),innerMm:sum(innerG),stripMm:gate?H:0},wicket:{mainMm:sum(mainK),innerMm:sum(innerK),stripMm:wicket?Q:0}};
 }
