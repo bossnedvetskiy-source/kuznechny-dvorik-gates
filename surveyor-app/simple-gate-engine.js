@@ -97,6 +97,26 @@ export function serialSwingOuterCutPreview(input={}){
     rearClosureNominalMm:g.rear?.closureNominalMm??0,
     kerfMm:null,allowanceMm:null,purchaseMm:null,canReleaseProduction:false};
 }
+// Owner-approved inner 20x20 layout: square butt joints, full-height
+// side members, continuous middle rail, central split vertical. Only
+// standard topology (zero or one extra vertical) is confirmed. No kerf,
+// fit allowance, manufacturing release or purchasing calculation.
+export function serialSwingInnerCutPreview(input={}){
+  const g=serialSwingNominalGeometry(input);
+  const groups=[],unconfirmed=[];
+  if(g.construction.inner)for(const [i,l] of g.leaves.entries()){
+    if(l.inner.extraVerticals>1){unconfirmed.push({leafIndex:i+1,reason:'Расположение нескольких дополнительных стоек не утверждено'});continue}
+    const h=l.clearHeightMm,w=l.clearWidthMm-40,v=(h-60)/2;
+    if(w<=0||v<=0)throw Error('Недостаточные размеры внутренней рамки');
+    const add=(member,count,lengthMm)=>groups.push({leafIndex:i+1,kind:l.kind,member,profile:'20x20x1.5',count,lengthMm,endJointDeg:90});
+    add('sideVertical',2,h);
+    add('perimeterHorizontal',2,w);
+    add('middleHorizontal',1,w);
+    if(l.inner.extraVerticals===1)add('splitCentralVertical',2,v);
+  }
+  return {version:'serialInnerButtPreviewV1',unit:'mm',status:'preliminary',groups,unconfirmed,
+    totalMm:unconfirmed.length?null:groups.reduce((n,x)=>n+x.lengthMm*x.count,0),kerfMm:null,allowanceMm:null,purchaseMm:null,canReleaseProduction:false};
+}
 export function simpleGateGeometry(input={}){
   const c={widthMm:3400,heightMm:1800,wicketWidthMm:1000,wicketHeightMm:1800,profile:'60x40x2',wicketType:'separate',gapMode:'excel',...input};
   const newMode=c.gapMode===SWING_RECEIVER_MODE;

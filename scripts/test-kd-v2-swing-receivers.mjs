@@ -231,3 +231,23 @@ test('outer mitre preview uses actual face width and excludes rear, receivers an
  const odd=serialSwingOuterCutPreview({...standard,purpose:'universal',profile:'40x20x2',widthMm:3651});
  assert.equal(odd.groups[1].longMm,1815.5);assert.equal(odd.groups[1].shortMm,1735.5);
 });
+
+
+import {serialSwingInnerCutPreview} from '../surveyor-app/simple-gate-engine.js';
+test('inner square joints: continuous sides and middle rail, split centred vertical',()=>{
+ for(const [purpose,profile,h,w,k,v,total] of [
+  ['sheet','40x25x2',1750,1575,850,845,25880],
+  ['chess','60x40x2',1720,1530,790,830,25190]
+ ]){
+  const a=serialSwingInnerCutPreview({...standard,purpose,profile});
+  assert.equal(a.groups.reduce((n,x)=>n+x.count,0),19);
+  assert.deepEqual(a.groups.filter(x=>x.leafIndex===1).map(x=>[x.member,x.count,x.lengthMm]),[['sideVertical',2,h],['perimeterHorizontal',2,w],['middleHorizontal',1,w],['splitCentralVertical',2,v]]);
+  assert.deepEqual(a.groups.filter(x=>x.leafIndex===3).map(x=>[x.member,x.count,x.lengthMm]),[['sideVertical',2,h],['perimeterHorizontal',2,k],['middleHorizontal',1,k]]);
+  assert.ok(a.groups.every(x=>x.endJointDeg===90&&x.profile==='20x20x1.5'));
+  assert.equal(a.totalMm,total);assert.equal(a.purchaseMm,null);assert.equal(a.canReleaseProduction,false);
+ }
+ for(const [purpose,profile] of [['louver','60x40x2'],['universal','40x20x2']]){
+  const a=serialSwingInnerCutPreview({...standard,purpose,profile});assert.deepEqual(a.groups,[]);assert.equal(a.totalMm,0);
+ }
+ const wide=serialSwingInnerCutPreview({...standard,purpose:'sheet',profile:'40x25x2',widthMm:4500});assert.equal(wide.totalMm,null);assert.equal(wide.unconfirmed.length,2);
+});
