@@ -43,7 +43,7 @@ export function serialFrameParts(input={}){
  }
  for(const k of ['hinges','lock','bolts','posts','paint','link'])if(typeof s[k]!=='boolean')throw Error('Некорректная комплектация');
  if(s.wicketPosition!=='adjacent')throw Error('Отдельное расположение опор требует уточнения');
- if(s.gapMode==='receiverV1')throw Error('Тарифы и нормы труда для ответных профилей ещё не утверждены');
+ if(['receiverV1','serialConstructionV2'].includes(s.gapMode))throw Error('Тарифы и нормы труда для ответных профилей ещё не утверждены');
  const p=swingFramePlan(s);
  if(p.errors.length)throw Error(p.errors.join(' '));
  if(s.profile!=='40x25x2'||s.diagonal!=='40x25x2'||s.wicketType!=='separate'||s.fill!=='none'||s.installation!=='none'||s.link||s.postType!=='none'||s.manualPosts!=='')throw Error('Модель пока только для простых каркасов 40×25 без заполнения, связки и установки');

@@ -189,3 +189,19 @@ test('universal 40x20 frame: gate and wicket, no receivers, nominal bracing only
  assert.throws(()=>serialSwingNominalGeometry({...base,profile:'40x25x2'}));
  assert.throws(()=>simpleGateGeometry({...standard,profile:'40x20x2',gapMode:SWING_RECEIVER_MODE,includeReceivers:false}));
 });
+
+
+test('serial editor, basket and geometry share nominal quantities, not purchasing',()=>{
+ for(const [purpose,profile] of [['sheet','40x25x2'],['single','40x25x2'],['sheet','60x40x2'],['single','60x40x2'],['chess','60x40x2'],['louver','60x40x2'],['universal','40x20x2']]){
+  const draft=normalizeBasketDraft('frames',{gapMode:'serialConstructionV2',purpose,profile,includeReceivers:purpose!=='universal',bolts:true,hinges:true});
+  const plan=swingFramePlan(draft);assert.deepEqual(plan.errors,[]);assert.equal(plan.quoteInput,null);assert.ok(plan.materials.every(m=>m.nominal&&m.stock===undefined));
+  assert.equal(plan.serialGeometry.construction.purpose,purpose);assert.equal(plan.accessories.hinges,6);
+  const model=swingDimensionModel(draft);assert.deepEqual(model.serialGeometry,plan.serialGeometry);
+  const q=basketMaterialQuantities([{id:'qa-serial',kind:'frames',draft}]);assert.equal(q.canReleaseProduction,false);assert.equal(q.lines[0].rows[0].referenceOnly,true);assert.equal(q.lines[0].rows[0].buy,null);
+  assert.equal(plan.materials.some(m=>m.role==='Внутренняя рамка'),!['louver','universal'].includes(purpose));
+  assert.throws(()=>serialFrameParts(draft),/Тарифы/);
+ }
+ assert.ok(swingFramePlan({gapMode:'serialConstructionV2',purpose:'chess',profile:'40x25x2'}).errors.length);
+ assert.ok(swingFramePlan({gapMode:'serialConstructionV2',purpose:'universal',profile:'40x20x2',includeReceivers:true}).errors.length);
+ assert.equal(normalizeBasketDraft('frames',{}).gapMode,'sideClearance');
+});

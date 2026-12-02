@@ -19,7 +19,7 @@ function project({kind,draft:d}){
  case 'frames':{
   const p=checked(swingFramePlan(d));
   for(const [i,m] of p.materials.entries()){
-   add('tube-'+i,'Труба '+m.profile,'м',m.mm/1000,m.stock===undefined?null:m.stock*6);
+   add('tube-'+i,(m.role?m.role+' · ':'Труба ')+m.profile+(m.nominal?' (номинально)':''),'м',m.mm/1000,m.stock===undefined?null:m.stock*6,m.nominal===true);
   }
   if(p.receiverGeometry){
    // Receivers are already in the main tube row; never add a second purchase.

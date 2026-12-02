@@ -504,3 +504,31 @@ test('receiver rule survives saving in isolated phone editor and remains non-pri
  const stored=await page.evaluate(async()=>{const db=await new Promise((resolve,reject)=>{const q=indexedDB.open('kd-v2-phone-demo-v1');q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});const rows=await new Promise((resolve,reject)=>{const q=db.transaction('surveys').objectStore('surveys').getAll();q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});db.close();return JSON.stringify(rows);});
  expect(stored).toContain('receiverV1');expect(stored).toContain('3651');expect(stored).toContain('"includeReceivers":false');expect(stored).toContain('"includeRearClosure":false');expect(stored).toContain('"hinges":true');
 });
+
+
+test('serial purpose selects compatible profiles and persists universal gate and wicket',async({page})=>{
+ test.setTimeout(90000);
+ await page.goto('/kuznechny-dvorik-gates/kd-v2/');
+ await expect(page.locator('#loginForm button[type=submit]')).toBeEnabled({timeout:20000});
+ await page.locator('#loginInput').fill('zamer');await page.locator('#passwordInput').fill('1234');await page.locator('#loginForm button[type=submit]').click();
+ const home=page.locator('#v2HomeScreen');await expect(home).toBeVisible({timeout:20000});
+ await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="frames"]').click();
+ if(!await home.locator('[data-swing-advanced]').evaluate(el=>el.open))await home.locator('[data-swing-advanced]>summary').click();
+ await home.locator('[data-swing-field="gapMode"]').selectOption('serialConstructionV2');
+ await home.locator('[data-swing-field="purpose"]').selectOption('chess');
+ await expect(home.locator('[data-swing-field="profile"]')).toHaveValue('60x40x2');
+ await expect(home.locator('[data-swing-field="profile"] option[value="40x25x2"]')).toBeDisabled();
+ await expect(home.locator('[data-swing-plan]')).toContainText('Внутренняя рамка');
+ await home.locator('[data-swing-field="purpose"]').selectOption('louver');
+ await expect(home.locator('[data-swing-plan]')).not.toContainText('Внутренняя рамка');
+ await home.locator('[data-swing-field="purpose"]').selectOption('universal');
+ await expect(home.locator('[data-swing-field="profile"]')).toHaveValue('40x20x2');
+ await expect(home.locator('[data-swing-field="includeReceivers"]')).not.toBeVisible();
+ await expect(home.locator('[data-swing-live-leaf="1"]')).toHaveAttribute('data-width-mm','1690');
+ await expect(home.locator('[data-swing-live-leaf="3"]')).toHaveAttribute('data-width-mm','990');
+ await home.locator('[data-swing-live-details]>summary').click();await expect(home.locator('[data-serial-bracing]')).toHaveCount(3);
+ await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+ const dialog=page.locator('#surveyDetailsDialog');await expect(dialog).toBeVisible({timeout:20000});
+ const stored=await page.evaluate(async()=>{const db=await new Promise((resolve,reject)=>{const q=indexedDB.open('kd-v2-phone-demo-v1');q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});const rows=await new Promise((resolve,reject)=>{const q=db.transaction('surveys').objectStore('surveys').getAll();q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});db.close();return JSON.stringify(rows);});
+ expect(stored).toContain('serialConstructionV2');expect(stored).toContain('universal');expect(stored).toContain('40x20x2');expect(stored).toContain('"includeReceivers":false');
+});

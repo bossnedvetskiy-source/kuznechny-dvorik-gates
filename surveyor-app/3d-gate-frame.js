@@ -92,7 +92,7 @@ export function getGateFramePlan(opening,postWidth,sideHeight){
 const CALCULATED_PROFILE_DEPTH_MM=Object.freeze({'40x25x2':25,'40x40x2':40,'60x40x2':40});
 export function calculatedSwingEnvelope(model){
   if(model?.version!==1||model.unit!=='mm'||model.status!=='preliminary'||!Array.isArray(model.leaves)||!model.leaves.length)throw Error('Неизвестная версия геометрии');
-  const depthMm=CALCULATED_PROFILE_DEPTH_MM[model.profile];
+  const depthMm=model.serialGeometry?.construction?.outer?.depthMm??CALCULATED_PROFILE_DEPTH_MM[model.profile];
   if(!depthMm)throw Error('Неизвестный профиль');
   const ids=new Set();
   const leaves=model.leaves.map(leaf=>{
