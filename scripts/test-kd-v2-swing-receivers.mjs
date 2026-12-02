@@ -269,3 +269,15 @@ test('inner stock preview: explicit losses and conservation, minimum bar count',
  }
  assert.throws(()=>serialSwingInnerStockPreview({...standard,purpose:'sheet',profile:'40x25x2',widthMm:4500},{kerfMm:3,endTrimMm:10,pieceAllowanceMm:0}));
 });
+
+
+import {SERIAL_SWING_KERF_MM} from '../surveyor-app/simple-gate-engine.js';
+test('approved 3 mm kerf default; trim and allowance remain explicit',()=>{
+ assert.equal(SERIAL_SWING_KERF_MM,3);
+ for(const [purpose,profile,finished,remainder] of [['sheet','40x25x2',25880,4063],['chess','60x40x2',25190,4753]]){
+  const input={...standard,purpose,profile};
+  const a=serialSwingInnerStockPreview(input,{endTrimMm:0,pieceAllowanceMm:0});
+  assert.equal(a.kerfMm,3);assert.equal(a.kerfTotalMm,57);assert.equal(a.count,5);assert.equal(a.finishedMm,finished);near(a.remainderTotalMm,remainder);
+  assert.throws(()=>serialSwingInnerStockPreview(input,{endTrimMm:0}));
+ }
+});

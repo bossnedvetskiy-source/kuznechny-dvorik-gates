@@ -121,9 +121,10 @@ export function serialSwingInnerCutPreview(input={}){
 // must be supplied, including zero if explicitly intended for a simulation.
 // Per-piece kerf is conservative, trim loss is per stock. No stock inventory
 // or actual procurement implied. Optimize the number of whole 6 m bars.
+export const SERIAL_SWING_KERF_MM=3;
 export function serialSwingInnerStockPreview(input={},options={}){
   const cut=serialSwingInnerCutPreview(input);
-  const {kerfMm,endTrimMm,pieceAllowanceMm}=options;
+  const {kerfMm=SERIAL_SWING_KERF_MM,endTrimMm,pieceAllowanceMm}=options;
   if(![kerfMm,endTrimMm,pieceAllowanceMm].every(n=>typeof n==='number'&&Number.isFinite(n)&&n>=0)||endTrimMm>=6000)throw Error('Задайте ширину реза, суммарную торцовку хлыста и припуск на деталь');
   if(cut.totalMm===null)throw Error('Сначала подтвердите все внутренние детали');
   const stockMm=6000,capacity=stockMm-endTrimMm,eps=1e-7;
