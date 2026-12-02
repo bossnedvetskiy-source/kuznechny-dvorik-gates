@@ -142,11 +142,29 @@ test('new nominal topology counts both profiles and excludes obsolete diagonals'
  assert.equal(c.outerNominalMm,26420);assert.equal(c.innerNominalMm,25670);
  const d=serialSwingNominalGeometry({...standard,purpose:'louver',profile:'60x40x2'});
  assert.equal(d.outerNominalMm,c.outerNominalMm);assert.equal(d.innerNominalMm,0);assert.ok(d.leaves.every(l=>l.inner===null));
- assert.ok(d.warnings.some(w=>w.includes('усилений')));
+ assert.equal(d.construction.louverInternalMembers,false);assert.ok(d.warnings.some(w=>w.includes('Ламели')));
  for(const g of [a,b,c,d]){assert.equal(g.canReleaseProduction,false);assert.equal(g.canQuote,false);assert.equal(g.fillCalculated,false);assert.equal(g.status,'preliminary')}
  const no=serialSwingNominalGeometry({...standard,purpose:'sheet',profile:'40x25x2',includeReceivers:false});
  assert.equal(no.outerNominalMm,19540);assert.equal(no.receiverGeometry.receiverTotalMm,0);
  const only=serialSwingNominalGeometry({purpose:'single',profile:'40x25x2',product:'wicket',wicketWidthMm:1000,wicketHeightMm:1800});
  assert.equal(only.leaves.length,1);assert.equal(only.outerNominalMm,9080);
  const wide=serialSwingNominalGeometry({...standard,purpose:'sheet',profile:'40x25x2',widthMm:4500});assert.ok(wide.warnings.some(w=>w.includes('более 4 м')));
+});
+
+
+test('current serial topology: optional rear supply and no internal louver members',()=>{
+ for(const [purpose,profile] of [['sheet','40x25x2'],['single','40x25x2'],['sheet','60x40x2'],['single','60x40x2'],['chess','60x40x2'],['louver','60x40x2']]){
+  const base={...standard,purpose,profile};
+  const a=serialSwingNominalGeometry(base);
+  assert.equal(a.rear.includeRearClosure,true);assert.equal(a.rear.bolts,true);assert.equal(a.rear.closureNominalMm,4200);assert.equal(a.rear.pinCount,null);
+  for(const includeRearClosure of [false,true])for(const bolts of [false,true]){
+   const b=serialSwingNominalGeometry({...base,includeRearClosure,bolts});
+   assert.equal(b.rear.includeRearClosure,includeRearClosure);assert.equal(b.rear.bolts,bolts);assert.equal(b.rear.closureNominalMm,includeRearClosure?4200:0);
+   assert.deepEqual(b.leaves,a.leaves);assert.equal(b.outerNominalMm,a.outerNominalMm);assert.equal(b.canQuote,false);
+  }
+  assert.throws(()=>serialSwingNominalGeometry({...base,bolts:'false'}));
+  assert.throws(()=>serialSwingNominalGeometry({...base,includeRearClosure:'false'}));
+ }
+ const only=serialSwingNominalGeometry({purpose:'louver',profile:'60x40x2',product:'wicket',wicketWidthMm:1000,wicketHeightMm:1800});
+ assert.equal(only.rear,null);assert.equal(only.innerNominalMm,0);assert.equal(only.construction.louverInternalMembers,false);assert.equal(only.canReleaseProduction,false);
 });

@@ -41,7 +41,7 @@ export function serialSwingConstruction(input={}){
   if(fill!=='none'&&(purpose==='louver'||fill!==purpose))throw Error('Заполнение не соответствует назначению каркаса или пока не рассчитывается');
   const faceMm=small?25:40,depthMm=small?40:60;
   const inner=purpose==='louver'?null:{profile:'20x20x1.5',faceMm:20,depthMm:20,alignment:small?'rearFlush':'center',zFromFrontMm:20,zToFrontMm:40,frontRecessMm:20,rearRecessMm:depthMm-40};
-  return {version:SERIAL_SWING_CONSTRUCTION_VERSION,purpose,profile,fill,outer:{faceMm,depthMm,wallMm:2,cornerJointDeg:45},inner,canReleaseProduction:false};
+  return {version:SERIAL_SWING_CONSTRUCTION_VERSION,purpose,profile,fill,outer:{faceMm,depthMm,wallMm:2,cornerJointDeg:45},inner,louverInternalMembers:purpose==='louver'?false:null,canReleaseProduction:false};
 }
 export function serialSwingNominalGeometry(input={}){
   const construction=serialSwingConstruction(input);
@@ -58,11 +58,18 @@ export function serialSwingNominalGeometry(input={}){
   };
   if(receiverGeometry.leafWidthMm!==null){add('gate',receiverGeometry.leafWidthMm,input.heightMm);add('gate',receiverGeometry.leafWidthMm,input.heightMm)}
   if(receiverGeometry.wicketLeafWidthMm!==null)add('wicket',receiverGeometry.wicketLeafWidthMm,input.wicketHeightMm);
+  // Rear set is the standard supply for gates, but either item may be omitted.
+  // The earlier workbook's W+800 is a nominal length, not an approved cut list.
+  const {includeRearClosure=true,bolts=true}=input;
+  if(typeof includeRearClosure!=='boolean'||typeof bolts!=='boolean')throw Error('Некорректная комплектация задней части');
+  const rear=receiverGeometry.leafWidthMm===null?null:{includeRearClosure,bolts,closureProfile:'40x20x2',closureNominalMm:includeRearClosure?input.widthMm+800:0,nominalOnly:true,pinCount:null};
   const warnings=['Не утверждены технологические припуски, ширина реза и раскрой'];
+  if(rear===null)warnings.push('Уточнить заднюю комплектацию отдельно стоящей калитки');
+  else if(rear.includeRearClosure||rear.bolts)warnings.push('Уточнить длину закрывашки, состав штырей и правила стоимости неполного комплекта');
   if(construction.inner)warnings.push('Уточнить стыки внутренней рамки');
   if(input.widthMm>4000&&receiverGeometry.leafWidthMm!==null)warnings.push('Уточнить усиление при проёме ворот более 4 м');
-  if(construction.purpose==='louver')warnings.push('Уточнить наличие усилений из основного профиля; ламели не рассчитываются');
-  return {version:SERIAL_SWING_CONSTRUCTION_VERSION,unit:'mm',status:'preliminary',construction,receiverGeometry,leaves,
+  if(construction.purpose==='louver')warnings.push('Ламели жалюзи не рассчитываются');
+  return {version:SERIAL_SWING_CONSTRUCTION_VERSION,unit:'mm',status:'preliminary',construction,receiverGeometry,leaves,rear,
     outerNominalMm:leaves.reduce((n,l)=>n+l.outerNominalMm,0)+receiverGeometry.receiverTotalMm,
     innerNominalMm:construction.inner?leaves.reduce((n,l)=>n+l.inner.nominalMm,0):0,
     warnings,fillCalculated:false,canReleaseProduction:false,canQuote:false};
