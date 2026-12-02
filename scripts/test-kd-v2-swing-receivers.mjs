@@ -106,3 +106,47 @@ for(const profile of ['40x25x2','60x40x2'])test(profile+' all 64 independent ser
  const old={profile,gapMode:'excel'};
  assert.deepEqual(swingFramePlan({...old,includeReceivers:true}).materials,swingFramePlan({...old,includeReceivers:false,includeRearClosure:false}).materials);
 });
+
+
+// The current owner-approved design is not the former receiverV1 topology.
+import {serialSwingConstruction,serialSwingNominalGeometry} from '../surveyor-app/simple-gate-engine.js';
+test('serial construction purpose matrix and explicit empty supply',()=>{
+ for(const purpose of ['sheet','single','chess','louver'])for(const profile of ['40x25x2','60x40x2']){
+  if(profile==='40x25x2'&&['chess','louver'].includes(purpose)){
+   assert.throws(()=>serialSwingConstruction({purpose,profile,fill:'none'}),/60×40/);continue;
+  }
+  const a=serialSwingConstruction({purpose,profile,fill:'none'});
+  assert.equal(a.outer.faceMm,profile==='40x25x2'?25:40);
+  assert.equal(a.outer.depthMm,profile==='40x25x2'?40:60);
+  assert.equal(a.outer.cornerJointDeg,45);
+  assert.equal(a.canReleaseProduction,false);
+  if(purpose==='louver'){assert.equal(a.inner,null);assert.throws(()=>serialSwingConstruction({purpose,profile,fill:'louver'}));}
+  else{
+   assert.equal(a.inner.profile,'20x20x1.5');assert.equal(a.inner.zFromFrontMm,20);assert.equal(a.inner.zToFrontMm,40);
+   assert.equal(a.inner.rearRecessMm,profile==='40x25x2'?0:20);
+   assert.equal(a.inner.alignment,profile==='40x25x2'?'rearFlush':'center');
+   assert.deepEqual(serialSwingConstruction({purpose,profile,fill:purpose}).inner,a.inner);
+  }
+  assert.throws(()=>serialSwingConstruction({purpose,profile,fill:'horizontal'}));
+ }
+ for(const purpose of ['horizontal','unknown',undefined])assert.throws(()=>serialSwingConstruction({purpose,profile:'60x40x2'}));
+ assert.throws(()=>serialSwingConstruction({purpose:'sheet',profile:'40x40x2'}));
+});
+test('new nominal topology counts both profiles and excludes obsolete diagonals',()=>{
+ const a=serialSwingNominalGeometry({...standard,purpose:'sheet',profile:'40x25x2'});
+ const b=serialSwingNominalGeometry({...standard,purpose:'single',profile:'40x25x2'});
+ assert.deepEqual(a.leaves,b.leaves);
+ assert.equal(a.outerNominalMm,26540);assert.equal(a.innerNominalMm,26360);
+ assert.deepEqual(a.leaves.map(l=>[l.clearWidthMm,l.clearHeightMm,l.inner.extraVerticals]),[[1615,1750,1],[1615,1750,1],[890,1750,0]]);
+ const c=serialSwingNominalGeometry({...standard,purpose:'chess',profile:'60x40x2'});
+ assert.equal(c.outerNominalMm,26420);assert.equal(c.innerNominalMm,25670);
+ const d=serialSwingNominalGeometry({...standard,purpose:'louver',profile:'60x40x2'});
+ assert.equal(d.outerNominalMm,c.outerNominalMm);assert.equal(d.innerNominalMm,0);assert.ok(d.leaves.every(l=>l.inner===null));
+ assert.ok(d.warnings.some(w=>w.includes('усилений')));
+ for(const g of [a,b,c,d]){assert.equal(g.canReleaseProduction,false);assert.equal(g.canQuote,false);assert.equal(g.fillCalculated,false);assert.equal(g.status,'preliminary')}
+ const no=serialSwingNominalGeometry({...standard,purpose:'sheet',profile:'40x25x2',includeReceivers:false});
+ assert.equal(no.outerNominalMm,19540);assert.equal(no.receiverGeometry.receiverTotalMm,0);
+ const only=serialSwingNominalGeometry({purpose:'single',profile:'40x25x2',product:'wicket',wicketWidthMm:1000,wicketHeightMm:1800});
+ assert.equal(only.leaves.length,1);assert.equal(only.outerNominalMm,9080);
+ const wide=serialSwingNominalGeometry({...standard,purpose:'sheet',profile:'40x25x2',widthMm:4500});assert.ok(wide.warnings.some(w=>w.includes('более 4 м')));
+});

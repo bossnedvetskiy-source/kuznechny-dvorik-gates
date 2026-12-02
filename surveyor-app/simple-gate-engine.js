@@ -29,6 +29,44 @@ export function swingReceiverDimensions(input={}){
   const receivers=includeReceivers?[...(gate?[{part:'gate',side:'left',profile,lengthMm:heightMm,widthMm:p},{part:'gate',side:'right',profile,lengthMm:heightMm,widthMm:p}]:[]),...(wicket?[{part:'wicket',side:'hinge',profile,lengthMm:wicketHeightMm,widthMm:p},{part:'wicket',side:'lock',profile,lengthMm:wicketHeightMm,widthMm:p}]:[])]:[];
   return {version:SWING_RECEIVER_MODE,unit:'mm',profile,includeReceivers,receiverWidthMm:reserved,leafWidthMm:w,wicketLeafWidthMm:k,gateGapMm:gate?20:null,wicketLockGapMm:wicket?10:null,receivers,receiverTotalMm:receivers.reduce((n,x)=>n+x.lengthMm,0),canReleaseProduction:false};
 }
+// Owner-approved construction selection, independent of actual infill supply.
+// Separate from legacy receiverV1 estimates; this is preliminary topology,
+// not a production cut list, price, or automatic migration of saved drafts.
+export const SERIAL_SWING_CONSTRUCTION_VERSION='serialConstructionV2';
+export function serialSwingConstruction(input={}){
+  const {purpose,profile,fill='none'}=input;
+  const small=profile==='40x25x2',large=profile==='60x40x2';
+  if(!['sheet','single','chess','louver'].includes(purpose)||!small&&!large)throw Error('Выберите назначение и утверждённый профиль каркаса');
+  if((purpose==='chess'||purpose==='louver')&&!large)throw Error('Для шахматки и жалюзи требуется профиль 60×40×2');
+  if(fill!=='none'&&(purpose==='louver'||fill!==purpose))throw Error('Заполнение не соответствует назначению каркаса или пока не рассчитывается');
+  const faceMm=small?25:40,depthMm=small?40:60;
+  const inner=purpose==='louver'?null:{profile:'20x20x1.5',faceMm:20,depthMm:20,alignment:small?'rearFlush':'center',zFromFrontMm:20,zToFrontMm:40,frontRecessMm:20,rearRecessMm:depthMm-40};
+  return {version:SERIAL_SWING_CONSTRUCTION_VERSION,purpose,profile,fill,outer:{faceMm,depthMm,wallMm:2,cornerJointDeg:45},inner,canReleaseProduction:false};
+}
+export function serialSwingNominalGeometry(input={}){
+  const construction=serialSwingConstruction(input);
+  const receiverGeometry=swingReceiverDimensions(input);
+  const leaves=[];
+  const {faceMm}=construction.outer;
+  const add=(kind,widthMm,heightMm)=>{
+    const clearWidthMm=widthMm-2*faceMm,clearHeightMm=heightMm-2*faceMm;
+    if(clearWidthMm<=0||clearHeightMm<=0||construction.inner&&(clearWidthMm<=40||clearHeightMm<=60))throw Error('Недостаточные внутренние размеры рамы');
+    // Keep the earlier workbook's nominal spacing rule. Joint deductions
+    // and exact positions are deliberately not asserted as saw lengths.
+    const extraVerticals=construction.inner?Math.max(0,Math.ceil(widthMm/1000)-1):null;
+    leaves.push({kind,widthMm,heightMm,clearWidthMm,clearHeightMm,outerNominalMm:2*(widthMm+heightMm),inner:construction.inner?{perimeterVerticals:2,perimeterHorizontals:2,middleHorizontals:1,extraVerticals,nominalMm:(2+extraVerticals)*clearHeightMm+3*clearWidthMm}:null});
+  };
+  if(receiverGeometry.leafWidthMm!==null){add('gate',receiverGeometry.leafWidthMm,input.heightMm);add('gate',receiverGeometry.leafWidthMm,input.heightMm)}
+  if(receiverGeometry.wicketLeafWidthMm!==null)add('wicket',receiverGeometry.wicketLeafWidthMm,input.wicketHeightMm);
+  const warnings=['Не утверждены технологические припуски, ширина реза и раскрой'];
+  if(construction.inner)warnings.push('Уточнить стыки внутренней рамки');
+  if(input.widthMm>4000&&receiverGeometry.leafWidthMm!==null)warnings.push('Уточнить усиление при проёме ворот более 4 м');
+  if(construction.purpose==='louver')warnings.push('Уточнить наличие усилений из основного профиля; ламели не рассчитываются');
+  return {version:SERIAL_SWING_CONSTRUCTION_VERSION,unit:'mm',status:'preliminary',construction,receiverGeometry,leaves,
+    outerNominalMm:leaves.reduce((n,l)=>n+l.outerNominalMm,0)+receiverGeometry.receiverTotalMm,
+    innerNominalMm:construction.inner?leaves.reduce((n,l)=>n+l.inner.nominalMm,0):0,
+    warnings,fillCalculated:false,canReleaseProduction:false,canQuote:false};
+}
 export function simpleGateGeometry(input={}){
   const c={widthMm:3400,heightMm:1800,wicketWidthMm:1000,wicketHeightMm:1800,profile:'60x40x2',wicketType:'separate',gapMode:'excel',...input};
   const newMode=c.gapMode===SWING_RECEIVER_MODE;
