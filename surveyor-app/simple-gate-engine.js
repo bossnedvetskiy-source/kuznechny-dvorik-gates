@@ -97,6 +97,111 @@ export function serialSwingOuterCutPreview(input={}){
     rearClosureNominalMm:g.rear?.closureNominalMm??0,
     kerfMm:null,allowanceMm:null,purchaseMm:null,canReleaseProduction:false};
 }
+// Owner-approved inner 20x20 layout: square butt joints, full-height
+// side members, continuous middle rail, central split vertical. Only
+// standard topology (zero or one extra vertical) is confirmed. No kerf,
+// fit allowance, manufacturing release or purchasing calculation.
+export function serialSwingInnerCutPreview(input={}){
+  const g=serialSwingNominalGeometry(input);
+  const groups=[],unconfirmed=[];
+  if(g.construction.inner)for(const [i,l] of g.leaves.entries()){
+    if(l.inner.extraVerticals>1){unconfirmed.push({leafIndex:i+1,reason:'Расположение нескольких дополнительных стоек не утверждено'});continue}
+    const h=l.clearHeightMm,w=l.clearWidthMm-40,v=(h-60)/2;
+    if(w<=0||v<=0)throw Error('Недостаточные размеры внутренней рамки');
+    const add=(member,count,lengthMm)=>groups.push({leafIndex:i+1,kind:l.kind,member,profile:'20x20x1.5',count,lengthMm,endJointDeg:90});
+    add('sideVertical',2,h);
+    add('perimeterHorizontal',2,w);
+    add('middleHorizontal',1,w);
+    if(l.inner.extraVerticals===1)add('splitCentralVertical',2,v);
+  }
+  return {version:'serialInnerButtPreviewV1',unit:'mm',status:'preliminary',groups,unconfirmed,
+    totalMm:unconfirmed.length?null:groups.reduce((n,x)=>n+x.lengthMm*x.count,0),kerfMm:null,allowanceMm:null,purchaseMm:null,canReleaseProduction:false};
+}
+// Isolated preview for square-ended 20x20 members only. Every parameter
+// must be supplied, including zero if explicitly intended for a simulation.
+// Per-piece kerf is conservative, trim loss is per stock. No stock inventory
+// or actual procurement implied. Optimize the number of whole 6 m bars.
+export const SERIAL_SWING_KERF_MM=3;
+export function serialSwingInnerStockPreview(input={},options={}){
+  const cut=serialSwingInnerCutPreview(input);
+  const {kerfMm=SERIAL_SWING_KERF_MM,endTrimMm,pieceAllowanceMm}=options;
+  if(![kerfMm,endTrimMm,pieceAllowanceMm].every(n=>typeof n==='number'&&Number.isFinite(n)&&n>=0)||endTrimMm>=6000)throw Error('Задайте ширину реза, суммарную торцовку хлыста и припуск на деталь');
+  if(cut.totalMm===null)throw Error('Сначала подтвердите все внутренние детали');
+  const stockMm=6000,capacity=stockMm-endTrimMm,eps=1e-7;
+  const parts=cut.groups.flatMap((g,i)=>Array.from({length:g.count},(_,j)=>({id:(i+1)+'-'+(j+1),lengthMm:g.lengthMm,occupiedMm:g.lengthMm+pieceAllowanceMm+kerfMm}))).sort((a,b)=>b.occupiedMm-a.occupiedMm);
+  if(parts.some(p=>p.occupiedMm>capacity+eps))throw Error('Заготовка с припусками не помещается в хлыст');
+  const bins=[];
+  for(const p of parts){
+    let b=bins.find(x=>x.usedMm+p.occupiedMm<=capacity+eps);
+    if(!b){b={usedMm:0,parts:[]};bins.push(b)}
+    b.usedMm+=p.occupiedMm;b.parts.push(p);
+  }
+  const lower=Math.max(0,Math.ceil((parts.reduce((n,p)=>n+p.occupiedMm,0)-eps)/capacity));
+  let best=bins,visited=0,proven=true;
+  for(let count=lower;count<bins.length;count++){
+    const trial=Array.from({length:count},()=>({usedMm:0,parts:[]}));
+    function place(i){
+      if(++visited>50000)return false;
+      if(i===parts.length)return true;
+      const p=parts[i],seen=new Set();
+      for(const b of trial){
+        const key=b.usedMm.toFixed(7);
+        if(seen.has(key)||b.usedMm+p.occupiedMm>capacity+eps)continue;
+        seen.add(key);const old=b.usedMm;b.usedMm+=p.occupiedMm;b.parts.push(p);
+        if(place(i+1))return true;
+        b.parts.pop();b.usedMm=old;
+        if(visited>50000)return false;
+      }
+      return false;
+    }
+    if(place(0)){best=trial;break}
+    if(visited>50000){proven=false;break}
+  }
+  const bars=best.map(b=>({parts:b.parts,usedMm:b.usedMm,trimMm:endTrimMm,remainderMm:Math.max(0,stockMm-b.usedMm-endTrimMm)}));
+  return {version:'serialInnerStockPreviewV1',unit:'mm',status:'preliminary',stockMm,kerfMm,endTrimMm,pieceAllowanceMm,bars,count:bars.length,lowerBound:lower,minimumProven:proven,finishedMm:cut.totalMm,stockTotalMm:bars.length*stockMm,kerfTotalMm:parts.length*kerfMm,allowanceTotalMm:parts.length*pieceAllowanceMm,trimTotalMm:bars.length*endTrimMm,remainderTotalMm:bars.reduce((n,b)=>n+b.remainderMm,0),canReleaseProduction:false};
+}
+// Axis-only diagonal geometry for the universal frame. A strip meeting
+// the two inside faces at a corner needs an approved end treatment;
+// do not interpret axis length as a saw length or a purchasing quantity.
+export function serialSwingBracePreview(input={}){
+  const g=serialSwingNominalGeometry(input);
+  if(!g.construction.bracing)throw Error('Диагонали предусмотрены только в универсальном каркасе');
+  const face=g.construction.outer.faceMm;
+  const leaves=g.leaves.map((l,i)=>{
+    const w=l.clearWidthMm,h=l.clearHeightMm,rise=(h-face)/2,run=w*rise/h;
+    const axisLengthMm=Math.hypot(run,rise);
+    const angleDeg=Math.atan2(h,w)*180/Math.PI;
+    const reverse=l.kind==='gate'&&i===1;
+    return {leafIndex:i+1,kind:l.kind,profile:g.construction.profile,railLengthMm:w,railJointDeg:90,axisDirection:reverse?'descending':'ascending',axisAngleFromHorizontalDeg:angleDeg,diagonalPieces:2,diagonalRunMm:run,diagonalRiseMm:rise,diagonalAxisLengthEachMm:axisLengthMm,diagonalSawLengthMm:null,cornerTreatment:null};
+  });
+  return {version:'serialBraceAxisPreviewV1',unit:'mm',status:'preliminary',leaves,railTotalMm:leaves.reduce((n,l)=>n+l.railLengthMm,0),diagonalAxisTotalMm:leaves.reduce((n,l)=>n+2*l.diagonalAxisLengthEachMm,0),purchaseMm:null,canReleaseProduction:false};
+}
+// One versioned preliminary member register. Do not mix axis lengths,
+// finished long-point dimensions and unapproved end treatments in one total.
+export function serialSwingCutRegister(input={}){
+  const g=serialSwingNominalGeometry(input),outer=serialSwingOuterCutPreview(input),inner=serialSwingInnerCutPreview(input);
+  const rows=[],pending=[];
+  const add=(role,profile,count,lengthMm,lengthBasis,extra={})=>rows.push({role,profile,count,lengthMm,lengthBasis,...extra});
+  for(const x of outer.groups)add('outer-'+x.member,x.profile,x.count,x.longMm,'longPoint',{leafIndex:x.leafIndex,shortMm:x.shortMm,endJointDeg:45});
+  for(const x of inner.groups)add('inner-'+x.member,x.profile,x.count,x.lengthMm,'finishedGeometry',{leafIndex:x.leafIndex,endJointDeg:90});
+  for(const x of inner.unconfirmed)pending.push({role:'inner',...x});
+  for(const x of g.receiverGeometry.receivers)add('receiver',x.profile,1,x.lengthMm,'nominal',{part:x.part,side:x.side,endJointDeg:null});
+  if(g.receiverGeometry.receivers.length)pending.push({role:'receiver',reason:'Подтвердить торцы и технологический припуск ответок'});
+  if(g.construction.bracing){
+    const brace=serialSwingBracePreview(input);
+    for(const l of brace.leaves){
+      add('brace-rail',l.profile,1,l.railLengthMm,'finishedGeometry',{leafIndex:l.leafIndex,endJointDeg:90});
+      add('brace-diagonal',l.profile,2,l.diagonalAxisLengthEachMm,'axisOnly',{leafIndex:l.leafIndex,endJointDeg:null,axisAngleFromHorizontalDeg:l.axisAngleFromHorizontalDeg});
+    }
+    pending.push({role:'brace-diagonal',reason:'Подтвердить форму угловых торцов и точные размеры заготовок'});
+  }
+  if(g.rear?.closureNominalMm){
+    add('rear-closure',g.rear.closureProfile,1,g.rear.closureNominalMm,'nominal',{endJointDeg:null});
+    pending.push({role:'rear-closure',reason:g.rear.closureNominalMm>6000?'Нужно согласовать стыковку':'Подтвердить торцы и припуск закрывашки'});
+  }
+  if(g.rear?.bolts)pending.push({role:'rear-pins',reason:'Подтвердить состав штырей и запоров'});
+  return {version:'serialCutRegisterV1',unit:'mm',status:'preliminary',rows,pending,kerfMm:SERIAL_SWING_KERF_MM,pieceAllowanceMm:null,endTrimMm:null,purchaseMm:null,canQuote:false,canReleaseProduction:false};
+}
 export function simpleGateGeometry(input={}){
   const c={widthMm:3400,heightMm:1800,wicketWidthMm:1000,wicketHeightMm:1800,profile:'60x40x2',wicketType:'separate',gapMode:'excel',...input};
   const newMode=c.gapMode===SWING_RECEIVER_MODE;

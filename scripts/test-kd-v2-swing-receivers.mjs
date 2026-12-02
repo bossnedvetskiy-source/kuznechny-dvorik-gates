@@ -231,3 +231,102 @@ test('outer mitre preview uses actual face width and excludes rear, receivers an
  const odd=serialSwingOuterCutPreview({...standard,purpose:'universal',profile:'40x20x2',widthMm:3651});
  assert.equal(odd.groups[1].longMm,1815.5);assert.equal(odd.groups[1].shortMm,1735.5);
 });
+
+
+import {serialSwingInnerCutPreview} from '../surveyor-app/simple-gate-engine.js';
+test('inner square joints: continuous sides and middle rail, split centred vertical',()=>{
+ for(const [purpose,profile,h,w,k,v,total] of [
+  ['sheet','40x25x2',1750,1575,850,845,25880],
+  ['chess','60x40x2',1720,1530,790,830,25190]
+ ]){
+  const a=serialSwingInnerCutPreview({...standard,purpose,profile});
+  assert.equal(a.groups.reduce((n,x)=>n+x.count,0),19);
+  assert.deepEqual(a.groups.filter(x=>x.leafIndex===1).map(x=>[x.member,x.count,x.lengthMm]),[['sideVertical',2,h],['perimeterHorizontal',2,w],['middleHorizontal',1,w],['splitCentralVertical',2,v]]);
+  assert.deepEqual(a.groups.filter(x=>x.leafIndex===3).map(x=>[x.member,x.count,x.lengthMm]),[['sideVertical',2,h],['perimeterHorizontal',2,k],['middleHorizontal',1,k]]);
+  assert.ok(a.groups.every(x=>x.endJointDeg===90&&x.profile==='20x20x1.5'));
+  assert.equal(a.totalMm,total);assert.equal(a.purchaseMm,null);assert.equal(a.canReleaseProduction,false);
+ }
+ for(const [purpose,profile] of [['louver','60x40x2'],['universal','40x20x2']]){
+  const a=serialSwingInnerCutPreview({...standard,purpose,profile});assert.deepEqual(a.groups,[]);assert.equal(a.totalMm,0);
+ }
+ const wide=serialSwingInnerCutPreview({...standard,purpose:'sheet',profile:'40x25x2',widthMm:4500});assert.equal(wide.totalMm,null);assert.equal(wide.unconfirmed.length,2);
+});
+
+
+import {serialSwingInnerStockPreview} from '../surveyor-app/simple-gate-engine.js';
+test('inner stock preview: explicit losses and conservation, minimum bar count',()=>{
+ for(const [purpose,profile,finished] of [['sheet','40x25x2',25880],['chess','60x40x2',25190]]){
+  const input={...standard,purpose,profile};
+  for(const options of [{kerfMm:0,endTrimMm:0,pieceAllowanceMm:0},{kerfMm:3,endTrimMm:10,pieceAllowanceMm:1},{kerfMm:5,endTrimMm:20,pieceAllowanceMm:2}]){
+   const a=serialSwingInnerStockPreview(input,options);
+   assert.equal(a.count,5);assert.equal(a.lowerBound,5);assert.equal(a.minimumProven,true);assert.equal(a.finishedMm,finished);
+   assert.equal(a.bars.flatMap(b=>b.parts).length,19);assert.equal(new Set(a.bars.flatMap(b=>b.parts.map(p=>p.id))).size,19);
+   assert.ok(a.bars.every(b=>b.usedMm+b.trimMm<=6000+1e-7&&b.remainderMm>=0));
+   near(a.stockTotalMm,a.finishedMm+a.kerfTotalMm+a.allowanceTotalMm+a.trimTotalMm+a.remainderTotalMm);
+   assert.equal(a.canReleaseProduction,false);
+  }
+  for(const options of [{},{kerfMm:-1,endTrimMm:0,pieceAllowanceMm:0},{kerfMm:3,endTrimMm:6000,pieceAllowanceMm:0}])assert.throws(()=>serialSwingInnerStockPreview(input,options));
+ }
+ assert.throws(()=>serialSwingInnerStockPreview({...standard,purpose:'sheet',profile:'40x25x2',widthMm:4500},{kerfMm:3,endTrimMm:10,pieceAllowanceMm:0}));
+});
+
+
+import {SERIAL_SWING_KERF_MM} from '../surveyor-app/simple-gate-engine.js';
+test('approved 3 mm kerf default; trim and allowance remain explicit',()=>{
+ assert.equal(SERIAL_SWING_KERF_MM,3);
+ for(const [purpose,profile,finished,remainder] of [['sheet','40x25x2',25880,4063],['chess','60x40x2',25190,4753]]){
+  const input={...standard,purpose,profile};
+  const a=serialSwingInnerStockPreview(input,{endTrimMm:0,pieceAllowanceMm:0});
+  assert.equal(a.kerfMm,3);assert.equal(a.kerfTotalMm,57);assert.equal(a.count,5);assert.equal(a.finishedMm,finished);near(a.remainderTotalMm,remainder);
+  assert.throws(()=>serialSwingInnerStockPreview(input,{endTrimMm:0}));
+ }
+});
+
+
+import {serialSwingBracePreview} from '../surveyor-app/simple-gate-engine.js';
+test('universal brace axes exclude continuous middle rail, not saw lengths',()=>{
+ const base={...standard,purpose:'universal',profile:'40x20x2'};
+ const a=serialSwingBracePreview(base);
+ assert.equal(a.leaves.length,3);assert.equal(a.railTotalMm,4130);
+ assert.deepEqual(a.leaves.map(l=>l.axisDirection),['ascending','descending','ascending']);
+ for(const [i,l] of a.leaves.entries()){
+  const w=i<2?1610:910;
+  assert.equal(l.railLengthMm,w);assert.equal(l.diagonalRiseMm,840);
+  near(l.diagonalRunMm,w*840/1720);
+  near(l.diagonalAxisLengthEachMm,Math.hypot(w,1720)*840/1720);
+  assert.equal(l.diagonalPieces,2);assert.equal(l.diagonalSawLengthMm,null);assert.equal(l.cornerTreatment,null);
+ }
+ assert.equal(a.canReleaseProduction,false);assert.equal(a.purchaseMm,null);
+ assert.equal(serialSwingBracePreview({...base,product:'wicket'}).leaves.length,1);
+ assert.throws(()=>serialSwingBracePreview({...base,purpose:'sheet',profile:'40x25x2'}));
+});
+
+
+import {serialSwingCutRegister} from '../surveyor-app/simple-gate-engine.js';
+test('unified cut register keeps geometry, axis and nominal rows distinct',()=>{
+ for(const [purpose,profile] of [['sheet','40x25x2'],['single','40x25x2'],['sheet','60x40x2'],['single','60x40x2'],['chess','60x40x2'],['louver','60x40x2'],['universal','40x20x2']]){
+  const base={...standard,purpose,profile};
+  const a=serialSwingCutRegister(base);
+  const count=role=>a.rows.filter(x=>x.role.startsWith(role)).reduce((n,x)=>n+x.count,0);
+  assert.equal(count('outer'),12);assert.equal(count('inner'),['louver','universal'].includes(purpose)?0:19);
+  assert.equal(count('receiver'),purpose==='universal'?0:4);assert.equal(count('rear-closure'),1);
+  assert.equal(count('brace-rail'),purpose==='universal'?3:0);assert.equal(count('brace-diagonal'),purpose==='universal'?6:0);
+  assert.ok(a.rows.filter(x=>x.role==='brace-diagonal').every(x=>x.lengthBasis==='axisOnly'&&x.endJointDeg===null));
+  assert.equal(a.kerfMm,3);assert.equal(a.purchaseMm,null);assert.equal(a.canQuote,false);assert.equal(a.canReleaseProduction,false);
+  const bare=serialSwingCutRegister({...base,includeReceivers:false,includeRearClosure:false,bolts:false});assert.ok(!bare.rows.some(x=>x.role==='receiver'||x.role==='rear-closure'));
+  const k=serialSwingCutRegister({...base,product:'wicket'});assert.equal(k.rows.filter(x=>x.role.startsWith('outer')).reduce((n,x)=>n+x.count,0),4);assert.ok(!k.rows.some(x=>x.role==='rear-closure'));
+ }
+});
+
+
+test('serial drawings and material estimates use the same preliminary register',()=>{
+ for(const [purpose,profile,total] of [['sheet','40x25x2',25880],['chess','60x40x2',25190],['universal','40x20x2',0],['louver','60x40x2',0]]){
+  const draft=normalizeBasketDraft('frames',{gapMode:'serialConstructionV2',purpose,profile,includeReceivers:purpose!=='universal'});
+  const plan=swingFramePlan(draft),model=swingDimensionModel(draft);
+  assert.deepEqual(plan.errors,[]);assert.deepEqual(model.cutRegister,plan.cutRegister);
+  assert.equal(model.cutRegister.canReleaseProduction,false);assert.equal(model.cutRegister.purchaseMm,null);
+  assert.equal(plan.materials.find(m=>m.role==='Внутренняя рамка')?.mm??0,total);
+  const inner=model.cutRegister.rows.filter(x=>x.role.startsWith('inner-')).reduce((n,x)=>n+x.count*x.lengthMm,0);assert.equal(inner,total);
+ }
+ assert.equal(swingDimensionModel({}).cutRegister,undefined);
+});
