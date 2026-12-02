@@ -21,6 +21,13 @@ function project({kind,draft:d}){
   for(const [i,m] of p.materials.entries()){
    add('tube-'+i,'Труба '+m.profile,'м',m.mm/1000,m.stock===undefined?null:m.stock*6);
   }
+  if(p.receiverGeometry){
+   // Receivers are already in the main tube row; never add a second purchase.
+   for(const [key,label,n] of [['hinges','Петли',p.accessories.hinges],['lock','Замок с ручками',p.accessories.lock],['bolts','Задние засовы и штыри',p.accessories.bolts]]){
+    if(n>0)add(key,label,key==='bolts'?'компл.':'шт.',n,n);
+   }
+   if(p.paint)missing.push('Подтвердить покрытие и расход краски');
+  }
   missing.push('Подтвердить раскрой, комплектующие, опоры и заполнение');break;
  }
  case 'pickets':{

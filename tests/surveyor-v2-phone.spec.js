@@ -487,6 +487,11 @@ test('receiver rule survives saving in isolated phone editor and remains non-pri
  await expect(home.locator('[data-swing-live-leaf="1"]')).toHaveAttribute('data-width-mm','1665');
  await expect(home.locator('[data-swing-live-leaf="3"]')).toHaveAttribute('data-width-mm','940');
  await expect(home.locator('[data-swing-receiver-summary]')).toContainText('4 шт.');
+ await home.locator('[data-swing-field="includeReceivers"]').uncheck();
+ await expect(home.locator('[data-swing-receiver-summary]')).toContainText('Не входят');
+ await expect(home.locator('[data-swing-live-leaf="1"]')).toHaveAttribute('data-width-mm','1665');
+ await expect(home.locator('[data-swing-live-leaf="3"]')).toHaveAttribute('data-width-mm','940');
+ await home.locator('[data-swing-field="hinges"]').check();
  await home.locator('[data-swing-field="profile"]').selectOption('60x40x2');
  await expect(home.locator('[data-swing-live-leaf="1"]')).toHaveAttribute('data-width-mm','1650');
  await expect(home.locator('[data-swing-live-leaf="3"]')).toHaveAttribute('data-width-mm','910');
@@ -495,5 +500,5 @@ test('receiver rule survives saving in isolated phone editor and remains non-pri
  await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
  const dialog=page.locator('#surveyDetailsDialog');await expect(dialog).toBeVisible({timeout:20000});
  const stored=await page.evaluate(async()=>{const db=await new Promise((resolve,reject)=>{const q=indexedDB.open('kd-v2-phone-demo-v1');q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});const rows=await new Promise((resolve,reject)=>{const q=db.transaction('surveys').objectStore('surveys').getAll();q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});db.close();return JSON.stringify(rows);});
- expect(stored).toContain('receiverV1');expect(stored).toContain('3651');
+ expect(stored).toContain('receiverV1');expect(stored).toContain('3651');expect(stored).toContain('"includeReceivers":false');expect(stored).toContain('"hinges":true');
 });

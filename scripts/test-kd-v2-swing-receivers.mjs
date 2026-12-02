@@ -66,3 +66,31 @@ for(const profile of ['40x25x2','60x40x2'])test(profile+' editor, saved projecti
  assert.equal(swingFramePlan({...draft,wicketType:'builtIn'}).errors.length>0,true);assert.equal(swingFramePlan({...draft,fill:'sheet'}).errors.length>0,true);
  assert.equal(normalizeBasketDraft('frames',{}).gapMode,'sideClearance');assert.throws(()=>serialFrameParts(draft),/Тарифы/);
 });
+
+for(const profile of ['40x25x2','60x40x2'])test(profile+' all 32 independent serial supply options',()=>{
+ const base={profile,gapMode:SWING_RECEIVER_MODE};
+ const complete=swingFramePlan({...base,includeReceivers:true});
+ for(let bits=0;bits<32;bits++){
+  const [includeReceivers,hinges,lock,bolts,paint]=Array.from({length:5},(_,i)=>Boolean(bits&(1<<i)));
+  const d=normalizeBasketDraft('frames',{...base,includeReceivers,hinges,lock,bolts,paint});
+  const p=swingFramePlan(d);assert.deepEqual(p.errors,[]);assert.deepEqual(p.leaves,complete.leaves);
+  assert.equal(p.receiverGeometry.receivers.length,includeReceivers?4:0);
+  assert.equal(p.receiverGeometry.receiverTotalMm,includeReceivers?7200:0);
+  near(p.materials[0].mm,complete.materials[0].mm-(includeReceivers?0:7200));
+  assert.equal(p.accessories.hinges,hinges?6:0);assert.equal(p.accessories.lock,lock?1:0);assert.equal(p.accessories.bolts,bolts?1:0);assert.equal(p.paint,paint);assert.equal(p.quoteInput,null);
+  const model=swingDimensionModel(d);assert.equal(model.receiverGeometry.includeReceivers,includeReceivers);
+  const quantities=basketMaterialQuantities([{id:'qa-options',kind:'frames',draft:d}]);const line=quantities.lines[0];
+  near(line.rows[0].used,p.materials[0].mm/1000);assert.equal(quantities.canReleaseProduction,false);
+  for(const [key,on] of [['hinges',hinges],['lock',lock],['bolts',bolts]])assert.equal(line.rows.some(x=>x.key===key),on);
+  assert.equal(line.missing.includes('Подтвердить покрытие и расход краски'),paint);
+  assert.equal(line.rows.some(x=>/ответн/i.test(x.label)),false);
+ }
+ assert.throws(()=>swingReceiverDimensions({...standard,profile,includeReceivers:'false'}));
+ assert.equal(swingFramePlan({...base,includeReceivers:'false'}).errors.length>0,true);
+ for(const product of ['gate','wicket']){
+  const a=swingFramePlan({...base,product,includeReceivers:true}),b=swingFramePlan({...base,product,includeReceivers:false});
+  assert.deepEqual(a.leaves,b.leaves);near(a.materials[0].mm-b.materials[0].mm,3600);
+ }
+ const old={profile,gapMode:'excel'};
+ assert.deepEqual(swingFramePlan({...old,includeReceivers:true}).materials,swingFramePlan({...old,includeReceivers:false}).materials);
+});

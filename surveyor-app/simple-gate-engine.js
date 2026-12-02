@@ -15,7 +15,8 @@ export function packStock(lengths,stock=6000){
 // cut/joint deductions or real prices are inferred. Explicit opt-in only.
 export const SWING_RECEIVER_MODE='receiverV1';
 export function swingReceiverDimensions(input={}){
-  const {profile,product='set',wicketType='separate',widthMm,heightMm,wicketWidthMm,wicketHeightMm}=input;
+  const {profile,product='set',wicketType='separate',widthMm,heightMm,wicketWidthMm,wicketHeightMm,includeReceivers=true}=input;
+  if(typeof includeReceivers!=='boolean')throw Error('Некорректный выбор ответных профилей');
   const p=profile==='40x25x2'?25:profile==='60x40x2'?40:null;
   if(p===null||wicketType!=='separate'||!['set','gate','wicket'].includes(product))throw Error('Ответные профили утверждены для 40×25 и 60×40 с отдельной калиткой');
   const valid=n=>Number.isSafeInteger(n)&&n>0&&n<=6000;
@@ -23,8 +24,10 @@ export function swingReceiverDimensions(input={}){
   if(gate&&(!valid(widthMm)||!valid(heightMm)||heightMm<=80)||wicket&&(!valid(wicketWidthMm)||!valid(wicketHeightMm)||wicketHeightMm<=80))throw Error('Проверьте размеры проёмов и полотен');
   const w=gate?(widthMm-2*p-20)/2:null,k=wicket?wicketWidthMm-2*p-10:null;
   if(gate&&w<=80||wicket&&k<=80)throw Error('Недостаточная ширина полотна с ответными профилями');
-  const receivers=[...(gate?[{part:'gate',side:'left',profile,lengthMm:heightMm,widthMm:p},{part:'gate',side:'right',profile,lengthMm:heightMm,widthMm:p}]:[]),...(wicket?[{part:'wicket',side:'hinge',profile,lengthMm:wicketHeightMm,widthMm:p},{part:'wicket',side:'lock',profile,lengthMm:wicketHeightMm,widthMm:p}]:[])];
-  return {version:SWING_RECEIVER_MODE,unit:'mm',profile,leafWidthMm:w,wicketLeafWidthMm:k,gateGapMm:gate?20:null,wicketLockGapMm:wicket?10:null,receivers,receiverTotalMm:receivers.reduce((n,x)=>n+x.lengthMm,0),canReleaseProduction:false};
+  // Preserve the measured opening's reserved mounting space even when the
+  // receiver tubes are supplied by the customer. No implicit leaf resize.
+  const receivers=includeReceivers?[...(gate?[{part:'gate',side:'left',profile,lengthMm:heightMm,widthMm:p},{part:'gate',side:'right',profile,lengthMm:heightMm,widthMm:p}]:[]),...(wicket?[{part:'wicket',side:'hinge',profile,lengthMm:wicketHeightMm,widthMm:p},{part:'wicket',side:'lock',profile,lengthMm:wicketHeightMm,widthMm:p}]:[])]:[];
+  return {version:SWING_RECEIVER_MODE,unit:'mm',profile,includeReceivers,receiverWidthMm:p,leafWidthMm:w,wicketLeafWidthMm:k,gateGapMm:gate?20:null,wicketLockGapMm:wicket?10:null,receivers,receiverTotalMm:receivers.reduce((n,x)=>n+x.lengthMm,0),canReleaseProduction:false};
 }
 export function simpleGateGeometry(input={}){
   const c={widthMm:3400,heightMm:1800,wicketWidthMm:1000,wicketHeightMm:1800,profile:'60x40x2',wicketType:'separate',gapMode:'excel',...input};
