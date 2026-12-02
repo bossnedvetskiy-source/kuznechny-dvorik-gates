@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {SWING_RECEIVER_MODE,swingReceiverDimensions,simpleGateGeometry,simpleGateUnfilledQuote} from '../surveyor-app/simple-gate-engine.js';
+const standard={widthMm:3400,heightMm:1800,wicketWidthMm:1000,wicketHeightMm:1800,wicketType:'separate',gapMode:SWING_RECEIVER_MODE};
+const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,`${a} != ${b}`);
+for(const [profile,w,k,oddW,oddK] of [['40x25x2',1665,940,1790.5,890],['60x40x2',1650,910,1775.5,860]]){
+  test(profile+' standard and odd opening',()=>{
+    const a=swingReceiverDimensions({...standard,profile});
+    assert.equal(a.leafWidthMm,w);assert.equal(a.wicketLeafWidthMm,k);
+    assert.equal(a.receiverTotalMm,7200);assert.equal(a.receivers.length,4);
+    assert.deepEqual(a.receivers.map(x=>x.side),['left','right','hinge','lock']);
+    assert.ok(a.receivers.every(x=>x.profile===profile));
+    const b=swingReceiverDimensions({...standard,profile,widthMm:3651,wicketWidthMm:950});
+    assert.equal(b.leafWidthMm,oddW);assert.equal(b.wicketLeafWidthMm,oddK);
+    assert.equal(2*b.leafWidthMm+2*b.receivers[0].widthMm+20,3651);
+    assert.equal(b.wicketLeafWidthMm+2*b.receivers[2].widthMm+10,950);
+  });
+  test(profile+' individual products and unequal heights',()=>{
+    const a=swingReceiverDimensions({...standard,profile,heightMm:1900,wicketHeightMm:1700});
+    assert.deepEqual(a.receivers.map(x=>x.lengthMm),[1900,1900,1700,1700]);
+    const g=swingReceiverDimensions({profile,product:'gate',widthMm:3400,heightMm:1900});
+    const k=swingReceiverDimensions({profile,product:'wicket',wicketWidthMm:1000,wicketHeightMm:1700});
+    assert.equal(g.receiverTotalMm,3800);assert.equal(k.receiverTotalMm,3400);
+    assert.equal(g.wicketLeafWidthMm,null);assert.equal(k.leafWidthMm,null);
+  });
+  test(profile+' material count and stock conservation',()=>{
+    const a=simpleGateGeometry({...standard,profile});
+    assert.equal(a.leafWidthMm,w);assert.equal(a.wicketLeafWidthMm,k);
+    assert.equal(a.receiverGeometry.receivers.length,4);
+    const gate=profile==='40x25x2'?6*1800+6*w+2*Math.hypot(1800,w):6*1800+4*w;
+    const wicket=profile==='40x25x2'?4*1800+3*k+Math.hypot(1800,k):4*1800+2*k;
+    near(a.gate.mainMm,gate);near(a.wicket.mainMm,wicket);near(a.main.actualMm,gate+wicket);
+    near(a.main.bins.reduce((n,b)=>n+b.used,0),a.main.actualMm);
+    assert.ok(a.main.bins.every(b=>b.used<=6000+1e-7));
+    assert.equal(a.canReleaseProduction,false);
+  });
+}
+test('legacy modes unchanged; no implicit upgrade',()=>{
+  for(const [gapMode,w,k] of [['excel',1690,990],['sideClearance',1670,960]]){
+    const a=simpleGateGeometry({...standard,profile:'40x25x2',gapMode});
+    assert.equal(a.leafWidthMm,w);assert.equal(a.wicketLeafWidthMm,k);assert.equal(a.receiverGeometry,undefined);
+    near(a.main.actualMm,6*1800+6*w+3*k+2*Math.hypot(1800,w)+Math.hypot(1800,k));
+  }
+});
+test('unapproved configurations and malformed inputs rejected',()=>{
+  for(const patch of [{profile:'40x40x2'},{wicketType:'builtIn'},{widthMm:100},{wicketWidthMm:80},{heightMm:0},{widthMm:3400.5},{heightMm:6001}]){
+    assert.throws(()=>simpleGateGeometry({...standard,profile:'40x25x2',...patch}));
+  }
+  assert.throws(()=>swingReceiverDimensions({...standard,profile:'40x25x2',product:'other'}));
+});
+test('new geometry cannot issue a price via old tariff policy',()=>{
+  assert.throws(()=>simpleGateUnfilledQuote({...standard,profile:'40x25x2'},{}),/Тарифы и нормы труда/);
+});

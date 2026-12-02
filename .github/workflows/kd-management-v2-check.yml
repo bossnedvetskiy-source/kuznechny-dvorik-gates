@@ -54,7 +54,7 @@ jobs:
           node --check surveyor-app/sw.js
       - name: Verify marketing quality and assistant model contracts
         if: success() || failure()
-        run: node --test scripts/test-kd-v2-marketing-report.mjs scripts/test-kd-v2-quality-training.mjs scripts/test-kd-v2-owner-agenda.mjs scripts/test-kd-v2-manual-tasks.mjs
+        run: node --test scripts/test-kd-v2-marketing-report.mjs scripts/test-kd-v2-quality-training.mjs scripts/test-kd-v2-owner-agenda.mjs scripts/test-kd-v2-manual-tasks.mjs scripts/test-kd-v2-swing-receivers.mjs
       - name: Check backend syntax
         if: success() || failure()
         run: |

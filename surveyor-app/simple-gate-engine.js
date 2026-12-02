@@ -10,12 +10,29 @@ export function packStock(lengths,stock=6000){
   }
   return {count:bins.length,purchaseMm:stock*bins.length,actualMm:lengths.reduce((s,n)=>s+n,0),bins};
 }
+// G-01 owner-approved receiver rule (2026-12-02). The inputs are full clear
+// openings between posts; heights are finished leaf heights. No saw kerf,
+// cut/joint deductions or real prices are inferred. Explicit opt-in only.
+export const SWING_RECEIVER_MODE='receiverV1';
+export function swingReceiverDimensions(input={}){
+  const {profile,product='set',wicketType='separate',widthMm,heightMm,wicketWidthMm,wicketHeightMm}=input;
+  const p=profile==='40x25x2'?25:profile==='60x40x2'?40:null;
+  if(p===null||wicketType!=='separate'||!['set','gate','wicket'].includes(product))throw Error('Ответные профили утверждены для 40×25 и 60×40 с отдельной калиткой');
+  const valid=n=>Number.isSafeInteger(n)&&n>0&&n<=6000;
+  const gate=product!=='wicket',wicket=product!=='gate';
+  if(gate&&(!valid(widthMm)||!valid(heightMm)||heightMm<=80)||wicket&&(!valid(wicketWidthMm)||!valid(wicketHeightMm)||wicketHeightMm<=80))throw Error('Проверьте размеры проёмов и полотен');
+  const w=gate?(widthMm-2*p-20)/2:null,k=wicket?wicketWidthMm-2*p-10:null;
+  if(gate&&w<=80||wicket&&k<=80)throw Error('Недостаточная ширина полотна с ответными профилями');
+  const receivers=[...(gate?[{part:'gate',side:'left',profile,lengthMm:heightMm,widthMm:p},{part:'gate',side:'right',profile,lengthMm:heightMm,widthMm:p}]:[]),...(wicket?[{part:'wicket',side:'hinge',profile,lengthMm:wicketHeightMm,widthMm:p},{part:'wicket',side:'lock',profile,lengthMm:wicketHeightMm,widthMm:p}]:[])];
+  return {version:SWING_RECEIVER_MODE,unit:'mm',profile,leafWidthMm:w,wicketLeafWidthMm:k,gateGapMm:gate?20:null,wicketLockGapMm:wicket?10:null,receivers,receiverTotalMm:receivers.reduce((n,x)=>n+x.lengthMm,0),canReleaseProduction:false};
+}
 export function simpleGateGeometry(input={}){
   const c={widthMm:3400,heightMm:1800,wicketWidthMm:1000,wicketHeightMm:1800,profile:'60x40x2',wicketType:'separate',gapMode:'excel',...input};
   const {widthMm:W,heightMm:H,wicketWidthMm:K,wicketHeightMm:Q}=c;
   for(const v of [W,H,K,Q])if(!Number.isSafeInteger(v)||v<=0||v>6000)throw Error('Допустимы целые размеры от 1 до 6000 мм');
-  if(!['60x40x2','40x40x2','40x25x2'].includes(c.profile)||!['separate','builtIn'].includes(c.wicketType)||!['excel','sideClearance'].includes(c.gapMode))throw Error('Неизвестная конфигурация');
-  const built=c.wicketType==='builtIn',small=c.profile==='40x25x2',w=(W-(c.gapMode==='excel'?20:60))/2,k=K-(c.gapMode==='excel'?10:40),side=(w-K)/2,top=H-Q;
+  if(!['60x40x2','40x40x2','40x25x2'].includes(c.profile)||!['separate','builtIn'].includes(c.wicketType)||!['excel','sideClearance',SWING_RECEIVER_MODE].includes(c.gapMode))throw Error('Неизвестная конфигурация');
+  const approved=c.gapMode===SWING_RECEIVER_MODE?swingReceiverDimensions({...c,product:'set'}):null;
+  const built=c.wicketType==='builtIn',small=c.profile==='40x25x2',w=approved?approved.leafWidthMm:(W-(c.gapMode==='excel'?20:60))/2,k=approved?approved.wicketLeafWidthMm:K-(c.gapMode==='excel'?10:40),side=(w-K)/2,top=H-Q;
   if(w<=0||k<=0||built&&(side<=0||top<0))throw Error('Проверьте размеры калитки и ворот');
   const repeat=(n,v)=>Array.from({length:n},()=>v);
   const extra=x=>Math.max(0,Math.ceil(x/1000)-1);
@@ -26,19 +43,27 @@ export function simpleGateGeometry(input={}){
     mainG=[...repeat(4,H),...repeat(4,w),w,...(built?[side,side,full,sd,sd]:[w,full,full])];
     mainK=[...(built?[H,H,...(top>0?[K]:[])]:[]),Q,Q,k,k,k,wd];
   }else{
-    mainG=[...repeat(6,H),...repeat(4,w)];
-    mainK=built?[H,H,Q,Q,k,k]:[Q,Q,Q,k,k];
+    // In the new mode start with leaf verticals only; append each receiver
+    // exactly once below. The legacy workbook list stays unchanged.
+    mainG=[...repeat(approved?4:6,H),...repeat(4,w)];
+    mainK=built?[H,H,Q,Q,k,k]:approved?[Q,Q,k,k]:[Q,Q,Q,k,k];
     innerG=[...repeat(2,H),...repeat(3,w),...repeat(extra(w),H),d];
     innerG=built?[...innerG,...repeat(4,H),...repeat(6,side),...repeat(2*extra(side),H)]:[...innerG,...innerG];
     innerK=[Q,Q,k,k,k,...repeat(extra(k),Q),...(built?[short,short,...(top>0?[K,K,K,...repeat(extra(K),top)]:[])]:[])];
     if((built?extra(w)+2*extra(side):2*extra(w))>20||extra(k)>10||built&&extra(K)>10)throw Error('Размер превышает предел раскроя Excel');
   }
+  if(approved){
+    mainG.push(...approved.receivers.filter(x=>x.part==='gate').map(x=>x.lengthMm));
+    mainK.push(...approved.receivers.filter(x=>x.part==='wicket').map(x=>x.lengthMm));
+  }
   const sum=a=>a.reduce((n,x)=>n+x,0);
   const main=packStock([...mainG,...mainK]),inner=packStock([...innerG,...innerK]),rear= W+800;
-  return {configuration:c,leafWidthMm:w,wicketLeafWidthMm:k,builtIn:built,main,inner,rearActualMm:rear,rearPurchaseMm:Math.ceil(rear/6000)*6000,rearNeedsJoin:rear>6000,
+  return {configuration:c,leafWidthMm:w,wicketLeafWidthMm:k,builtIn:built,main,inner,...(approved?{receiverGeometry:approved,canReleaseProduction:false}:{}),rearActualMm:rear,rearPurchaseMm:Math.ceil(rear/6000)*6000,rearNeedsJoin:rear>6000,
     gate:{mainMm:sum(mainG),innerMm:sum(innerG),stripMm:H},wicket:{mainMm:sum(mainK),innerMm:sum(innerK),stripMm:Q}};
 }
 export function simpleGateUnfilledQuote(input,rates){
+  // The new geometry is not approved for tariff/wage policy or sale yet.
+  if(input?.gapMode===SWING_RECEIVER_MODE)throw Error('Тарифы и нормы труда для ответных профилей ещё не утверждены');
   const g=simpleGateGeometry(input),c=g.configuration,built=g.builtIn,small=c.profile==='40x25x2';
   // Workbook rates supplied by a trusted server or private owner environment, never bundled.
   const required=['mainPrice','innerPrice','stripPrice','hingePrice','lockPrice','paintPrice','cutDisc','grindDisc','wire','gas','rent','rearPrice','rearPaintArea','pins','mainPaintArea','innerPaintArea','hingePlate','wageGate','wageWicket','wageRound','frameMarkup'];
