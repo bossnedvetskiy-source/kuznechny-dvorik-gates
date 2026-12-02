@@ -251,3 +251,21 @@ test('inner square joints: continuous sides and middle rail, split centred verti
  }
  const wide=serialSwingInnerCutPreview({...standard,purpose:'sheet',profile:'40x25x2',widthMm:4500});assert.equal(wide.totalMm,null);assert.equal(wide.unconfirmed.length,2);
 });
+
+
+import {serialSwingInnerStockPreview} from '../surveyor-app/simple-gate-engine.js';
+test('inner stock preview: explicit losses and conservation, minimum bar count',()=>{
+ for(const [purpose,profile,finished] of [['sheet','40x25x2',25880],['chess','60x40x2',25190]]){
+  const input={...standard,purpose,profile};
+  for(const options of [{kerfMm:0,endTrimMm:0,pieceAllowanceMm:0},{kerfMm:3,endTrimMm:10,pieceAllowanceMm:1},{kerfMm:5,endTrimMm:20,pieceAllowanceMm:2}]){
+   const a=serialSwingInnerStockPreview(input,options);
+   assert.equal(a.count,5);assert.equal(a.lowerBound,5);assert.equal(a.minimumProven,true);assert.equal(a.finishedMm,finished);
+   assert.equal(a.bars.flatMap(b=>b.parts).length,19);assert.equal(new Set(a.bars.flatMap(b=>b.parts.map(p=>p.id))).size,19);
+   assert.ok(a.bars.every(b=>b.usedMm+b.trimMm<=6000+1e-7&&b.remainderMm>=0));
+   near(a.stockTotalMm,a.finishedMm+a.kerfTotalMm+a.allowanceTotalMm+a.trimTotalMm+a.remainderTotalMm);
+   assert.equal(a.canReleaseProduction,false);
+  }
+  for(const options of [{},{kerfMm:-1,endTrimMm:0,pieceAllowanceMm:0},{kerfMm:3,endTrimMm:6000,pieceAllowanceMm:0}])assert.throws(()=>serialSwingInnerStockPreview(input,options));
+ }
+ assert.throws(()=>serialSwingInnerStockPreview({...standard,purpose:'sheet',profile:'40x25x2',widthMm:4500},{kerfMm:3,endTrimMm:10,pieceAllowanceMm:0}));
+});

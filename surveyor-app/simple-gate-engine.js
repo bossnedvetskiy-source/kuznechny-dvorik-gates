@@ -117,6 +117,48 @@ export function serialSwingInnerCutPreview(input={}){
   return {version:'serialInnerButtPreviewV1',unit:'mm',status:'preliminary',groups,unconfirmed,
     totalMm:unconfirmed.length?null:groups.reduce((n,x)=>n+x.lengthMm*x.count,0),kerfMm:null,allowanceMm:null,purchaseMm:null,canReleaseProduction:false};
 }
+// Isolated preview for square-ended 20x20 members only. Every parameter
+// must be supplied, including zero if explicitly intended for a simulation.
+// Per-piece kerf is conservative, trim loss is per stock. No stock inventory
+// or actual procurement implied. Optimize the number of whole 6 m bars.
+export function serialSwingInnerStockPreview(input={},options={}){
+  const cut=serialSwingInnerCutPreview(input);
+  const {kerfMm,endTrimMm,pieceAllowanceMm}=options;
+  if(![kerfMm,endTrimMm,pieceAllowanceMm].every(n=>typeof n==='number'&&Number.isFinite(n)&&n>=0)||endTrimMm>=6000)throw Error('Задайте ширину реза, суммарную торцовку хлыста и припуск на деталь');
+  if(cut.totalMm===null)throw Error('Сначала подтвердите все внутренние детали');
+  const stockMm=6000,capacity=stockMm-endTrimMm,eps=1e-7;
+  const parts=cut.groups.flatMap((g,i)=>Array.from({length:g.count},(_,j)=>({id:(i+1)+'-'+(j+1),lengthMm:g.lengthMm,occupiedMm:g.lengthMm+pieceAllowanceMm+kerfMm}))).sort((a,b)=>b.occupiedMm-a.occupiedMm);
+  if(parts.some(p=>p.occupiedMm>capacity+eps))throw Error('Заготовка с припусками не помещается в хлыст');
+  const bins=[];
+  for(const p of parts){
+    let b=bins.find(x=>x.usedMm+p.occupiedMm<=capacity+eps);
+    if(!b){b={usedMm:0,parts:[]};bins.push(b)}
+    b.usedMm+=p.occupiedMm;b.parts.push(p);
+  }
+  const lower=Math.max(0,Math.ceil((parts.reduce((n,p)=>n+p.occupiedMm,0)-eps)/capacity));
+  let best=bins,visited=0,proven=true;
+  for(let count=lower;count<bins.length;count++){
+    const trial=Array.from({length:count},()=>({usedMm:0,parts:[]}));
+    function place(i){
+      if(++visited>50000)return false;
+      if(i===parts.length)return true;
+      const p=parts[i],seen=new Set();
+      for(const b of trial){
+        const key=b.usedMm.toFixed(7);
+        if(seen.has(key)||b.usedMm+p.occupiedMm>capacity+eps)continue;
+        seen.add(key);const old=b.usedMm;b.usedMm+=p.occupiedMm;b.parts.push(p);
+        if(place(i+1))return true;
+        b.parts.pop();b.usedMm=old;
+        if(visited>50000)return false;
+      }
+      return false;
+    }
+    if(place(0)){best=trial;break}
+    if(visited>50000){proven=false;break}
+  }
+  const bars=best.map(b=>({parts:b.parts,usedMm:b.usedMm,trimMm:endTrimMm,remainderMm:Math.max(0,stockMm-b.usedMm-endTrimMm)}));
+  return {version:'serialInnerStockPreviewV1',unit:'mm',status:'preliminary',stockMm,kerfMm,endTrimMm,pieceAllowanceMm,bars,count:bars.length,lowerBound:lower,minimumProven:proven,finishedMm:cut.totalMm,stockTotalMm:bars.length*stockMm,kerfTotalMm:parts.length*kerfMm,allowanceTotalMm:parts.length*pieceAllowanceMm,trimTotalMm:bars.length*endTrimMm,remainderTotalMm:bars.reduce((n,b)=>n+b.remainderMm,0),canReleaseProduction:false};
+}
 export function simpleGateGeometry(input={}){
   const c={widthMm:3400,heightMm:1800,wicketWidthMm:1000,wicketHeightMm:1800,profile:'60x40x2',wicketType:'separate',gapMode:'excel',...input};
   const newMode=c.gapMode===SWING_RECEIVER_MODE;
