@@ -281,3 +281,22 @@ test('approved 3 mm kerf default; trim and allowance remain explicit',()=>{
   assert.throws(()=>serialSwingInnerStockPreview(input,{endTrimMm:0}));
  }
 });
+
+
+import {serialSwingBracePreview} from '../surveyor-app/simple-gate-engine.js';
+test('universal brace axes exclude continuous middle rail, not saw lengths',()=>{
+ const base={...standard,purpose:'universal',profile:'40x20x2'};
+ const a=serialSwingBracePreview(base);
+ assert.equal(a.leaves.length,3);assert.equal(a.railTotalMm,4130);
+ assert.deepEqual(a.leaves.map(l=>l.axisDirection),['ascending','descending','ascending']);
+ for(const [i,l] of a.leaves.entries()){
+  const w=i<2?1610:910;
+  assert.equal(l.railLengthMm,w);assert.equal(l.diagonalRiseMm,840);
+  near(l.diagonalRunMm,w*840/1720);
+  near(l.diagonalAxisLengthEachMm,Math.hypot(w,1720)*840/1720);
+  assert.equal(l.diagonalPieces,2);assert.equal(l.diagonalSawLengthMm,null);assert.equal(l.cornerTreatment,null);
+ }
+ assert.equal(a.canReleaseProduction,false);assert.equal(a.purchaseMm,null);
+ assert.equal(serialSwingBracePreview({...base,product:'wicket'}).leaves.length,1);
+ assert.throws(()=>serialSwingBracePreview({...base,purpose:'sheet',profile:'40x25x2'}));
+});

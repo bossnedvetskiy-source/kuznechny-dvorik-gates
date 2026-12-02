@@ -160,6 +160,22 @@ export function serialSwingInnerStockPreview(input={},options={}){
   const bars=best.map(b=>({parts:b.parts,usedMm:b.usedMm,trimMm:endTrimMm,remainderMm:Math.max(0,stockMm-b.usedMm-endTrimMm)}));
   return {version:'serialInnerStockPreviewV1',unit:'mm',status:'preliminary',stockMm,kerfMm,endTrimMm,pieceAllowanceMm,bars,count:bars.length,lowerBound:lower,minimumProven:proven,finishedMm:cut.totalMm,stockTotalMm:bars.length*stockMm,kerfTotalMm:parts.length*kerfMm,allowanceTotalMm:parts.length*pieceAllowanceMm,trimTotalMm:bars.length*endTrimMm,remainderTotalMm:bars.reduce((n,b)=>n+b.remainderMm,0),canReleaseProduction:false};
 }
+// Axis-only diagonal geometry for the universal frame. A strip meeting
+// the two inside faces at a corner needs an approved end treatment;
+// do not interpret axis length as a saw length or a purchasing quantity.
+export function serialSwingBracePreview(input={}){
+  const g=serialSwingNominalGeometry(input);
+  if(!g.construction.bracing)throw Error('Диагонали предусмотрены только в универсальном каркасе');
+  const face=g.construction.outer.faceMm;
+  const leaves=g.leaves.map((l,i)=>{
+    const w=l.clearWidthMm,h=l.clearHeightMm,rise=(h-face)/2,run=w*rise/h;
+    const axisLengthMm=Math.hypot(run,rise);
+    const angleDeg=Math.atan2(h,w)*180/Math.PI;
+    const reverse=l.kind==='gate'&&i===1;
+    return {leafIndex:i+1,kind:l.kind,profile:g.construction.profile,railLengthMm:w,railJointDeg:90,axisDirection:reverse?'descending':'ascending',axisAngleFromHorizontalDeg:angleDeg,diagonalPieces:2,diagonalRunMm:run,diagonalRiseMm:rise,diagonalAxisLengthEachMm:axisLengthMm,diagonalSawLengthMm:null,cornerTreatment:null};
+  });
+  return {version:'serialBraceAxisPreviewV1',unit:'mm',status:'preliminary',leaves,railTotalMm:leaves.reduce((n,l)=>n+l.railLengthMm,0),diagonalAxisTotalMm:leaves.reduce((n,l)=>n+2*l.diagonalAxisLengthEachMm,0),purchaseMm:null,canReleaseProduction:false};
+}
 export function simpleGateGeometry(input={}){
   const c={widthMm:3400,heightMm:1800,wicketWidthMm:1000,wicketHeightMm:1800,profile:'60x40x2',wicketType:'separate',gapMode:'excel',...input};
   const newMode=c.gapMode===SWING_RECEIVER_MODE;
