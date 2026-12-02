@@ -330,3 +330,20 @@ test('serial drawings and material estimates use the same preliminary register',
  }
  assert.equal(swingDimensionModel({}).cutRegister,undefined);
 });
+
+
+import {serialBuiltInWicketPlacement} from '../surveyor-app/simple-gate-engine.js';
+test('built-in placement selects either leaf, mirrors manual offset, and never adds separate receivers',()=>{
+ for(const [purpose,profile,w] of [['sheet','40x25x2',1665],['chess','60x40x2',1650],['louver','60x40x2',1650],['universal','40x20x2',1690]]){
+  const base={...standard,wicketType:'builtIn',purpose,profile,wicketWidthMm:1000,wicketHeightMm:1600,includeReceivers:purpose!=='universal'};
+  const center=serialBuiltInWicketPlacement(base);
+  assert.equal(center.leftMm,(w-1000)/2);assert.equal(center.leafWidthMm,w);
+  const left=serialBuiltInWicketPlacement({...base,wicketPositionMode:'manual',wicketOffsetMm:100,wicketSide:'left'});
+  const right=serialBuiltInWicketPlacement({...base,wicketPositionMode:'manual',wicketOffsetMm:100,wicketSide:'right'});
+  assert.equal(left.leafIndex,1);assert.equal(right.leafIndex,2);assert.equal(left.leftMm,100);assert.equal(right.rightMm,100);assert.equal(right.leftMm,w-1100);
+  assert.equal(left.gateReceiverCount,purpose==='universal'?0:2);assert.equal(left.canReleaseProduction,false);assert.equal(left.cutRegister,null);assert.equal(left.doorWidthMm,null);
+  assert.throws(()=>serialBuiltInWicketPlacement({...base,wicketPositionMode:'manual',wicketOffsetMm:0}));
+  assert.throws(()=>serialBuiltInWicketPlacement({...base,wicketPositionMode:'manual',wicketOffsetMm:1000}));
+  assert.throws(()=>serialBuiltInWicketPlacement({...base,wicketWidthMm:w}));
+ }
+});

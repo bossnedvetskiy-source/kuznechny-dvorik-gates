@@ -48,6 +48,27 @@ export function serialSwingConstruction(input={}){
   const inner=purpose==='louver'?null:{profile:'20x20x1.5',faceMm:20,depthMm:20,alignment:small?'rearFlush':'center',zFromFrontMm:20,zToFrontMm:40,frontRecessMm:20,rearRecessMm:depthMm-40};
   return {version:SERIAL_SWING_CONSTRUCTION_VERSION,purpose,profile,fill,outer:{faceMm,depthMm,wallMm:2,cornerJointDeg:45},inner,louverInternalMembers:purpose==='louver'?false:null,canReleaseProduction:false};
 }
+// Preliminary placement only: the requested wicket zone is NOT the
+// manufactured door or clear opening between installed wicket posts.
+// The selected leaf is viewed from the front; manual offset is measured
+// from its outer hinge-side edge, independently of receiver supply.
+export function serialBuiltInWicketPlacement(input={}){
+  const {product='set',wicketType='builtIn',wicketSide='left',wicketPositionMode='center',wicketOffsetMm=0,wicketWidthMm,wicketHeightMm}=input;
+  if(product!=='set'||wicketType!=='builtIn'||!['left','right'].includes(wicketSide)||!['center','manual'].includes(wicketPositionMode))throw Error('Выберите створку и расположение встроенной калитки');
+  const construction=serialSwingConstruction(input);
+  const gate=swingReceiverDimensions({...input,product:'gate',wicketType:'separate',...(construction.bracing?{includeReceivers:false}:{})});
+  const w=gate.leafWidthMm,h=input.heightMm,face=construction.outer.faceMm;
+  const valid=n=>Number.isSafeInteger(n)&&n>0;
+  if(!valid(wicketWidthMm)||!valid(wicketHeightMm)||!Number.isSafeInteger(wicketOffsetMm)||wicketOffsetMm<0)throw Error('Проверьте размеры и отступ калитки');
+  // Outer frame must remain continuous. This is only an envelope test,
+  // not proof that the jambs, threshold, locks or welding fit.
+  const inside=w-2*face;
+  if(wicketWidthMm>inside||wicketHeightMm>h-2*face)throw Error('Запрошенная зона калитки не помещается внутри рамы створки');
+  const offset=wicketPositionMode==='center'?(w-wicketWidthMm)/2:wicketOffsetMm;
+  if(offset<face||offset+wicketWidthMm>w-face)throw Error('Зона калитки выходит за внутренние границы створки');
+  const left=wicketSide==='left'?offset:w-offset-wicketWidthMm;
+  return {version:'serialBuiltInPlacementV1',unit:'mm',status:'preliminary',wicketSide,wicketPositionMode,offsetReference:'outerHingeSide',leafIndex:wicketSide==='left'?1:2,leafWidthMm:w,leafHeightMm:h,requestedWidthMm:wicketWidthMm,requestedHeightMm:wicketHeightMm,offsetMm:offset,leftMm:left,rightMm:w-left-wicketWidthMm,gateReceiverCount:gate.receivers.length,gateReceiverTotalMm:gate.receiverTotalMm,clearOpeningMm:null,doorWidthMm:null,doorHeightMm:null,verticalPositionMm:null,cutRegister:null,canQuote:false,canReleaseProduction:false};
+}
 export function serialSwingNominalGeometry(input={}){
   const construction=serialSwingConstruction(input);
   const receiverGeometry=swingReceiverDimensions(construction.bracing?{...input,includeReceivers:false}:input);
