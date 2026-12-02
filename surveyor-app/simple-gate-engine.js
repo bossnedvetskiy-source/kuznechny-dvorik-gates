@@ -28,11 +28,16 @@ export function swingReceiverDimensions(input={}){
 }
 export function simpleGateGeometry(input={}){
   const c={widthMm:3400,heightMm:1800,wicketWidthMm:1000,wicketHeightMm:1800,profile:'60x40x2',wicketType:'separate',gapMode:'excel',...input};
-  const {widthMm:W,heightMm:H,wicketWidthMm:K,wicketHeightMm:Q}=c;
+  const newMode=c.gapMode===SWING_RECEIVER_MODE;
+  const product=newMode?(c.product??'set'):'set';
+  const approved=newMode?swingReceiverDimensions({...c,product}):null;
+  const gate=product!=='wicket',wicket=product!=='gate';
+  // Inactive fields are not measured inputs. Temporary defaults only allow
+  // the existing formula to build both lists; the inactive list is discarded.
+  const W=gate?c.widthMm:3400,H=gate?c.heightMm:1800,K=wicket?c.wicketWidthMm:1000,Q=wicket?c.wicketHeightMm:1800;
   for(const v of [W,H,K,Q])if(!Number.isSafeInteger(v)||v<=0||v>6000)throw Error('Допустимы целые размеры от 1 до 6000 мм');
   if(!['60x40x2','40x40x2','40x25x2'].includes(c.profile)||!['separate','builtIn'].includes(c.wicketType)||!['excel','sideClearance',SWING_RECEIVER_MODE].includes(c.gapMode))throw Error('Неизвестная конфигурация');
-  const approved=c.gapMode===SWING_RECEIVER_MODE?swingReceiverDimensions({...c,product:'set'}):null;
-  const built=c.wicketType==='builtIn',small=c.profile==='40x25x2',w=approved?approved.leafWidthMm:(W-(c.gapMode==='excel'?20:60))/2,k=approved?approved.wicketLeafWidthMm:K-(c.gapMode==='excel'?10:40),side=(w-K)/2,top=H-Q;
+  const built=c.wicketType==='builtIn',small=c.profile==='40x25x2',w=approved?(approved.leafWidthMm??1665):(W-(c.gapMode==='excel'?20:60))/2,k=approved?(approved.wicketLeafWidthMm??940):K-(c.gapMode==='excel'?10:40),side=(w-K)/2,top=H-Q;
   if(w<=0||k<=0||built&&(side<=0||top<0))throw Error('Проверьте размеры калитки и ворот');
   const repeat=(n,v)=>Array.from({length:n},()=>v);
   const extra=x=>Math.max(0,Math.ceil(x/1000)-1);
@@ -56,10 +61,12 @@ export function simpleGateGeometry(input={}){
     mainG.push(...approved.receivers.filter(x=>x.part==='gate').map(x=>x.lengthMm));
     mainK.push(...approved.receivers.filter(x=>x.part==='wicket').map(x=>x.lengthMm));
   }
+  if(!gate){mainG=[];innerG=[]}
+  if(!wicket){mainK=[];innerK=[]}
   const sum=a=>a.reduce((n,x)=>n+x,0);
-  const main=packStock([...mainG,...mainK]),inner=packStock([...innerG,...innerK]),rear= W+800;
-  return {configuration:c,leafWidthMm:w,wicketLeafWidthMm:k,builtIn:built,main,inner,...(approved?{receiverGeometry:approved,canReleaseProduction:false}:{}),rearActualMm:rear,rearPurchaseMm:Math.ceil(rear/6000)*6000,rearNeedsJoin:rear>6000,
-    gate:{mainMm:sum(mainG),innerMm:sum(innerG),stripMm:H},wicket:{mainMm:sum(mainK),innerMm:sum(innerK),stripMm:Q}};
+  const main=packStock([...mainG,...mainK]),inner=packStock([...innerG,...innerK]),rear=gate?W+800:0;
+  return {configuration:c,leafWidthMm:gate?w:null,wicketLeafWidthMm:wicket?k:null,builtIn:built,main,inner,...(approved?{receiverGeometry:approved,canReleaseProduction:false}:{}),rearActualMm:rear,rearPurchaseMm:Math.ceil(rear/6000)*6000,rearNeedsJoin:rear>6000,
+    gate:{mainMm:sum(mainG),innerMm:sum(innerG),stripMm:gate?H:0},wicket:{mainMm:sum(mainK),innerMm:sum(innerK),stripMm:wicket?Q:0}};
 }
 export function simpleGateUnfilledQuote(input,rates){
   // The new geometry is not approved for tariff/wage policy or sale yet.

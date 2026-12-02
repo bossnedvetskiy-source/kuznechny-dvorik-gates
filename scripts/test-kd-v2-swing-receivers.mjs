@@ -51,3 +51,18 @@ test('unapproved configurations and malformed inputs rejected',()=>{
 test('new geometry cannot issue a price via old tariff policy',()=>{
   assert.throws(()=>simpleGateUnfilledQuote({...standard,profile:'40x25x2'},{}),/Тарифы и нормы труда/);
 });
+
+import {swingFramePlan,swingDimensionModel} from '../surveyor-app/v2-swing-frame.js';
+import {normalizeBasketDraft} from '../surveyor-app/v2-basket-input.js';
+import {basketMaterialQuantities} from '../surveyor-app/v2-material-quantities.js';
+import {serialFrameParts} from './kd-private-serial-frame.mjs';
+for(const profile of ['40x25x2','60x40x2'])test(profile+' editor, saved projection and individual material plans',()=>{
+ const draft=normalizeBasketDraft('frames',{profile,gapMode:SWING_RECEIVER_MODE});
+ const all=swingFramePlan(draft);assert.deepEqual(all.errors,[]);assert.equal(all.receiverGeometry.receiverTotalMm,7200);assert.equal(all.quoteInput,null);
+ const model=swingDimensionModel(draft);assert.deepEqual(model.receiverGeometry,all.receiverGeometry);assert.equal(model.leaves[0].widthMm,all.leaves[0].width);
+ const line=basketMaterialQuantities([{id:'qa-receiver',kind:'frames',draft}]).lines[0];near(line.rows[0].used,all.materials[0].mm/1000);assert.equal(line.rows[0].buy,all.materials[0].stock*6);
+ const g=swingFramePlan({...draft,product:'gate',wicketWidthMm:'',wicketHeightMm:''}),k=swingFramePlan({...draft,product:'wicket',gateWidthMm:'',gateHeightMm:''});
+ assert.deepEqual(g.errors,[]);assert.deepEqual(k.errors,[]);assert.equal(g.receiverGeometry.receivers.length,2);assert.equal(k.receiverGeometry.receivers.length,2);assert.equal(g.leaves.length,2);assert.equal(k.leaves.length,1);near(g.materials[0].mm+k.materials[0].mm,all.materials[0].mm);assert.ok(!k.materials.some(m=>m.profile==='40x20x2'));
+ assert.equal(swingFramePlan({...draft,wicketType:'builtIn'}).errors.length>0,true);assert.equal(swingFramePlan({...draft,fill:'sheet'}).errors.length>0,true);
+ assert.equal(normalizeBasketDraft('frames',{}).gapMode,'sideClearance');assert.throws(()=>serialFrameParts(draft),/Тарифы/);
+});

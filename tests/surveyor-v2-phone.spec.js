@@ -473,3 +473,27 @@ test('metre inputs accept comma and dot and persist exact millimetres',async({pa
  expect(stored).toHaveLength(1);expect(Number(stored[0].configuration.basketDraft.items[0].draft.gateWidthMm)).toBe(3651);
  await detail.locator('[data-restore-basket]').click();await home.locator('[data-basket-edit]').first().click();await expect(w).toHaveValue('3.651');
 });
+
+
+test('receiver rule survives saving in isolated phone editor and remains non-priceable',async({page})=>{
+ test.setTimeout(90000);
+ await page.goto('/kuznechny-dvorik-gates/kd-v2/');
+ await expect(page.locator('#loginForm button[type=submit]')).toBeEnabled({timeout:20000});
+ await page.locator('#loginInput').fill('zamer');await page.locator('#passwordInput').fill('1234');await page.locator('#loginForm button[type=submit]').click();
+ const home=page.locator('#v2HomeScreen');await expect(home).toBeVisible({timeout:20000});
+ await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="frames"]').click();
+ if(!await home.locator('[data-swing-advanced]').evaluate(el=>el.open))await home.locator('[data-swing-advanced]>summary').click();
+ await home.locator('[data-swing-field="gapMode"]').selectOption('receiverV1');
+ await expect(home.locator('[data-swing-live-leaf="1"]')).toHaveAttribute('data-width-mm','1665');
+ await expect(home.locator('[data-swing-live-leaf="3"]')).toHaveAttribute('data-width-mm','940');
+ await expect(home.locator('[data-swing-receiver-summary]')).toContainText('4 шт.');
+ await home.locator('[data-swing-field="profile"]').selectOption('60x40x2');
+ await expect(home.locator('[data-swing-live-leaf="1"]')).toHaveAttribute('data-width-mm','1650');
+ await expect(home.locator('[data-swing-live-leaf="3"]')).toHaveAttribute('data-width-mm','910');
+ await home.locator('[data-swing-field="gateWidthMm"]').fill('3,651');
+ await expect(home.locator('[data-swing-live-leaf="1"]')).toHaveAttribute('data-width-mm','1775.5');
+ await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+ const dialog=page.locator('#surveyDetailsDialog');await expect(dialog).toBeVisible({timeout:20000});
+ const stored=await page.evaluate(async()=>{const db=await new Promise((resolve,reject)=>{const q=indexedDB.open('kd-v2-phone-demo-v1');q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});const rows=await new Promise((resolve,reject)=>{const q=db.transaction('surveys').objectStore('surveys').getAll();q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});db.close();return JSON.stringify(rows);});
+ expect(stored).toContain('receiverV1');expect(stored).toContain('3651');
+});

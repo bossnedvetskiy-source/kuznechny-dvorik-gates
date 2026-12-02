@@ -1,6 +1,6 @@
 import {formatMetres,parseMetres,dimensionInputAttrs,displayDimension,readDimension} from './v2-dimension-units.js';
 const METRE_FIELDS=["gateWidthMm","gateHeightMm","wicketWidthMm","wicketHeightMm"];
-import {simpleGateGeometry,simpleGateFill,simpleGateExtras} from './simple-gate-engine.js';
+import {simpleGateGeometry,simpleGateFill,simpleGateExtras,SWING_RECEIVER_MODE} from './simple-gate-engine.js';
 import {calculatedSwingEnvelope} from './3d-gate-frame.js';
 // Serial unfilled swing frames. Dimensions are clear openings between posts.
 // Geometry/material estimate only. Never use illustrative lengths as a cut list.
@@ -21,6 +21,22 @@ export function swingFramePlan(input={}){
   if(built&&(state.product!=='set'||state.diagonal!=='40x25x2'))errors.push('Встроенная калитка доступна только в комплекте по схеме Excel.');
   for(const [enabled,w,h,gap] of [[gate,'gateWidthMm','gateHeightMm',60],[wicket,'wicketWidthMm','wicketHeightMm',40]]){
     if(enabled&&(!int(state[w])||Number(state[w])<=gap||!int(state[h])||Number(state[h])<=80))errors.push('Укажите положительные размеры с точностью до 0,001 м, с учётом зазоров и профиля.');
+  }
+  if(state.gapMode===SWING_RECEIVER_MODE){
+    if(state.diagonal!=='40x25x2'||state.fill!=='none'||state.link||state.installation!=='none'||state.postType!=='none'||state.manualPosts!=='')errors.push('Новая схема пока для каркасов без заполнения, связки, столбов и монтажа.');
+    if(state.posts)errors.push('Столбы пока не входят в новую схему.');
+    if(errors.length)return {errors:[...new Set(errors)],leaves:[],materials:[],total:null};
+    try{
+      const g=simpleGateGeometry({product:state.product,profile:state.profile,wicketType:state.wicketType,gapMode:state.gapMode,widthMm:Number(state.gateWidthMm),heightMm:Number(state.gateHeightMm),wicketWidthMm:Number(state.wicketWidthMm),wicketHeightMm:Number(state.wicketHeightMm)});
+      const leaves=[];
+      if(gate)for(let i=0;i<2;i++)leaves.push({kind:'gate',width:g.leafWidthMm,height:Number(state.gateHeightMm)});
+      if(wicket)leaves.push({kind:'wicket',width:g.wicketLeafWidthMm,height:Number(state.wicketHeightMm)});
+      const materials=[{profile:state.profile,mm:g.main.actualMm,stock:g.main.count}];
+      if(g.inner.count)materials.push({profile:'20x20x1.5',mm:g.inner.actualMm,stock:g.inner.count});
+      if(g.rearActualMm)materials.push({profile:'40x20x2',mm:g.rearActualMm,stock:g.rearPurchaseMm/6000});
+      return {errors:[],leaves,materials,receiverGeometry:g.receiverGeometry,total:null,quoteInput:null,rearNeedsJoin:g.rearNeedsJoin,configuration:state,paint:state.paint,
+        accessories:{hinges:state.hinges?leaves.length*2:0,lock:state.lock&&wicket?1:0,bolts:state.bolts&&gate?1:0,posts:0}};
+    }catch(error){return {errors:[error.message],leaves:[],materials:[],total:null}}
   }
   if(!['60x40x2','40x40x2','40x25x2'].includes(state.profile)||!['excel','sideClearance'].includes(state.gapMode))errors.push('Выберите профиль и зазоры.');
   if(state.product!=='set'&&state.profile!=='40x25x2')errors.push('Профили 60×40 и 40×40 пока проверены только для комплекта.');
@@ -69,7 +85,7 @@ function swingDimensionModelFromPlan(p){
   const openings=[];
   if(gates.length)openings.push({kind:'gate',clearMm:Number(c.gateWidthMm),leafWidthSumMm:gates.reduce((n,l)=>n+l.widthMm,0),totalGapMm:Number(c.gateWidthMm)-gates.reduce((n,l)=>n+l.widthMm,0)});
   if(wicket)openings.push({kind:wicket.kind,clearMm:Number(c.wicketWidthMm),leafWidthSumMm:wicket.widthMm,totalGapMm:Number(c.wicketWidthMm)-wicket.widthMm});
-  return {version:1,unit:'mm',status:'preliminary',canReleaseProduction:false,profile:c.profile,gapMode:c.gapMode,leaves,openings};
+  return {version:1,unit:'mm',status:'preliminary',canReleaseProduction:false,profile:c.profile,gapMode:c.gapMode,leaves,openings,...(p.receiverGeometry?{receiverGeometry:p.receiverGeometry}:{})};
 }
 export function mountSwingDimensionSheet(root,input){
   renderSwingDimensionSheet(root,()=>swingDimensionModel(input));
@@ -80,6 +96,7 @@ function renderSwingDimensionSheet(root,modelSource){
     const model=modelSource();
     const envelope=calculatedSwingEnvelope(model);
     const note=document.createElement('p');note.className='kd-v2-note';note.textContent='Предварительный вид спереди, мм. Без монтажной раскладки зазоров, внутреннего каркаса и раскроя. Не для производства.';
+    if(model.receiverGeometry)note.textContent='Предварительные габариты полотен и ответных профилей, мм. Не монтажный чертёж и не раскрой.';
     root.append(note);
     const labels={gate:'Ворота',wicket:'Калитка',embeddedWicket:'Встроенная калитка'};
     const fmt=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1}).format(n);
@@ -87,6 +104,31 @@ function renderSwingDimensionSheet(root,modelSource){
       const p=document.createElement('p');p.dataset.swingOpening=o.kind;
       p.textContent=labels[o.kind]+': проём '+fmt(o.clearMm)+' мм · сумма ширин полотен '+fmt(o.leafWidthSumMm)+' мм · суммарная разница '+fmt(o.totalGapMm)+' мм';
       root.append(p);
+    }
+    if(model.receiverGeometry){
+      const g=model.receiverGeometry,block=document.createElement('div');block.dataset.swingReceivers='';
+      const heading=document.createElement('p');heading.textContent='Ответные профили · '+g.receivers.length+' шт. · '+fmt(g.receiverTotalMm)+' мм (включены в основной профиль)';block.append(heading);
+      for(const o of model.openings){
+        const parts=g.receivers.filter(x=>x.part===o.kind),p=parts[0]?.widthMm;
+        if(!p)continue;
+        const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+        svg.setAttribute('viewBox','0 0 360 112');svg.setAttribute('role','img');svg.setAttribute('aria-label','Номинальная схема проёма '+labels[o.kind]);svg.style.cssText='display:block;width:100%;height:auto;background:white';
+        const add=(tag,attrs,txt)=>{const n=document.createElementNS(svg.namespaceURI,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));if(txt!==undefined)n.textContent=txt;svg.append(n);return n};
+        const k=300/o.clearMm,x=n=>30+n*k;
+        const gap=o.kind==='gate'?20:10;
+        const spans=o.kind==='gate'?[['receiver',p],['leaf',g.leafWidthMm],['gap',gap],['leaf',g.leafWidthMm],['receiver',p]]:[['receiver',p],['leaf',g.wicketLeafWidthMm],['gap',gap],['receiver',p]];
+        let pos=0;
+        for(const [kind,width] of spans){
+          if(kind!=='gap')add('rect',{x:x(pos),y:25,width:width*k,height:48,fill:kind==='receiver'?'#d58a32':'#f5f5f5',stroke:'#20262d','stroke-width':kind==='receiver'?0.7:1.2,'data-receiver-part':kind==='receiver'?'yes':'no'});
+          if(kind==='leaf')add('text',{x:x(pos+width/2),y:54,'text-anchor':'middle','font-size':11,fill:'#000'},fmt(width));
+          pos+=width;
+        }
+        add('text',{x:180,y:15,'text-anchor':'middle','font-size':11,fill:'#000'},labels[o.kind]+' · '+fmt(o.clearMm)+' мм');
+        add('text',{x:180,y:91,'text-anchor':'middle','font-size':10,fill:'#000'},'2 × '+fmt(p)+' мм · '+(o.kind==='gate'?'стык ':'замок ')+fmt(gap)+' мм');
+        add('text',{x:180,y:105,'text-anchor':'middle','font-size':9,fill:'#000'},'Петли калитки условно слева · только ширина');
+        block.append(svg);
+      }
+      root.append(block);
     }
     // Default remains the accepted front view. A lightweight axonometric
     // view of the exact same dimensions needs no WebGL/network resources.
@@ -171,7 +213,7 @@ export function mountSwingFrameEditor(root,{draft,onDraft,onBack,onReset,onQuote
     '</div><div class="kd-product-grid" data-swing-gate>'+num('gateWidthMm','Проём ворот, мм')+num('gateHeightMm','Высота ворот, мм')+'</div>'+
     '<div class="kd-product-grid" data-swing-wicket>'+num('wicketWidthMm','Проём калитки, мм')+num('wicketHeightMm','Высота калитки, мм')+'</div><details data-swing-advanced><summary>Профиль и зазоры</summary><div class="kd-product-grid">'+
     '<label><span>Основной профиль</span><select data-swing-field="profile"><option value="40x25x2">40×25×2</option><option value="40x40x2">40×40×2</option><option value="60x40x2">60×40×2</option></select></label>'+
-    '<label><span>Зазоры</span><select data-swing-field="gapMode"><option value="sideClearance">По проёму: 60 / 40 мм</option><option value="excel">Из Excel: 20 / 10 мм</option></select></label>'+
+    '<label><span>Зазоры</span><select data-swing-field="gapMode"><option value="receiverV1">Ответные профили · утверждённые зазоры</option><option value="sideClearance">Прежняя схема: 60 / 40 мм</option><option value="excel">Из Excel: 20 / 10 мм</option></select></label>'+
     '<label><span>Схема диагонали</span><select data-swing-field="diagonal"><option value="40x25x2">По Excel / основной профиль</option><option value="25x25x1.5">25×25×1,5 (предварительно)</option></select></label>'+
     '</div></details><details data-swing-live-details><summary>Размерный чертёж · 2D / 3D</summary><div data-swing-live-sheet></div></details></div>'+
     '<div class="kd-v2-card"><h3>Комплектация</h3><div class="kd-product-checks">'+check('paint','Покраска')+check('hinges','Петли')+check('lock','Замок с ручками')+check('bolts','Засовы и штыри')+check('posts','Столбы 80×80×3')+'</div></div>'+
@@ -199,6 +241,7 @@ export function mountSwingFrameEditor(root,{draft,onDraft,onBack,onReset,onQuote
   const show=()=>{
     const p=swingFramePlan(state);currentPlan=p;
     const complete=state.product==='set'&&state.diagonal==='40x25x2';
+    const approved=state.gapMode===SWING_RECEIVER_MODE;
     const built=state.wicketType==='builtIn';
     root.querySelector('[data-swing-wicket-type]').hidden=!complete;
     root.querySelector('[data-swing-position]').hidden=built;
@@ -216,8 +259,10 @@ export function mountSwingFrameEditor(root,{draft,onDraft,onBack,onReset,onQuote
     root.querySelector('[data-swing-wicket]').hidden=state.product==='gate';
     root.querySelector('[data-swing-sketch]').innerHTML=p.errors.length?'<small role="status" style="color:#475569">Проверьте размеры — эскиз недоступен.</small>':diagram(swingDimensionModelFromPlan(p));
     if(liveDetails.open)renderLiveSheet();else liveSheet.replaceChildren();
-    root.querySelector('[data-swing-errors]').textContent=p.errors.join(' ')+(p.rearNeedsJoin?' Задняя закрывашка длиннее 6 м, требуется согласовать стыковку.':'');
+    root.querySelector('[data-swing-errors]').textContent=p.errors.join(' ')+(p.rearNeedsJoin?' Задняя закрывашка длиннее 6 м, требуется согласовать стыковку.':'')+(approved&&!p.errors.length?' Размеры по утверждённым зазорам. Цена и раскрой ещё не утверждены.':'');
+    const quoteButton=root.querySelector('[data-swing-demo-quote]');if(quoteButton)quoteButton.disabled=approved;
     root.querySelector('[data-swing-plan]').innerHTML=p.errors.length?'':p.leaves.map((l,i)=>'<div class="kd-product-row"><span>'+(l.kind==='gate'?'Створка ворот '+(i+1):l.kind==='embeddedWicket'?'Встроенная калитка':'Калитка')+'</span><b>'+fmt(l.width)+' × '+fmt(l.height)+' мм</b></div>').join('')+
+      (p.receiverGeometry?'<div class="kd-product-row" data-swing-receiver-summary><span>Ответные профили (уже в метраже трубы)</span><b>'+p.receiverGeometry.receivers.length+' шт. · '+fmt(p.receiverGeometry.receiverTotalMm/1000)+' м</b></div>':'')+
       p.materials.map(m=>'<div class="kd-product-row"><span>Труба '+m.profile.replaceAll('x','×')+'</span><b>'+fmt(m.mm/1000)+' м'+(m.stock?' · '+m.stock+' хл.':'')+'</b></div>').join('')+
       [['Петли',p.accessories.hinges],['Замок с ручками',p.accessories.lock],['Засовы/штыри, комплект',p.accessories.bolts],['Столбы 80×80×3',p.accessories.posts]].filter(([,v])=>v>0).map(([label,v])=>'<div class="kd-product-row"><span>'+label+'</span><b>'+v+'</b></div>').join('');
   };
