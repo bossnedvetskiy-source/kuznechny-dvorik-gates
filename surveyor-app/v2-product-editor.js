@@ -80,6 +80,11 @@ function slidingDimensionModelFromQuote(q){
  if(q.errors?.length||!q.geometry||!q.configuration||q.total===null)throw Error(q.errors?.join(' ')||'Проверьте размеры');
  const g=q.geometry,c=q.configuration,mm=n=>Math.round(n*1e9)/1e6;
  const m={version:1,unit:'mm',status:'preliminary',canReleaseProduction:false,installationVerified:false,openingMm:mm(c.width),inputHeightMm:mm(c.height),frameHeightMm:mm(g.hf),frameLengthMm:mm(g.full),tailMm:mm(g.tail),tailTopMm:mm(g.tailTop),beamLengthMm:mm(g.beam),tailShape:c.tail,centerPost:g.centerPost,innerSegmentsMm:g.innerSegments.map(s=>({x1:mm(s.x1),y1:mm(s.y1),x2:mm(s.x2),y2:mm(s.y2)})),wicket:q.wicket?.valid&&q.wicketQuote?{widthMm:mm(q.wicket.width),leftMm:mm(q.wicket.left),rightMm:mm(q.wicket.right),clearHeightMm:mm(q.wicketQuote.clearHeight)}:null};
+ // Separate the nominal frame envelope from the purchased stock beam.
+ m.beamHeightMm=m.inputHeightMm-m.frameHeightMm;
+ m.beamStockSurplusMm=m.beamLengthMm-m.frameLengthMm;
+ m.rollbackEnvelopeMm=m.frameLengthMm; // Geometric reference only, no site allowances.
+ if(Math.abs(m.beamHeightMm-60)>1e-6||m.beamStockSurplusMm<-1e-6)throw Error('Размеры направляющей не согласованы');
  if(![m.openingMm,m.inputHeightMm,m.frameHeightMm,m.frameLengthMm,m.tailMm,m.tailTopMm,m.beamLengthMm].every(n=>Number.isFinite(n)&&n>0)||Math.abs(m.openingMm+m.tailMm-m.frameLengthMm)>1e-6)throw Error('Габариты не согласованы');
  return m;
 }
@@ -90,9 +95,9 @@ function renderSlidingDimensionSheet(root,modelSource,compact=false){
  root.replaceChildren();
  try{
   const m=modelSource(),fmt=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3}).format(n);
-  const note=document.createElement('p');note.className='kd-v2-note';note.textContent='Предварительный эскиз, мм. Хвостовик условно слева. Не монтажный чертёж и не раскрой.';if(!compact)root.append(note);
+  const note=document.createElement('p');note.className='kd-v2-note';note.textContent='Предварительный эскиз, мм. Хвостовик условно слева. Направляющая показана по габариту рамы, без монтажных узлов. Не для производства.';if(!compact)root.append(note);
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox',compact?'0 0 440 164':'0 0 440 280');svg.setAttribute('role','img');svg.setAttribute('aria-label','Размерный эскиз откатных ворот');svg.dataset.slidingDimensionSvg='';svg.style.cssText='display:block;width:100%;height:auto;background:white;max-width:720px';
-  const scale=Math.min(326/m.frameLengthMm,(compact?90:160)/m.frameHeightMm),x0=(440-m.frameLengthMm*scale)/2-10,y0=compact?128:214,x=n=>x0+n*scale,y=n=>y0-n*scale;
+  const scale=Math.min(326/m.frameLengthMm,(compact?90:160)/m.inputHeightMm),x0=(440-m.frameLengthMm*scale)/2-10,y0=compact?128:214,x=n=>x0+n*scale,y=n=>y0-n*scale;
   const node=(tag,attrs,content)=>{const el=document.createElementNS(svg.namespaceURI,tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));if(content!==undefined)el.textContent=content;svg.append(el);return el};
   const line=(a,b,c,d,attrs={})=>node('line',{x1:x(a),y1:y(b),x2:x(c),y2:y(d),stroke:'#20262d','stroke-width':1.8,...attrs});
   const h=m.frameHeightMm,t=m.tailMm,f=m.frameLengthMm;
@@ -102,20 +107,22 @@ function renderSlidingDimensionSheet(root,modelSource,compact=false){
   if(m.tailShape==='square'){line(0,0,t,h);line(0,h,t,0)}
   if(m.centerPost)line(t+m.openingMm/2,0,t+m.openingMm/2,h);
   for(const s of m.innerSegmentsMm)line(t+s.x1,s.y1,t+s.x2,s.y2,{stroke:'#64748b','stroke-width':.9});
+  node('rect',{x:x(0),y:y(0),width:f*scale,height:m.beamHeightMm*scale,fill:'#64748b',stroke:'#20262d','stroke-width':.7,'data-sliding-beam-envelope':'','data-height-mm':m.beamHeightMm,'data-length-mm':f});
   const black={stroke:'#000','stroke-width':.85,fill:'none'};
   function dim(a,b,py,edge,label){const xa=x(a),xb=x(b);node('path',{d:'M'+xa+' '+edge+'V'+(py+5)+' M'+xb+' '+edge+'V'+(py+5)+' M'+xa+' '+py+'H'+xb+' M'+(xa-3)+' '+(py+3)+'l6 -6 M'+(xb-3)+' '+(py+3)+'l6 -6',...black});node('text',{x:(xa+xb)/2,y:py-6,'text-anchor':'middle','font-size':12,fill:'#000'},label)}
-  dim(t,f,y(h)-15,y(h)-2,fmt(m.openingMm));dim(0,f,y0+(compact?22:26),y0+3,fmt(f));
-  const dx=x(f)+20,ty=y(h),cy=(ty+y0)/2;
-  node('path',{d:'M'+(x(f)+3)+' '+ty+'H'+(dx+5)+' M'+(x(f)+3)+' '+y0+'H'+(dx+5)+' M'+dx+' '+ty+'V'+y0,...black});
-  node('text',{x:dx+13,y:cy,'text-anchor':'middle','font-size':12,fill:'#000',transform:'rotate(-90 '+(dx+13)+' '+cy+')'},fmt(h));root.append(svg);
+  dim(t,f,y(h)-15,y(h)-2,fmt(m.openingMm));dim(0,f,y0+(compact?22:26),y(-m.beamHeightMm)+3,fmt(f));
+  const dx=x(f)+20,ty=y(h),bottom=y(-m.beamHeightMm),cy=(ty+bottom)/2;
+  node('path',{d:'M'+(x(f)+3)+' '+ty+'H'+(dx+5)+' M'+(x(f)+3)+' '+bottom+'H'+(dx+5)+' M'+dx+' '+ty+'V'+bottom,...black});
+  node('text',{x:dx+13,y:cy,'text-anchor':'middle','font-size':12,fill:'#000',transform:'rotate(-90 '+(dx+13)+' '+cy+')'},fmt(m.inputHeightMm));root.append(svg);
   if(compact){
-   const label=document.createElement('small');label.style.color='#475569';label.textContent='Проём '+fmt(m.openingMm)+' мм · рама '+fmt(f)+' × '+fmt(h)+' мм · хвост '+fmt(t)+' мм. Хвост слева условно. Не монтажный чертёж.'+(m.wicket?' Синяя зона — границы калитки по ширине.':'');root.append(label);return;
+   const label=document.createElement('small');label.style.color='#475569';label.textContent='Проём '+fmt(m.openingMm)+' мм · рама '+fmt(f)+' × '+fmt(h)+' мм · хвост '+fmt(t)+' мм · общая высота '+fmt(m.inputHeightMm)+' мм. Хвост слева условно. Не монтажный чертёж.'+(m.wicket?' Синяя зона — границы калитки по ширине.':'');root.append(label);return;
   }
-  const rows=[['opening','Проём по расчёту',m.openingMm],['input-height','Введённая высота',m.inputHeightMm],['frame-height','Расчётная высота рамы',h],['tail','Хвостовик',t],['full','Полная длина рамы',f],['beam','Направляющая к закупке',m.beamLengthMm]];
+  const rows=[['opening','Проём по расчёту',m.openingMm],['input-height','Общая высота с балкой',m.inputHeightMm],['frame-height','Высота рамы без балки',h],['beam-height','Высота направляющей',m.beamHeightMm],['tail','Хвостовик',t],['full','Полная длина рамы',f],['beam','Направляющая к закупке',m.beamLengthMm],['rollback-envelope','Габарит полотна при откате (без запаса)',m.rollbackEnvelopeMm]];
+  if(m.beamStockSurplusMm>1e-6)rows.push(['beam-surplus','Разница длины балки и рамы (не раскрой)',m.beamStockSurplusMm]);
   if(m.tailShape==='triangle')rows.push(['tail-top','Верх хвостовика по формуле',m.tailTopMm]);
   if(m.wicket)rows.push(['wicket-width','Калитка · ширина',m.wicket.widthMm],['wicket-height','Калитка · расчётная высота',m.wicket.clearHeightMm],['wicket-left','От левого края полотна',m.wicket.leftMm],['wicket-right','До правого края полотна',m.wicket.rightMm]);
   for(const [key,label,value] of rows){const row=document.createElement('div');row.className='kd-product-row';row.dataset.slidingDimension=key;const name=document.createElement('span'),number=document.createElement('b');name.textContent=label;number.textContent=fmt(value)+' мм';row.append(name,number);root.append(row)}
-  const limits=document.createElement('p');limits.className='kd-v2-note';limits.textContent='Балка — закупочная длина. Монтажное положение балки, роликов, улавливателей и зона отката требуют согласования. Внутренние линии не являются сварочными стыками.'+(m.tailShape==='triangle'?' Внутренний подкос треугольного хвостовика не показан.':'')+(m.wicket?' Синяя зона — только горизонтальные границы калитки.':'');root.append(limits);
+  const limits=document.createElement('p');limits.className='kd-v2-note';limits.textContent='Направляющая на схеме условно под рамой; закупочная длина может отличаться. Габарит при откате не подтверждает наличие свободного места. Сторона отката, перекрытие проёма, монтажные зазоры, каретки и улавливатели требуют замера. Внутренние линии не являются сварочными стыками.'+(m.tailShape==='triangle'?' Внутренний подкос треугольного хвостовика не показан.':'')+(m.wicket?' Синяя зона — только горизонтальные границы калитки.':'');root.append(limits);
  }catch(error){const p=document.createElement('p');p.setAttribute('role','status');p.textContent='Эскиз недоступен: '+error.message;root.append(p)}
 }
 const money=n=>Number.isFinite(n)?new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0}).format(n)+' ₽':'—';
