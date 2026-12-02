@@ -54,7 +54,11 @@ test('new geometry cannot issue a price via old tariff policy',()=>{
 
 import {swingFramePlan,swingDimensionModel} from '../surveyor-app/v2-swing-frame.js';
 import {normalizeBasketDraft} from '../surveyor-app/v2-basket-input.js';
-import {basketMaterialQuantities} from '../surveyor-app/v2-material-quantities.js';
+// The basket projection imports the existing browser-only canopy modules.
+ // Provide their isolated namespace before the dynamic import in Node.
+ // No production browser code is changed, and no DOM behaviour is mocked.
+globalThis.window={};
+const {basketMaterialQuantities}=await import('../surveyor-app/v2-material-quantities.js');
 import {serialFrameParts} from './kd-private-serial-frame.mjs';
 for(const profile of ['40x25x2','60x40x2'])test(profile+' editor, saved projection and individual material plans',()=>{
  const draft=normalizeBasketDraft('frames',{profile,gapMode:SWING_RECEIVER_MODE});
