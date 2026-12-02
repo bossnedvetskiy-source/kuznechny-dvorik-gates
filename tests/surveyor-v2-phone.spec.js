@@ -542,3 +542,31 @@ test('serial purpose selects compatible profiles and persists universal gate and
  const stored=await page.evaluate(async()=>{const db=await new Promise((resolve,reject)=>{const q=indexedDB.open('kd-v2-phone-demo-v1');q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});const rows=await new Promise((resolve,reject)=>{const q=db.transaction('surveys').objectStore('surveys').getAll();q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});db.close();return JSON.stringify(rows);});
  expect(stored).toContain('serialConstructionV2');expect(stored).toContain('universal');expect(stored).toContain('40x20x2');expect(stored).toContain('"includeReceivers":false');
 });
+
+
+test('serial built-in wicket placement stays within one leaf and saves without a complete cut list',async({page})=>{
+ test.setTimeout(90000);
+ await page.goto('/kuznechny-dvorik-gates/kd-v2/');
+ await expect(page.locator('#loginForm button[type=submit]')).toBeEnabled({timeout:20000});
+ await page.locator('#loginInput').fill('zamer');await page.locator('#passwordInput').fill('1234');await page.locator('#loginForm button[type=submit]').click();
+ const home=page.locator('#v2HomeScreen');await expect(home).toBeVisible({timeout:20000});
+ await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="frames"]').click();
+ if(!await home.locator('[data-swing-advanced]').evaluate(el=>el.open))await home.locator('[data-swing-advanced]>summary').click();
+ await home.locator('[data-swing-field="gapMode"]').selectOption('serialConstructionV2');
+ await home.locator('[data-swing-field="wicketHeightMm"]').fill('1,6');
+ await home.locator('[data-swing-field="wicketType"]').selectOption('builtIn');
+ await home.locator('[data-swing-field="wicketSide"]').selectOption('right');
+ await home.locator('[data-swing-field="wicketPositionMode"]').selectOption('manual');
+ await home.locator('[data-swing-field="wicketOffsetMm"]').fill('0,15');
+ await expect(home.locator('[data-swing-live-leaf]')).toHaveCount(2);
+ await expect(home.locator('[data-swing-live-leaf="2"] [data-built-in-preview]')).toHaveCount(1);
+ await expect(home.locator('[data-built-in-pending]')).toContainText('Материал всей конструкции не рассчитан');
+ await home.locator('[data-swing-live-details]>summary').click();
+ await expect(home.locator('[data-built-in-zone]')).toHaveAttribute('data-left-mm','515');
+ await home.locator('[data-serial-cut-register]>summary').click();
+ await expect(home.locator('[data-serial-cut-register]')).toContainText('НЕПОЛНАЯ');
+ await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+ const dialog=page.locator('#surveyDetailsDialog');await expect(dialog).toBeVisible({timeout:20000});
+ const stored=await page.evaluate(async()=>{const db=await new Promise((resolve,reject)=>{const q=indexedDB.open('kd-v2-phone-demo-v1');q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});const rows=await new Promise((resolve,reject)=>{const q=db.transaction('surveys').objectStore('surveys').getAll();q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});db.close();return JSON.stringify(rows);});
+ expect(stored).toContain('"wicketSide":"right"');expect(stored).toContain('"wicketOffsetMm":150');expect(stored).toContain('"wicketType":"builtIn"');
+});

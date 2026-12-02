@@ -223,6 +223,18 @@ export function serialSwingCutRegister(input={}){
   if(g.rear?.bolts)pending.push({role:'rear-pins',reason:'Подтвердить состав штырей и запоров'});
   return {version:'serialCutRegisterV1',unit:'mm',status:'preliminary',rows,pending,kerfMm:SERIAL_SWING_KERF_MM,pieceAllowanceMm:null,endTrimMm:null,purchaseMm:null,canQuote:false,canReleaseProduction:false};
 }
+// Known subset only: retain both outer frames, external receivers, rear
+// supplies and the unaffected leaf. The affected leaf's internal members
+// are NOT reused or counted twice. No complete material totals are issued.
+export function serialBuiltInKnownRegister(input={}){
+  const placement=serialBuiltInWicketPlacement(input);
+  const base=serialSwingCutRegister({...input,product:'gate',wicketType:'separate'});
+  const affected=placement.leafIndex;
+  const rows=base.rows.filter(row=>row.leafIndex!==affected||row.role.startsWith('outer-'));
+  const pending=base.pending.filter(row=>row.leafIndex!==affected);
+  pending.push({role:'built-in-wicket',leafIndex:affected,reason:'Не рассчитаны две стойки, верхний узел, порог, полотно калитки, зазоры и замещаемые внутренние перемычки. Ведомость неполная.'});
+  return {...base,version:'serialBuiltInKnownRegisterV1',complete:false,rows,pending,purchaseMm:null,canQuote:false,canReleaseProduction:false};
+}
 export function simpleGateGeometry(input={}){
   const c={widthMm:3400,heightMm:1800,wicketWidthMm:1000,wicketHeightMm:1800,profile:'60x40x2',wicketType:'separate',gapMode:'excel',...input};
   const newMode=c.gapMode===SWING_RECEIVER_MODE;

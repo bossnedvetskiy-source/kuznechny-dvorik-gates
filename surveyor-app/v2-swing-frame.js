@@ -1,6 +1,6 @@
 import {formatMetres,parseMetres,dimensionInputAttrs,displayDimension,readDimension} from './v2-dimension-units.js';
 const METRE_FIELDS=["gateWidthMm","gateHeightMm","wicketWidthMm","wicketHeightMm","wicketOffsetMm"];
-import {simpleGateGeometry,simpleGateFill,simpleGateExtras,SWING_RECEIVER_MODE,SERIAL_SWING_CONSTRUCTION_VERSION,serialSwingNominalGeometry,serialSwingCutRegister,serialSwingInnerCutPreview,serialBuiltInWicketPlacement,serialSwingConstruction,swingReceiverDimensions} from './simple-gate-engine.js';
+import {simpleGateGeometry,simpleGateFill,simpleGateExtras,SWING_RECEIVER_MODE,SERIAL_SWING_CONSTRUCTION_VERSION,serialSwingNominalGeometry,serialSwingCutRegister,serialSwingInnerCutPreview,serialBuiltInWicketPlacement,serialBuiltInKnownRegister,serialSwingConstruction,swingReceiverDimensions} from './simple-gate-engine.js';
 import {calculatedSwingEnvelope} from './3d-gate-frame.js';
 // Serial unfilled swing frames. Dimensions are clear openings between posts.
 // Geometry/material estimate only. Never use illustrative lengths as a cut list.
@@ -33,7 +33,7 @@ export function swingFramePlan(input={}){
         const construction=serialSwingConstruction(input),receiverGeometry=swingReceiverDimensions({...input,product:'gate',wicketType:'separate'});
         // Do not infer the affected leaf's cut list or material total. Keep a
         // saveable preliminary placement, never a quote or production job.
-        return {errors:[],leaves:[{kind:'gate',width:placement.leafWidthMm,height:placement.leafHeightMm},{kind:'gate',width:placement.leafWidthMm,height:placement.leafHeightMm}],materials:[],builtInPlacement:placement,receiverGeometry,profileDepthMm:construction.outer.depthMm,total:null,quoteInput:null,rearNeedsJoin:false,configuration:state,paint:state.paint,
+        return {errors:[],leaves:[{kind:'gate',width:placement.leafWidthMm,height:placement.leafHeightMm},{kind:'gate',width:placement.leafWidthMm,height:placement.leafHeightMm}],materials:[],builtInPlacement:placement,cutRegister:serialBuiltInKnownRegister({...input,wicketOffsetMm:Number(state.wicketOffsetMm)}),receiverGeometry,profileDepthMm:construction.outer.depthMm,total:null,quoteInput:null,rearNeedsJoin:false,configuration:state,paint:state.paint,
           accessories:{hinges:state.hinges?6:0,lock:state.lock?1:0,bolts:state.bolts?1:0,posts:0}};
       }
       const g=serialSwingNominalGeometry(input),cutRegister=serialSwingCutRegister(input),innerCut=serialSwingInnerCutPreview(input);
@@ -108,7 +108,7 @@ function swingDimensionModelFromPlan(p){
   const openings=[];
   if(gates.length)openings.push({kind:'gate',clearMm:Number(c.gateWidthMm),leafWidthSumMm:gates.reduce((n,l)=>n+l.widthMm,0),totalGapMm:Number(c.gateWidthMm)-gates.reduce((n,l)=>n+l.widthMm,0)});
   if(wicket)openings.push({kind:wicket.kind,clearMm:Number(c.wicketWidthMm),leafWidthSumMm:wicket.widthMm,totalGapMm:Number(c.wicketWidthMm)-wicket.widthMm});
-  return {version:1,unit:'mm',status:'preliminary',canReleaseProduction:false,profile:c.profile,gapMode:c.gapMode,leaves,openings,...(p.receiverGeometry?{receiverGeometry:p.receiverGeometry}:{}),...(p.serialGeometry?{serialGeometry:p.serialGeometry,cutRegister:p.cutRegister}:{}),...(p.builtInPlacement?{builtInPlacement:p.builtInPlacement,profileDepthMm:p.profileDepthMm}:{})};
+  return {version:1,unit:'mm',status:'preliminary',canReleaseProduction:false,profile:c.profile,gapMode:c.gapMode,leaves,openings,...(p.receiverGeometry?{receiverGeometry:p.receiverGeometry}:{}),...(p.serialGeometry?{serialGeometry:p.serialGeometry,cutRegister:p.cutRegister}:{}),...(p.builtInPlacement?{builtInPlacement:p.builtInPlacement,profileDepthMm:p.profileDepthMm,cutRegister:p.cutRegister}:{})};
 }
 export function mountSwingDimensionSheet(root,input){
   renderSwingDimensionSheet(root,()=>swingDimensionModel(input));
@@ -236,8 +236,8 @@ function renderSwingDimensionSheet(root,modelSource){
     }
     if(model.cutRegister){
       const cut=model.cutRegister,details=document.createElement('details');details.dataset.serialCutRegister='';
-      const heading=document.createElement('summary');heading.textContent='Ведомость деталей · предварительно';details.append(heading);
-      const warning=document.createElement('p');warning.className='kd-v2-note';warning.textContent='НЕ ДЛЯ ПРОИЗВОДСТВА. Геометрические длины без припусков. Ширина реза '+fmt(cut.kerfMm)+' мм; закупка не рассчитана. Осевая длина диагонали — не длина заготовки.';details.append(warning);
+      const heading=document.createElement('summary');heading.textContent=cut.complete===false?'Ведомость известных деталей · НЕПОЛНАЯ':'Ведомость деталей · предварительно';details.append(heading);
+      const warning=document.createElement('p');warning.className='kd-v2-note';warning.textContent=(cut.complete===false?'НЕПОЛНАЯ ВЕДОМОСТЬ: не суммировать для закупки. ':'')+'НЕ ДЛЯ ПРОИЗВОДСТВА. Геометрические длины без припусков. Ширина реза '+fmt(cut.kerfMm)+' мм; закупка не рассчитана. Осевая длина диагонали — не длина заготовки.';details.append(warning);
       const names={'outer-vertical':'Стойка наружной рамы','outer-horizontal':'Горизонталь наружной рамы','inner-sideVertical':'Боковая стойка 20×20','inner-perimeterHorizontal':'Горизонталь контура 20×20','inner-middleHorizontal':'Цельная перемычка 20×20','inner-splitCentralVertical':'Половина центральной стойки','receiver':'Ответный профиль','brace-rail':'Цельная перемычка 40×20','brace-diagonal':'Половина диагонали','rear-closure':'Задняя закрывашка'};
       for(const row of cut.rows){
         const el=document.createElement('div');el.className='kd-product-row';el.dataset.serialCutRole=row.role;
