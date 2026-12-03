@@ -56,6 +56,18 @@ function project({kind,draft:d}){
  case 'canopy':{
   const p=checked(canopyPlan(d));
   for(const [i,m] of p.materials.entries())add('tube-'+i,m.name,'м',m.used,m.buy);
+  // Use only existing purchase quantities; no extra prices or cutting allowances.
+  const roof=p.roof;
+  if(roof.type==='Поликарбонат'){
+   add('roof-poly','Поликарбонат · закупочная длина','м',null,roof.buyMeters);
+   add('roof-connectors','Соединительные профили · закупочные хлысты','шт.',null,roof.connectors);
+   add('roof-end-profiles','Торцевые профили','шт.',null,roof.endProfiles);
+   add('roof-area','Площадь закупки кровли (справочно)','м²',null,roof.areaM2,true);
+  }else if(roof.type==='Профнастил'){
+   add('roof-sheets','Листы кровли · длина '+roof.partLengthMm+' мм','шт.',null,roof.totalParts);
+   add('roof-area','Площадь закупки кровли (справочно)','м²',null,roof.areaM2,true);
+   missing.push('Подтвердить единицу тарифа профнастила (лист или м²); площадь не тарифицируется повторно');
+  }
   missing.push('Подтвердить кровлю, крепёж, расходники, конструктив');break;
  }
  case 'artFences':{

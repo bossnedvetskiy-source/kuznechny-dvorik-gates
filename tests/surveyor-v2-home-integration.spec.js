@@ -2326,17 +2326,31 @@ test('material quantities retain source quantities and separate usage from purch
   const {basketMaterialQuantities}=await import('./v2-material-quantities.js');
   const {profileFencePlan}=await import('./v2-profile-fence.js');
   const {picketSitePlan}=await import('./v2-pickets.js');
+  const {canopyPlan}=await import('./v2-canopy.js');
+  const {purchaseScenarioCost}=await import('./v2-scenario-tariffs.js');
   const {readBasket}=await import('./v2-basket.js');
   const items=[{id:'f',kind:'frames',draft:{}},{id:'s',kind:'sliding',draft:{}},{id:'a',kind:'artGates',draft:{article:'Арт.6'}},{id:'b',kind:'artFences',draft:{count:3,supportMode:'new'}},{id:'p',kind:'pickets',draft:{}},{id:'r',kind:'profileFence',draft:{}},{id:'c',kind:'canopy',draft:{}}];
   const before=JSON.stringify(items),view=basketMaterialQuantities(items);
   const d=readBasket(items).find(r=>r.id==='p').draft,p=picketSitePlan(d.sides,d.corners).summary,f=profileFencePlan().plan;
-  return {view,unchanged:before===JSON.stringify(items),p:{front:p.front,back:p.back},f:{sheets:f.sheets,tube:f.tubeUsedM,stocks:f.tubeStocks}};
+  const roofs=['Поликарбонат','Профнастил','Без покрытия'].map(coverage=>{
+   const draft={coverage},plan=canopyPlan(draft).plan,line=basketMaterialQuantities([{id:'roof',kind:'canopy',draft}]).lines[0];
+   const area=line.rows.find(r=>r.key==='roof-area');
+   return {roof:plan.roof,tubeCount:plan.materials.length,line,areaCost:purchaseScenarioCost(area,100)};
+  });
+  return {view,roofs,unchanged:before===JSON.stringify(items),p:{front:p.front,back:p.back},f:{sheets:f.sheets,tube:f.tubeUsedM,stocks:f.tubeStocks}};
  });
  expect(r.unchanged).toBe(true);expect(r.view.lines).toHaveLength(7);
  const find=id=>r.view.lines.find(l=>l.id===id),get=(id,key)=>find(id).rows.find(r=>r.key===key);
  expect(get('p','front').used).toBe(r.p.front);expect(get('p','back').used).toBe(r.p.back);
  expect(get('r','sheets').buy).toBe(r.f.sheets);expect(get('r','rails').used).toBe(r.f.tube);expect(get('r','rails').buy).toBe(r.f.stocks*6);
- expect(find('c').rows).toHaveLength(4);expect(find('f').rows.length).toBeGreaterThan(0);
+ expect(find('c').rows).toHaveLength(8);expect(find('f').rows.length).toBeGreaterThan(0);
+ const [poly,sheet,bare]=r.roofs;
+ const row=(v,key)=>v.line.rows.find(r=>r.key===key);
+ expect(poly.line.rows).toHaveLength(poly.tubeCount+4);expect(row(poly,'roof-poly')).toMatchObject({unit:'м',used:null,buy:poly.roof.buyMeters,referenceOnly:false});
+ expect(row(poly,'roof-connectors').buy).toBe(poly.roof.connectors);expect(row(poly,'roof-end-profiles').buy).toBe(poly.roof.endProfiles);
+ expect(sheet.line.rows).toHaveLength(sheet.tubeCount+2);expect(row(sheet,'roof-sheets')).toMatchObject({unit:'шт.',used:null,buy:sheet.roof.totalParts,referenceOnly:false});
+ for(const v of [poly,sheet]){expect(row(v,'roof-area')).toMatchObject({unit:'м²',buy:v.roof.areaM2,referenceOnly:true});expect(v.areaCost).toBeNull();expect(v.line.complete).toBe(false)}
+ expect(bare.line.rows).toHaveLength(bare.tubeCount);expect(bare.line.rows.some(r=>r.key.startsWith('roof-'))).toBe(false);
  expect(find('s').rows).toEqual([]);expect(find('a').rows).toEqual([]);expect(find('b').missing.length).toBeGreaterThan(0);
  expect(r.view.lines.every(l=>!l.complete&&l.missing.length)).toBe(true);
  expect(r.view.canReleaseProduction).toBe(false);
