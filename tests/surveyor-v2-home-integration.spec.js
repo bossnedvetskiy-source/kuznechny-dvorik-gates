@@ -3023,7 +3023,7 @@ test('sliding rollback measurement survives offline basket editing without chang
   const old=normalizeBasketDraft('sliding',{}),base=slidingQuoteMm(old);
   const variants=[{rollbackSide:'left',rollbackFreeMm:0},{rollbackSide:'right',rollbackFreeMm:'6000'},{rollbackSide:'right'},{rollbackSide:'left',rollbackFreeMm:7000}];
   const measurements=variants.map(v=>{const q=slidingQuoteMm(v);return {same:q.total===base.total&&JSON.stringify(q.configuration)===JSON.stringify(base.configuration),site:q.siteMeasurement}});
-  const invalid=[{rollbackSide:'unknown',rollbackFreeMm:100},{rollbackSide:'right',rollbackFreeMm:-1},{rollbackSide:'left',rollbackFreeMm:'invalid'},{rollbackSide:'bad'}].map(v=>slidingQuoteMm(v).total);
+  const invalid=[{rollbackSide:'unknown',rollbackFreeMm:100},{rollbackSide:'right',rollbackFreeMm:-1},{rollbackSide:'left',rollbackFreeMm:'invalid'},{rollbackSide:'bad'},{rollbackSide:'left',rollbackFreeMm:[]},{rollbackSide:'right',rollbackFreeMm:null}].map(v=>slidingQuoteMm(v).total);
   const row={id:'qa-slide',kind:'sliding',draft:{rollbackSide:'left',rollbackFreeMm:0}};
   const proposal=prepareProposal([row]);const snapshot=buildSlidingCalculation(row.draft,'qa-slide');
   return {old,measurements,invalid,details:Object.fromEntries(proposal.lines[0].details),release:proposal.canReleaseProduction,price:proposal.totalRub,snapshot:snapshot.payload.configuration};
@@ -3032,7 +3032,7 @@ test('sliding rollback measurement survives offline basket editing without chang
  expect(contract.measurements.every(x=>x.same)).toBe(true);
  expect(contract.measurements.map(x=>x.site.status)).toEqual(['short','nominalFits','distanceUnknown','nominalFits']);
  expect(contract.measurements.every(x=>x.site.installationVerified===false)).toBe(true);
- expect(contract.invalid).toEqual([null,null,null,null]);
+ expect(contract.invalid).toEqual([null,null,null,null,null,null]);
  expect(contract.details['Свободно от края проёма']).toBe('0 м');expect(contract.release).toBe(false);expect(contract.price).toBeNull();
  expect(contract.snapshot.rollbackSide).toBe('left');expect(contract.snapshot.rollbackFreeMm).toBe(0);
  await expect.poll(()=>page.evaluate(async()=>Boolean((await navigator.serviceWorker.getRegistration('./'))?.active)),{timeout:20000}).toBe(true);

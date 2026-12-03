@@ -30,7 +30,7 @@ export const SLIDING_ROLLBACK_LABELS=Object.freeze({unknown:'Не определ
 export function slidingRollbackMeasurement(input={},nominalMm=null){
  const side=Object.hasOwn(input,'rollbackSide')?input.rollbackSide:'unknown',raw=Object.hasOwn(input,'rollbackFreeMm')?input.rollbackFreeMm:'';
  if(typeof side!=='string'||!Object.hasOwn(SLIDING_ROLLBACK_LABELS,side))throw Error('Выберите сторону отката');
- if(raw!==''&&(!finiteNumber(raw)||typeof raw==='string'&&!/^\d+$/.test(raw)||!Number.isSafeInteger(Number(raw))||Number(raw)<0))throw Error('Укажите свободное место с точностью до 0,001 м');
+ if(raw!==''&&(!['string','number'].includes(typeof raw)||!finiteNumber(raw)||typeof raw==='string'&&!/^\d+$/.test(raw)||!Number.isSafeInteger(Number(raw))||Number(raw)<0))throw Error('Укажите свободное место с точностью до 0,001 м');
  if(side==='unknown'&&raw!=='')throw Error('Укажите сторону измеренного отката');
  const freeMm=raw===''?null:Number(raw);
  const status=side==='unknown'?'directionUnknown':freeMm===null?'distanceUnknown':nominalMm===null?'geometryUnknown':freeMm<nominalMm?'short':'nominalFits';
@@ -77,7 +77,7 @@ export function buildSlidingCalculation(input,id,now=new Date().toISOString()){
   if(q.siteMeasurement.side!=='unknown'){config.rollbackSide=q.siteMeasurement.side;if(q.siteMeasurement.freeMm!==null)config.rollbackFreeMm=q.siteMeasurement.freeMm;}
   const names={prof:'Профнастил',vertical:'Вертикальный евроштакетник',horizontal:'Горизонтальный евроштакетник',jalousie:'Каркас под жалюзи'};
   return {id,type:'sliding',title:'Откатные ворота',total:q.total,
-    summary:(config.builtInWicket?'Встроенная калитка '+config.builtInWidth+' м · ':'')+names[config.frame]+' · '+config.width+' × '+config.height+' м · '+(config.tail==='square'?'квадратный':'треугольный')+' хвостовик',
+    summary:(config.builtInWicket?'Встроенная калитка '+config.builtInWidth+' м · ':'')+names[config.frame]+' · '+config.width+' × '+config.height+' м · '+(config.tail==='square'?'квадратный':'треугольный')+' хвостовик'+(q.siteMeasurement.side==='unknown'?'':' · откат '+SLIDING_ROLLBACK_LABELS[q.siteMeasurement.side].toLowerCase()+(q.siteMeasurement.freeMm===null?'':' · свободно '+measuredMetres(q.siteMeasurement.freeMm)+' м')),
     createdAt:now,updatedAt:now,payload:{category:'sliding-gates',productTitle:'Откатные ворота',total:q.total,deliveryPending:false,configuration:config}};
 }
 // Customer-safe quantities from the same geometry used by the retail engine.
