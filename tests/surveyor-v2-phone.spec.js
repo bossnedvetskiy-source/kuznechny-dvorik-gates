@@ -586,3 +586,43 @@ test('serial built-in wicket placement stays within one leaf and saves without a
  await expect(home.locator('[data-swing-field="wicketOffsetMm"]')).toHaveValue('0.15');
  await expect(home.locator('[data-swing-live-leaf="2"] [data-built-in-preview]')).toHaveCount(1);
 });
+
+
+// QA-01: use actual element hit-testing, not Playwright's automatic scrolling
+// to the CTA, which can hide the original fixed-nav overlap.
+test('frame editor primary action stays above fixed navigation at phone and desktop widths',async({page})=>{
+ test.setTimeout(90000);
+ await page.goto('/kuznechny-dvorik-gates/kd-v2/');
+ await expect(page.locator('#loginForm button[type=submit]')).toBeEnabled({timeout:20000});
+ await page.locator('#loginInput').fill('zamer');await page.locator('#passwordInput').fill('1234');await page.locator('#loginForm button[type=submit]').click();
+ const home=page.locator('#v2HomeScreen');await expect(home).toBeVisible({timeout:20000});
+ await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="frames"]').click();
+ const add=home.locator('[data-basket-add]');
+ for(const [width,height] of [[320,640],[390,844],[430,932],[768,1024],[1363,936]]){
+  await page.setViewportSize({width,height});
+  await expect.poll(()=>page.evaluate(()=>{
+   const nav=document.querySelector('#mainView .bottom-nav');
+   return Math.abs(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--kd-v2-nav-height'))-Math.ceil(nav.getBoundingClientRect().height));
+  })).toBe(0);
+  // Check intermediate scrolling and the end of the editor. No automatic
+  // scrolling of the CTA before verifying that its center receives the hit.
+  for(const fraction of [0.25,0.65,1]){
+   await page.evaluate(f=>{
+    const sc=document.scrollingElement;sc.scrollTop=(sc.scrollHeight-sc.clientHeight)*f;
+   },fraction);
+   await expect.poll(()=>add.evaluate(button=>{
+    const r=button.getBoundingClientRect(),nav=document.querySelector('#mainView .bottom-nav').getBoundingClientRect();
+    const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+    return r.top>=0&&r.bottom<=nav.top+1&&!!hit&&button.contains(hit);
+   }),{message:'Unobstructed primary action at '+width+'px, scroll '+fraction}).toBe(true);
+  }
+ }
+ await page.setViewportSize({width:390,height:844});
+ await add.focus();await expect(add).toBeFocused();
+ await expect.poll(()=>add.evaluate(button=>{
+  const r=button.getBoundingClientRect(),nav=document.querySelector('#mainView .bottom-nav').getBoundingClientRect();
+  return r.top>=0&&r.bottom<=nav.top+1;
+ })).toBe(true);
+ await add.press('Enter');
+ await expect(home.locator('[data-basket-line]')).toHaveCount(1);
+});

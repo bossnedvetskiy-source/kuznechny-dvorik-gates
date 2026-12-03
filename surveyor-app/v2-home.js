@@ -36,6 +36,16 @@ export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTarg
   const oldNav=Array.from(bottom.children);
   oldNav.forEach(btn=>btn.classList.add('kd-v2-legacy-nav'));
   root.classList.add('kd-v2-local');
+  // The actual fixed navigation height includes wrapping and the device safe area.
+  // Reserve this space for sticky editor actions and keyboard-driven scrolling.
+  function syncBottomNavHeight(){
+    const height=Math.ceil(bottom.getBoundingClientRect().height);
+    if(height>0)root.style.setProperty('--kd-v2-nav-height',height+'px');
+  }
+  const bottomNavObserver=typeof ResizeObserver==='function'?new ResizeObserver(syncBottomNavHeight):null;
+  bottomNavObserver?.observe(bottom);
+  window.addEventListener('resize',syncBottomNavHeight);
+  syncBottomNavHeight();
   let currentScreen='v2Home';
   let catalogOpen=false,objectMode=false;
   let productOpen=false, productDraft=null, swingDraft=null, artDraft=null, artFenceDraft=null,picketDraft=null,profileFenceDraft=null,canopyDraft=null;
@@ -391,7 +401,9 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
 #v2HomeScreen .kd-v2-catalog-grid b{display:block;font-size:14px;line-height:1.25}
 #v2HomeScreen .kd-v2-catalog-grid small{margin-top:3px;font-size:12px;font-weight:400}
 @media(min-width:700px){#v2HomeScreen .kd-v2-catalog-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
-#v2HomeScreen .kd-v2-editor-actions{position:sticky;bottom:0;z-index:5;background:var(--vbg);padding:8px 0 4px;border-top:1px solid var(--vline)}
+html.kd-v2-local{scroll-padding-bottom:calc(var(--kd-v2-nav-height,calc(86px + env(safe-area-inset-bottom,0px))) + 8px)}
+.kd-v2-local #mainView{padding-bottom:max(86px,var(--kd-v2-nav-height,calc(86px + env(safe-area-inset-bottom,0px))))}
+#v2HomeScreen .kd-v2-editor-actions{position:sticky;bottom:var(--kd-v2-nav-height,calc(86px + env(safe-area-inset-bottom,0px)));z-index:5;background:var(--vbg);padding:8px 0 4px;border-top:1px solid var(--vline)}
 #v2HomeScreen .kd-v2-editor-actions .kd-v2-action{margin:0;min-height:48px!important}
 #v2HomeScreen [data-basket-lines]{display:grid;gap:8px}
 #v2HomeScreen [data-basket-line] p{margin:4px 0;font-size:14px}
@@ -687,6 +699,7 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
       });
       bottom.append(nav);navNodes.push(nav);
     }
+    syncBottomNavHeight();
     if(focusedTarget)navNodes.find(n=>n.dataset.screen===focusedTarget)?.focus({preventScroll:true});
   }
   // Same-document Back handling only for this opt-in v2 workspace.
@@ -764,5 +777,5 @@ html.kd-v2-local[data-kd-theme=light]{--kd-bg:#f3f5f8;--kd-card:#fff;--kd-soft:#
     basket=restored;sitePlacements=nextPlacements;basketId=id;basketClientId=clientId;basketBaseUpdatedAt=baseUpdatedAt;pendingEdit=null;editId=null;editDraft=null;objectMode=true;
     if(!persistBasket()){({basket,basketId,basketClientId,basketBaseUpdatedAt,pendingEdit,editId,editDraft,objectMode,sitePlacements}=previous);return false}
     if(target)return editBasketItem(target.itemId,target);
-    openBasket();return true},destroy(){removeBackGuard();if(topBrand)topBrand.textContent=originalBrand;saveProductDraft(null);saveSwingDraft(null);for(const kind of recoveryKinds)persistRecovery(kind,null);basket=[];sitePlacements=[];pendingEdit=null;editId=null;editDraft=null;persistBasket();host.remove();globalTheme.remove();navNodes.forEach(n=>n.remove());oldNav.forEach(btn=>btn.classList.remove('kd-v2-legacy-nav'));root.classList.remove('kd-v2-local');delete root.dataset.kdTheme;}};
+    openBasket();return true},destroy(){removeBackGuard();bottomNavObserver?.disconnect();window.removeEventListener('resize',syncBottomNavHeight);root.style.removeProperty('--kd-v2-nav-height');if(topBrand)topBrand.textContent=originalBrand;saveProductDraft(null);saveSwingDraft(null);for(const kind of recoveryKinds)persistRecovery(kind,null);basket=[];sitePlacements=[];pendingEdit=null;editId=null;editDraft=null;persistBasket();host.remove();globalTheme.remove();navNodes.forEach(n=>n.remove());oldNav.forEach(btn=>btn.classList.remove('kd-v2-legacy-nav'));root.classList.remove('kd-v2-local');delete root.dataset.kdTheme;}};
 }
