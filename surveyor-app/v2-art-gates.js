@@ -1,8 +1,8 @@
-import {formatMetres,parseMetres,dimensionInputAttrs,displayDimension,readDimension} from './v2-dimension-units.js';
+import {formatMetres,parseMetres,dimensionInputAttrs,displayDimension,readDimension,measuredMetres,measuredSize} from './v2-dimension-units.js';
 const METRE_FIELDS=["gateWidthMm","gateHeightMm","wicketWidthMm","wicketHeightMm"];
 // Read-only snapshot of the active repository catalog (prices.js 18b0bf225ae115e0c77f7a5b9d77c9a900b4c054).
 // Standard prices are historical UI fallback values, never authoritative live quotes.
-// No raw costs or formula inputs are copied. Image filenames are checked against the git tree.
+// No raw costs or formula inputs are copied. Gallery order synchronized with catalog-images.js on 03.12.2026.
 export const ART_GATE_SOURCE_DATE='2026-09-01';
 export const ART_GATE_STANDARD=Object.freeze({gateWidthMm:3400,gateHeightMm:1800,wicketWidthMm:1000,wicketHeightMm:1800});
 export const ART_GATE_CATALOG=Object.freeze([
@@ -19,8 +19,8 @@ export const ART_GATE_CATALOG=Object.freeze([
     "article": "Арт.18",
     "standardSnapshotRub": 59800,
     "images": [
-      "art-18-1.webp",
       "art-18-2.webp",
+      "art-18-1.webp",
       "art-18-3.webp"
     ]
   },
@@ -46,8 +46,8 @@ export const ART_GATE_CATALOG=Object.freeze([
     "article": "Арт.15",
     "standardSnapshotRub": 75400,
     "images": [
-      "art-15-1.webp",
       "art-15-2.webp",
+      "art-15-1.webp",
       "art-15-3.webp"
     ]
   },
@@ -81,17 +81,17 @@ export const ART_GATE_CATALOG=Object.freeze([
     "article": "Арт.22-2",
     "standardSnapshotRub": 80400,
     "images": [
-      "art-22-2-2.webp",
-      "art-22-2-3.webp"
+      "art-22-2-3.webp",
+      "art-22-2-2.webp"
     ]
   },
   {
     "article": "Арт.21",
     "standardSnapshotRub": 81600,
     "images": [
-      "art-21-1.webp",
       "art-21-2.webp",
-      "art-21-3.webp"
+      "art-21-3.webp",
+      "art-21-1.webp"
     ]
   },
   {
@@ -106,8 +106,8 @@ export const ART_GATE_CATALOG=Object.freeze([
     "article": "Арт.14",
     "standardSnapshotRub": 82500,
     "images": [
-      "art-14-1.webp",
       "art-14-2.webp",
+      "art-14-1.webp",
       "art-14-3.webp"
     ]
   },
@@ -133,17 +133,17 @@ export const ART_GATE_CATALOG=Object.freeze([
     "article": "Арт.1",
     "standardSnapshotRub": 87200,
     "images": [
+      "art-1-3.webp",
       "art-1-1.webp",
-      "art-1-2.webp",
-      "art-1-3.webp"
+      "art-1-2.webp"
     ]
   },
   {
     "article": "Арт.12",
     "standardSnapshotRub": 88400,
     "images": [
-      "art-12-1.webp",
       "art-12-2.webp",
+      "art-12-1.webp",
       "art-12-3.webp"
     ]
   },
@@ -151,8 +151,8 @@ export const ART_GATE_CATALOG=Object.freeze([
     "article": "Арт.32",
     "standardSnapshotRub": 89700,
     "images": [
-      "art-32-1.webp",
       "art-32-2.webp",
+      "art-32-1.webp",
       "art-32-3.webp"
     ]
   },
@@ -160,9 +160,9 @@ export const ART_GATE_CATALOG=Object.freeze([
     "article": "Арт.17С",
     "standardSnapshotRub": 90000,
     "images": [
+      "art-17s-3.webp",
       "art-17s-1.webp",
-      "art-17s-2.webp",
-      "art-17s-3.webp"
+      "art-17s-2.webp"
     ]
   },
   {
@@ -185,27 +185,27 @@ export const ART_GATE_CATALOG=Object.freeze([
     "article": "Арт.46",
     "standardSnapshotRub": 90800,
     "images": [
+      "art-46-3.webp",
       "art-46-1.webp",
-      "art-46-2.webp",
-      "art-46-3.webp"
+      "art-46-2.webp"
     ]
   },
   {
     "article": "Арт.27",
     "standardSnapshotRub": 91500,
     "images": [
+      "art-27-3.webp",
       "art-27-1.webp",
-      "art-27-2.webp",
-      "art-27-3.webp"
+      "art-27-2.webp"
     ]
   },
   {
     "article": "Арт.8",
     "standardSnapshotRub": 92600,
     "images": [
+      "art-8-3.webp",
       "art-8-1.webp",
-      "art-8-2.webp",
-      "art-8-3.webp"
+      "art-8-2.webp"
     ]
   },
   {
@@ -252,8 +252,8 @@ export const ART_GATE_CATALOG=Object.freeze([
     "article": "Арт.10",
     "standardSnapshotRub": 97600,
     "images": [
-      "art-10-1.webp",
       "art-10-2.webp",
+      "art-10-1.webp",
       "art-10-3.webp"
     ]
   },
@@ -261,9 +261,9 @@ export const ART_GATE_CATALOG=Object.freeze([
     "article": "Арт.35",
     "standardSnapshotRub": 98000,
     "images": [
+      "art-35-3.webp",
       "art-35-1.webp",
-      "art-35-2.webp",
-      "art-35-3.webp"
+      "art-35-2.webp"
     ]
   },
   {
@@ -328,9 +328,9 @@ export const ART_GATE_CATALOG=Object.freeze([
     "article": "Арт.5",
     "standardSnapshotRub": 155500,
     "images": [
-      "art-5-1.webp",
+      "art-5-3.webp",
       "art-5-2.webp",
-      "art-5-3.webp"
+      "art-5-1.webp"
     ]
   }
 ].map(r=>Object.freeze({...r,images:Object.freeze(r.images)})));
@@ -346,7 +346,7 @@ export function artGateRequest(article,dimensions={},options={}){
  const request={article};
  for(const [key,[min,max]] of Object.entries(ART_LIMITS)){
   const raw=dimensions[key]??ART_GATE_STANDARD[key],v=Number(raw);
-  if((typeof raw!=='string'&&typeof raw!=='number')||String(raw).trim()===''||!Number.isSafeInteger(v)||v<min||v>max)throw Error('Проверьте размеры: '+min+'–'+max+' мм');
+  if((typeof raw!=='string'&&typeof raw!=='number')||String(raw).trim()===''||!Number.isSafeInteger(v)||v<min||v>max)throw Error('Проверьте размеры: '+measuredMetres(min)+'–'+measuredMetres(max)+' м');
   request[key]=v;
  }
  for(const key of ['installation','posts']){
@@ -374,7 +374,7 @@ export function artGateVerifiedQuote(request,reply){
 export function buildArtGateCalculation(request,reply,id,now=new Date().toISOString()){
  const q=artGateVerifiedQuote(request,reply),c=q.configuration;
  return {id,type:'artGate',title:'Кованые ворота · '+q.article,total:q.prices.total,
-   summary:q.article+' · ворота '+c.gateWidthMm+' × '+c.gateHeightMm+' мм · калитка '+c.wicketWidthMm+' × '+c.wicketHeightMm+' мм',
+   summary:q.article+' · ворота '+measuredSize(c.gateWidthMm,c.gateHeightMm)+' · калитка '+measuredSize(c.wicketWidthMm,c.wicketHeightMm),
    createdAt:now,updatedAt:now,payload:{category:'artGate',article:q.article,configuration:c,prices:q.prices,deliveryPending:true,tariffRevision:q.tariffRevision,calculatedAt:q.calculatedAt}};
 }
 

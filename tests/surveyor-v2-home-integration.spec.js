@@ -800,7 +800,8 @@ test('forged fence measures sections and shared supports without inventing a cat
  await expect(field('heightMm')).toHaveValue('1.7');
  await field('count').fill('5');
  await field('supportMode').selectOption('new');
- await expect(plan).toContainText('5480');
+ await expect(plan).toContainText('5,48');
+ await expect(home.locator('[data-art-fence-sketch] svg')).toContainText('Показано 4 из 5 секц.');
  await expect(plan).toContainText('8,5');
  await expect(plan.locator('.kd-product-row').filter({hasText:'Новых столбов'})).toContainText('6');
  await field('supportMode').selectOption('mixed');
@@ -1728,9 +1729,9 @@ test('stage 3 forged dimensions retain exact catalogue identity and known suppor
   await home.locator('[data-art-fence-field="supportMode"]').selectOption('new');
   await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
   const dialog=page.locator('#surveyDetailsDialog'),gate=dialog.locator('[data-art-kind="artGates"]'),fence=dialog.locator('[data-art-kind="artFences"]');
-  await gate.locator('summary').click();await expect(gate.locator('[data-art-envelope="Ворота"]')).toContainText('3 851');
+  await gate.locator('summary').click();await expect(gate.locator('[data-art-envelope="Ворота"]')).toContainText('3,851');
   await expect(gate).toContainText('Арт.6');await expect(gate).toContainText('Не для производства');
-  await fence.locator('summary').click();await expect(fence.locator('[data-art-dimension="outer"]')).toContainText('4 070');
+  await fence.locator('summary').click();await expect(fence.locator('[data-art-dimension="outer"]')).toContainText('4,07 м');
   await expect(dialog.locator('[data-saved-basket-line]')).toHaveCount(2);
   await dialog.locator('[data-restore-basket]').click();await home.locator('[data-basket-edit]').last().click();
   await home.locator('[data-art-fence-field="supportMode"]').selectOption('existing');
@@ -2027,8 +2028,8 @@ test('stage 3 live Art dimensions follow editor input offline without creating s
   await home.locator('[data-v2-action="catalog"]').click();
   await home.locator('[data-v2-action="artGates"]').click();await home.locator('[data-art-article="Арт.6"]').click();
   const gate=home.locator('[data-art-live-details]'),gateSheet=gate.locator('[data-art-live-sheet]'),gateWidth=home.locator('[data-art-field="gateWidthMm"]');
-  await gate.locator('summary').click();await expect(gateSheet.locator('[data-art-envelope="Ворота"]')).toContainText('3 400');
-  await gateWidth.fill('3.851');await expect(gateSheet.locator('[data-art-envelope="Ворота"]')).toContainText('3 851');
+  await gate.locator('summary').click();await expect(gateSheet.locator('[data-art-envelope="Ворота"]')).toContainText('3,4 × 1,8 м');
+  await gateWidth.fill('3.851');await expect(gateSheet.locator('[data-art-envelope="Ворота"]')).toContainText('3,851');
   await expect(gateSheet).toContainText('Не для производства');await expect(gateSheet.locator('img')).toHaveCount(0);
   await gateWidth.fill('0');await expect(gateSheet.locator('svg')).toHaveCount(0);await expect(gateSheet).toContainText('Эскиз недоступен');
   await gateWidth.fill('3.851');await home.locator('[data-art-back]').click();await home.locator('[data-v2-action="artFences"]').click();
@@ -2037,7 +2038,7 @@ test('stage 3 live Art dimensions follow editor input offline without creating s
   await expect(sheet.locator('[data-art-dimension="outer"]')).toContainText('Нужны размеры готовых опор');
   await expect(home.locator('[data-art-fence-sketch] svg')).toHaveAttribute('aria-label',/расположение готовых опор неизвестно/);
   await expect(sheet.locator('svg')).toHaveCount(1);await field('supportMode').selectOption('new');
-  await expect(sheet.locator('[data-art-dimension="outer"]')).toContainText('4 070');await expect(sheet.locator('svg')).toHaveCount(2);
+  await expect(sheet.locator('[data-art-dimension="outer"]')).toContainText('4,07 м');await expect(sheet.locator('svg')).toHaveCount(2);
   await field('supportMode').selectOption('mixed');await field('manualNewPosts').fill('1');
   await expect(sheet.locator('svg')).toHaveCount(1);await expect(sheet.locator('[data-art-dimension="outer"]')).toContainText('Нужны размеры готовых опор');
   await field('count').fill('0');await expect(sheet.locator('svg')).toHaveCount(0);await expect(home.locator('[data-art-fence-sketch] svg')).toHaveCount(0);
