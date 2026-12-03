@@ -2971,7 +2971,7 @@ test('measured sizes use metres in basket and proposal without altering millimet
   const line=basketLine('frames',input),proposal=prepareProposal([{id:'qa-frame',kind:'frames',draft:input}]);
   return {summary:line.summary,details:proposal.lines[0].details,source:line.draft,price:proposal.totalRub,release:proposal.canReleaseProduction};
  });
- expect(result.summary).toBe('Ворота 3,651 × 1,8 м · Калитка 0,95 × 1,8 м');
+ expect(result.summary).toBe('Ворота 3,651 × 1,8 м · отдельная калитка 0,95 × 1,8 м');
  expect(result.details).toContainEqual(['Ворота','3,651 × 1,8 м']);
  expect(result.source.gateWidthMm).toBe(3651);expect(result.source.wicketWidthMm).toBe(950);
  expect(result.price).toBeNull();expect(result.release).toBe(false);
