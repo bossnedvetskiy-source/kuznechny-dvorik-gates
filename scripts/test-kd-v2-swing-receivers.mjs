@@ -402,9 +402,19 @@ test('built-in dimensions return specific metre diagnostics without inventing pr
  assert.match(legacy.fieldErrors.wicketHeightMm,/1,8 м/);
 });
 
-import {basketLine} from '../surveyor-app/v2-basket.js';
-
-test('frame basket distinguishes separate, legacy built-in and serial built-in placement',()=>{
+// The basket imports the public canopy browser engines as side effects.
+// Provide their expected namespace only while importing; do not mock any
+// calculation, or alter the application to make a Node test pass.
+test('frame basket distinguishes separate, legacy built-in and serial built-in placement',async()=>{
+ const originalWindow=Object.getOwnPropertyDescriptor(globalThis,'window');
+ let basketLine;
+ try{
+  Object.defineProperty(globalThis,'window',{value:{},configurable:true,writable:true});
+  ({basketLine}=await import('../surveyor-app/v2-basket.js'));
+ }finally{
+  if(originalWindow)Object.defineProperty(globalThis,'window',originalWindow);
+  else delete globalThis.window;
+ }
  const separate=basketLine('frames',{});assert.match(separate.summary,/отдельная калитка/);
  const legacy=basketLine('frames',{wicketType:'builtIn'});assert.match(legacy.summary,/встроенная калитка/);assert.doesNotMatch(legacy.summary,/правая створка|левая створка/);
  const d={gapMode:'serialConstructionV2',purpose:'sheet',profile:'60x40x2',wicketType:'builtIn',wicketSide:'right',wicketPositionMode:'manual',wicketOffsetMm:150,wicketHeightMm:1800};
