@@ -356,3 +356,32 @@ test('serial built-in draft keeps two gate leaves and blocks complete material a
  assert.deepEqual(plan.errors,[]);assert.equal(plan.leaves.length,2);assert.equal(model.openings.length,1);assert.equal(model.openings[0].kind,'gate');assert.equal(plan.builtInPlacement.wicketSide,wicketSide);assert.equal(plan.builtInPlacement.offsetMm,100);assert.deepEqual(plan.materials,[]);assert.equal(plan.quoteInput,null);assert.equal(plan.accessories.hinges,6);assert.equal(plan.accessories.lock,1);assert.equal(model.canReleaseProduction,false);assert.equal(model.cutRegister.complete,false);assert.equal(model.cutRegister.purchaseMm,null);assert.ok(model.cutRegister.rows.every(x=>x.leafIndex!==model.builtInPlacement.leafIndex||x.role.startsWith('outer-')));
  }
 });
+
+
+test('full height 60x40 built-in wicket retains existing top and threshold and three independent inner zones',()=>{
+ for(const purpose of ['sheet','single','chess'])for(const wicketSide of ['left','right'])for(const includeReceivers of [false,true]){
+  const draft=normalizeBasketDraft('frames',{gapMode:'serialConstructionV2',purpose,profile:'60x40x2',includeReceivers,wicketType:'builtIn',wicketSide,wicketHeightMm:1800,wicketWidthMm:1000});
+  const p=swingFramePlan(draft),m=swingDimensionModel(draft),t=p.builtInPlacement.topology;
+  assert.deepEqual(p.errors,[]);assert.equal(p.builtInPlacement.heightMode,'fullHeight');
+  assert.equal(p.leaves.length,2);assert.equal(m.openings.length,1);
+  assert.deepEqual(t,m.builtInPlacement.topology);
+  assert.deepEqual(t.jambs,{profile:'60x40x2',count:2,lengthMm:null});
+  assert.equal(t.door.profile,'60x40x2');assert.equal(t.door.heightMm,null);
+  assert.equal(t.topBoundary,'existingGateOuterTop');assert.equal(t.bottomThreshold,'existingGateOuterBottom');
+  assert.equal(t.extraTopMemberCount,0);assert.equal(t.extraThresholdCount,0);
+  assert.deepEqual(t.zones.map(z=>z.id),['leftFixed','wicketDoor','rightFixed']);
+  assert.ok(t.zones.every(z=>z.innerProfile==='20x20x1.5'&&z.separatePerimeter&&z.independentMiddleHorizontal&&z.lengthMm===null));
+  assert.equal(t.fixedMiddleAcrossOpening,false);assert.equal(t.complete,false);
+  assert.equal(p.builtInPlacement.doorHeightMm,null);assert.equal(p.builtInPlacement.clearOpeningMm,null);
+  assert.equal(p.cutRegister.rows.filter(x=>x.role.startsWith('outer-')).reduce((n,x)=>n+x.count,0),8);
+  assert.ok(p.cutRegister.rows.every(x=>x.leafIndex!==m.builtInPlacement.leafIndex||x.role.startsWith('outer-')));
+  assert.equal(p.cutRegister.complete,false);assert.equal(p.cutRegister.purchaseMm,null);assert.equal(p.quoteInput,null);assert.equal(m.canReleaseProduction,false);
+  const shorter=swingFramePlan({...draft,wicketHeightMm:1600});assert.deepEqual(shorter.errors,[]);assert.equal(shorter.builtInPlacement.topology,null);
+  assert.ok(swingFramePlan({...draft,wicketHeightMm:1801}).errors.length);
+ }
+ for(const [purpose,profile] of [['sheet','40x25x2'],['universal','40x20x2'],['louver','60x40x2']]){
+  const draft=normalizeBasketDraft('frames',{gapMode:'serialConstructionV2',purpose,profile,includeReceivers:purpose!=='universal',wicketType:'builtIn',wicketHeightMm:1800});
+  assert.ok(swingFramePlan(draft).errors.length);
+  const shorter=swingFramePlan({...draft,wicketHeightMm:1600});assert.deepEqual(shorter.errors,[]);assert.equal(shorter.builtInPlacement.topology,null);
+ }
+});

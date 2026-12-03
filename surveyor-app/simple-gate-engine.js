@@ -63,11 +63,25 @@ export function serialBuiltInWicketPlacement(input={}){
   // Outer frame must remain continuous. This is only an envelope test,
   // not proof that the jambs, threshold, locks or welding fit.
   const inside=w-2*face;
-  if(wicketWidthMm>inside||wicketHeightMm>h-2*face)throw Error('Запрошенная зона калитки не помещается внутри рамы створки');
+  // For the confirmed 60x40 framed variant only, equal requested heights
+  // denote the full-height arrangement, NOT the manufactured wicket height.
+  const fullHeightSupported=construction.profile==='60x40x2'&&construction.inner?.profile==='20x20x1.5';
+  const fullHeight=fullHeightSupported&&wicketHeightMm===h;
+  if(wicketWidthMm>inside||(!fullHeight&&wicketHeightMm>h-2*face))throw Error('Запрошенная зона калитки не помещается внутри рамы створки');
+  // Structural topology is known; fabrication coordinates and lengths are not.
+  const topology=fullHeight?{
+    version:'serialBuiltInFullHeight60V1',
+    jambs:{profile:'60x40x2',count:2,lengthMm:null},
+    door:{profile:'60x40x2',widthMm:null,heightMm:null},
+    topBoundary:'existingGateOuterTop',bottomThreshold:'existingGateOuterBottom',
+    extraTopMemberCount:0,extraThresholdCount:0,
+    zones:['leftFixed','wicketDoor','rightFixed'].map(id=>({id,innerProfile:'20x20x1.5',separatePerimeter:true,independentMiddleHorizontal:true,lengthMm:null})),
+    fixedMiddleAcrossOpening:false,complete:false
+  }:null;
   const offset=wicketPositionMode==='center'?(w-wicketWidthMm)/2:wicketOffsetMm;
   if(offset<face||offset+wicketWidthMm>w-face)throw Error('Зона калитки выходит за внутренние границы створки');
   const left=wicketSide==='left'?offset:w-offset-wicketWidthMm;
-  return {version:'serialBuiltInPlacementV1',unit:'mm',status:'preliminary',wicketSide,wicketPositionMode,offsetReference:'outerHingeSide',leafIndex:wicketSide==='left'?1:2,leafWidthMm:w,leafHeightMm:h,requestedWidthMm:wicketWidthMm,requestedHeightMm:wicketHeightMm,offsetMm:offset,leftMm:left,rightMm:w-left-wicketWidthMm,gateReceiverCount:gate.receivers.length,gateReceiverTotalMm:gate.receiverTotalMm,clearOpeningMm:null,doorWidthMm:null,doorHeightMm:null,verticalPositionMm:null,cutRegister:null,canQuote:false,canReleaseProduction:false};
+  return {version:'serialBuiltInPlacementV1',unit:'mm',status:'preliminary',wicketSide,wicketPositionMode,offsetReference:'outerHingeSide',leafIndex:wicketSide==='left'?1:2,leafWidthMm:w,leafHeightMm:h,requestedWidthMm:wicketWidthMm,requestedHeightMm:wicketHeightMm,heightMode:fullHeight?'fullHeight':'preliminary',topology,offsetMm:offset,leftMm:left,rightMm:w-left-wicketWidthMm,gateReceiverCount:gate.receivers.length,gateReceiverTotalMm:gate.receiverTotalMm,clearOpeningMm:null,doorWidthMm:null,doorHeightMm:null,verticalPositionMm:null,cutRegister:null,canQuote:false,canReleaseProduction:false};
 }
 export function serialSwingNominalGeometry(input={}){
   const construction=serialSwingConstruction(input);
@@ -232,7 +246,7 @@ export function serialBuiltInKnownRegister(input={}){
   const affected=placement.leafIndex;
   const rows=base.rows.filter(row=>row.leafIndex!==affected||row.role.startsWith('outer-'));
   const pending=base.pending.filter(row=>row.leafIndex!==affected);
-  pending.push({role:'built-in-wicket',leafIndex:affected,reason:'Не рассчитаны две стойки, верхний узел, порог, полотно калитки, зазоры и замещаемые внутренние перемычки. Ведомость неполная.'});
+  pending.push({role:'built-in-wicket',leafIndex:affected,reason:placement.topology?'Схема на всю высоту: верхняя труба и порог уже входят в наружную раму. Длины двух стоек, полотна, трёх зон 20×20 и зазоры не рассчитаны. Ведомость неполная.':'Не рассчитаны две стойки, верхний узел, порог, полотно калитки, зазоры и замещаемые внутренние перемычки. Ведомость неполная.'});
   return {...base,version:'serialBuiltInKnownRegisterV1',complete:false,rows,pending,purchaseMm:null,canQuote:false,canReleaseProduction:false};
 }
 export function simpleGateGeometry(input={}){

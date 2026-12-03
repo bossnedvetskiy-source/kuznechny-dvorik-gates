@@ -121,7 +121,7 @@ function renderSwingDimensionSheet(root,modelSource){
     const note=document.createElement('p');note.className='kd-v2-note';note.textContent='Предварительный вид спереди, мм. Без монтажной раскладки зазоров, внутреннего каркаса и раскроя. Не для производства.';
     if(model.receiverGeometry)note.textContent='Предварительные габариты полотен и ответных профилей, мм. Не монтажный чертёж и не раскрой.';
     if(model.serialGeometry)note.textContent='Согласованная схема конструкции, размеры в мм. Допуски и полный раскрой ещё не проверены. НЕ ДЛЯ ПРОИЗВОДСТВА.';
-    if(model.builtInPlacement)note.textContent='Предварительное положение калитки. Высота, порог, стойки и зазоры узла требуют подтверждения. Не для производства.';
+    if(model.builtInPlacement)note.textContent=model.builtInPlacement.topology?'Калитка на всю высоту: верх и порог — трубы створки; три независимые зоны 20×20. Точные размеры полотна, стоек и зазоров не рассчитаны. Не для производства.':'Предварительное положение калитки. Высота, порог, стойки и зазоры узла требуют подтверждения. Не для производства.';
     root.append(note);
     const labels={gate:'Ворота',wicket:'Калитка',embeddedWicket:'Встроенная калитка'};
     const fmt=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1}).format(n);
@@ -354,7 +354,7 @@ export function mountSwingFrameEditor(root,{draft,onDraft,onBack,onReset,onQuote
     const quoteButton=root.querySelector('[data-swing-demo-quote]');if(quoteButton)quoteButton.disabled=approved;
     root.querySelector('[data-swing-plan]').innerHTML=p.errors.length?'':p.leaves.map((l,i)=>'<div class="kd-product-row"><span>'+(l.kind==='gate'?'Створка ворот '+(i+1):l.kind==='embeddedWicket'?'Встроенная калитка':'Калитка')+'</span><b>'+fmt(l.width)+' × '+fmt(l.height)+' мм</b></div>').join('')+
       (p.receiverGeometry?'<div class="kd-product-row" data-swing-receiver-summary><span>Ответные профили</span><b>'+(p.receiverGeometry.includeReceivers?p.receiverGeometry.receivers.length+' шт. · '+fmt(p.receiverGeometry.receiverTotalMm/1000)+' м (включены)':'Не входят · полотна увеличены')+'</b></div>':'')+
-      (p.builtInPlacement?'<div class="kd-v2-note" data-built-in-pending>Калитка: '+(p.builtInPlacement.wicketSide==='left'?'левая':'правая')+' створка · отступ '+fmt(p.builtInPlacement.offsetMm)+' мм. Материал всей конструкции не рассчитан: необходимо согласовать стойки, порог и зазоры встроенной калитки.</div>':'')+
+      (p.builtInPlacement?'<div class="kd-v2-note" data-built-in-pending>Калитка: '+(p.builtInPlacement.wicketSide==='left'?'левая':'правая')+' створка · отступ '+fmt(p.builtInPlacement.offsetMm)+' мм. '+(p.builtInPlacement.topology?'На всю высоту: верх и порог — трубы створки. Три независимые зоны 20×20. Материал всей конструкции не рассчитан: необходимы точные размеры стоек, полотна и зазоров.':'Материал всей конструкции не рассчитан: необходимо согласовать стойки, порог и зазоры встроенной калитки.')+'</div>':'')+
       p.materials.map(m=>'<div class="kd-product-row"><span>'+(m.role?m.role+' · ':'Труба ')+m.profile.replaceAll('x','×')+'</span><b>'+fmt(m.mm/1000)+' м'+(m.nominal?' · номинально':m.stock?' · '+m.stock+' хл.':'')+'</b></div>').join('')+
       (p.receiverGeometry&&state.product!=='wicket'?'<div class="kd-product-row" data-swing-rear-summary><span>Задняя закрывашка 40×20</span><b>'+(state.includeRearClosure?'Входит':'Не входит')+'</b></div>':'')+
       (p.receiverGeometry?'<div class="kd-product-row" data-swing-paint-summary><span>Покраска</span><b>'+(p.paint?'Входит':'Не входит')+'</b></div>':'')+
