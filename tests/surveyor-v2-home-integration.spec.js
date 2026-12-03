@@ -267,7 +267,7 @@ test('v2 customer quick calculation uses existing sliding engine without creatin
   await expect(editor.locator('[data-product-total]')).toContainText('₽');
   await editor.locator('[data-product-field="widthMm"]').fill('4.2');
   await expect(editor.locator('[data-product-total]')).not.toHaveText(original);
-  await expect(editor.locator('[data-product-sketch] small')).toContainText('Проём 4 200 мм');
+  await expect(editor.locator('[data-product-sketch] small')).toContainText('Проём 4,2 м · рама 6 × 1,94 м · хвост 1,8 м');
   await home.getByRole('button',{name:'Переключить тему'}).click();
   await expect(editor.locator('[data-product-field="widthMm"]')).toHaveValue('4.2');
   await editor.locator('[data-product-field="widthMm"]').fill('0.499');
