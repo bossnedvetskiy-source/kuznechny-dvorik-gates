@@ -568,5 +568,21 @@ test('serial built-in wicket placement stays within one leaf and saves without a
  await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
  const dialog=page.locator('#surveyDetailsDialog');await expect(dialog).toBeVisible({timeout:20000});
  const stored=await page.evaluate(async()=>{const db=await new Promise((resolve,reject)=>{const q=indexedDB.open('kd-v2-phone-demo-v1');q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});const rows=await new Promise((resolve,reject)=>{const q=db.transaction('surveys').objectStore('surveys').getAll();q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});db.close();return JSON.stringify(rows);});
- expect(stored).toContain('"wicketSide":"right"');expect(stored).toContain('"wicketOffsetMm":150');expect(stored).toContain('"wicketType":"builtIn"');
+ // Basket input deliberately preserves numeric strings as well as numbers.
+ const saved=JSON.parse(stored);
+ expect(saved).toHaveLength(1);
+ const items=saved[0].configuration.basketDraft.items;
+ expect(items).toHaveLength(1);
+ expect(items[0].kind).toBe('frames');
+ const draft=items[0].draft;
+ expect(draft.wicketSide).toBe('right');
+ expect(draft.wicketPositionMode).toBe('manual');
+ expect(draft.wicketType).toBe('builtIn');
+ expect([150,'150']).toContain(draft.wicketOffsetMm);
+ await dialog.locator('[data-restore-basket]').click();
+ await home.locator('[data-basket-edit]').first().click();
+ await expect(home.locator('[data-swing-field="wicketSide"]')).toHaveValue('right');
+ await expect(home.locator('[data-swing-field="wicketPositionMode"]')).toHaveValue('manual');
+ await expect(home.locator('[data-swing-field="wicketOffsetMm"]')).toHaveValue('0.15');
+ await expect(home.locator('[data-swing-live-leaf="2"] [data-built-in-preview]')).toHaveCount(1);
 });
