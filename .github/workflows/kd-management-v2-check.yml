@@ -4,6 +4,13 @@ on:
   push:
     branches: [feature/kd-management-v2]
   workflow_dispatch:
+    inputs:
+      scope:
+        description: 'Full regression or targeted phone checks (not release eligible)'
+        type: choice
+        options: [full, phone]
+        default: full
+        required: true
 
 permissions:
   contents: read
@@ -17,10 +24,31 @@ jobs:
     if: github.ref == 'refs/heads/feature/kd-management-v2'
     # Playwright 1.55 does not support ubuntu26.04-x64.
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 20
+    outputs:
+      scope: ${{ steps.scope.outputs.scope }}
+      groups: ${{ steps.scope.outputs.groups }}
     env:
       DEV_SURVEYOR_API_URL: ''
     steps:
+      - name: Select regression scope (full by default)
+        id: scope
+        env:
+          REQUESTED_SCOPE: ${{ inputs.scope || 'full' }}
+          HEAD_MESSAGE: ${{ github.event.head_commit.message || '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          scope="$REQUESTED_SCOPE"
+          if [[ "$GITHUB_EVENT_NAME" == push && "$HEAD_MESSAGE" == *'[kd-phone-check]'* ]]; then scope=phone; fi
+          case "$scope" in
+            full) groups='["integration","phone","other"]' ;;
+            phone) groups='["phone"]' ;;
+            *) exit 1 ;;
+          esac
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
+          echo "groups=$groups" >> "$GITHUB_OUTPUT"
+          echo "### Regression scope: $scope (only full is release eligible)" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
@@ -110,6 +138,9 @@ jobs:
           Local test login: admin / 1234 or zamer / 1234.
           Use a separate browser profile; the test does not sync to the business database.
           EOF
+      - name: Verify exact browser test coverage before distributing
+        if: success() && steps.isolation.outcome == 'success'
+        run: node scripts/kd-v2-ci-scope.mjs verify
       - name: Store isolated static preview (no deployment)
         if: (success() || failure()) && steps.isolation.outcome == 'success'
         uses: actions/upload-artifact@v4
@@ -119,15 +150,56 @@ jobs:
           if-no-files-found: error
           retention-days: 5
           compression-level: 1
+
+  browser:
+    name: Browser / ${{ matrix.group }}
+    needs: baseline
+    if: github.ref == 'refs/heads/feature/kd-management-v2' && needs.baseline.result == 'success'
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        group: ${{ fromJSON(needs.baseline.outputs.groups) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      DEV_SURVEYOR_API_URL: ''
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --include=dev --no-audit --no-fund
+      - name: Normalize local browser assets
+        run: |
+          if [ ! -s node_modules/xlsx/dist/xlsx.full.min.js ]; then
+            mkdir -p node_modules/xlsx/dist
+            cp node_modules/xlsx/xlsx.js node_modules/xlsx/dist/xlsx.full.min.js
+          fi
+      - uses: actions/download-artifact@v4
+        with:
+          name: kd-management-v2-preview
+          path: _site
+      - name: Verify exact SHA and isolated preview
+        run: |
+          set -euo pipefail
+          test "$(cat _site/KD-V2-BUILD-SHA.txt)" = "$GITHUB_SHA"
+          test -z "$DEV_SURVEYOR_API_URL"
+          test ! -e _site/backend
+          test ! -e _site/local-api.php
       - name: Cache Playwright Chromium
-        if: (success() || failure()) && steps.isolation.outcome == 'success'
+        if: success()
+        id: browser_cache
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
       - name: Install Chromium
         id: chromium
-        if: (success() || failure()) && steps.isolation.outcome == 'success'
+        if: success()
         env:
           PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT: '120000'
         shell: bash
@@ -141,37 +213,46 @@ jobs:
             if [[ "$attempt" -lt 3 ]]; then sleep 10; fi
           done
           exit 1
-      - name: Verify new shell prototype separately
-        if: (success() || failure()) && steps.chromium.outcome == 'success' && steps.js_syntax.outcome == 'success'
-        run: npx playwright test tests/surveyor-v2-shell-preview.spec.js --workers=1
-      - name: Verify local authenticated v2 home separately
-        if: (success() || failure()) && steps.chromium.outcome == 'success' && steps.js_syntax.outcome == 'success'
-        run: npx playwright test tests/surveyor-v2-home-integration.spec.js --workers=1
-      - name: Verify isolated phone copy
-        if: (success() || failure()) && steps.chromium.outcome == 'success' && steps.js_syntax.outcome == 'success'
-        run: npx playwright test tests/surveyor-v2-phone.spec.js --workers=1
+      - name: Run assigned browser tests exactly once
+        if: success()
+        env:
+          KD_TEST_GROUP: ${{ matrix.group }}
+        run: node scripts/kd-v2-ci-scope.mjs run "$KD_TEST_GROUP"
       - name: Diagnose gate return in isolation (three independent runs)
-        if: (success() || failure()) && steps.chromium.outcome == 'success' && steps.js_syntax.outcome == 'success' && contains(github.event.head_commit.message, '[bridge-diagnostic]')
+        if: (success() || failure()) && steps.chromium.outcome == 'success' && matrix.group == 'other' && contains(github.event.head_commit.message, '[bridge-diagnostic]')
         run: npx playwright test tests/surveyor-dev-calculator-bridge.spec.js -g 'gate calculator result returns into the same survey card' --workers=1 --repeat-each=3 --retries=0
       - name: Compare gate return without service worker (diagnostic only)
-        if: (success() || failure()) && steps.chromium.outcome == 'success' && steps.js_syntax.outcome == 'success' && contains(github.event.head_commit.message, '[bridge-diagnostic]')
+        if: (success() || failure()) && steps.chromium.outcome == 'success' && matrix.group == 'other' && contains(github.event.head_commit.message, '[bridge-diagnostic]')
         env:
           KD_BRIDGE_NO_SW: '1'
         run: npx playwright test tests/surveyor-dev-calculator-bridge.spec.js -g 'gate calculator result returns into the same survey card' --workers=1 --repeat-each=3 --retries=0
-      - name: Run mobile, offline, roles and all surveyor browser tests
-        if: (success() || failure()) && steps.chromium.outcome == 'success' && steps.js_syntax.outcome == 'success' && !contains(github.event.head_commit.message, '[v2-focused]')
-        run: npx playwright test tests/surveyor-*.spec.js tests/dev-pwa.spec.js --workers=2
       - name: Verify published DEV order numbering (explicit diagnostic only)
-        if: (success() || failure()) && steps.chromium.outcome == 'success' && contains(github.event.head_commit.message, '[live-number-audit]')
+        if: (success() || failure()) && steps.chromium.outcome == 'success' && matrix.group == 'other' && contains(github.event.head_commit.message, '[live-number-audit]')
         run: npx playwright test tests/kd-v2-live-numbering.spec.js --workers=1 --retries=0
       - name: Verify published DEV CRM and management projections (explicit diagnostic only)
-        if: (success() || failure()) && steps.chromium.outcome == 'success' && contains(github.event.head_commit.message, '[live-crm-audit]')
+        if: (success() || failure()) && steps.chromium.outcome == 'success' && matrix.group == 'other' && contains(github.event.head_commit.message, '[live-crm-audit]')
         run: npx playwright test tests/kd-v2-live-crm.spec.js --workers=1 --retries=0
       - name: Save failure traces and local test results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: kd-management-v2-test-results
+          name: kd-management-v2-test-results-${{ matrix.group }}
           path: test-results/
           if-no-files-found: ignore
           retention-days: 5
+  full-regression:
+    name: Full regression gate (release evidence)
+    if: always() && github.ref == 'refs/heads/feature/kd-management-v2' && needs.baseline.outputs.scope == 'full'
+    needs: [baseline, browser]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require all mandatory groups and preparation
+        env:
+          PREPARATION: ${{ needs.baseline.result }}
+          BROWSER: ${{ needs.browser.result }}
+        run: |
+          set -euo pipefail
+          test "$PREPARATION" = success
+          test "$BROWSER" = success
+          echo "Full regression passed for $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
