@@ -661,3 +661,29 @@ test('full height built-in wicket drawing shows three symbolic zones and the sam
  await home.locator('[data-swing-field="wicketHeightMm"]').fill('1,6');
  await expect(home.locator('[data-built-in-topology]')).toHaveCount(0);
 });
+
+
+test('built-in field errors identify the actual dimension and saved line describes placement',async({page})=>{
+ test.setTimeout(90000);
+ await page.goto('/kuznechny-dvorik-gates/kd-v2/');
+ await expect(page.locator('#loginForm button[type=submit]')).toBeEnabled({timeout:20000});
+ await page.locator('#loginInput').fill('zamer');await page.locator('#passwordInput').fill('1234');await page.locator('#loginForm button[type=submit]').click();
+ const home=page.locator('#v2HomeScreen');await expect(home).toBeVisible({timeout:20000});
+ await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="frames"]').click();
+ if(!await home.locator('[data-swing-advanced]').evaluate(el=>el.open))await home.locator('[data-swing-advanced]>summary').click();
+ await home.locator('[data-swing-field="gapMode"]').selectOption('serialConstructionV2');
+ await home.locator('[data-swing-field="purpose"]').selectOption('chess');
+ await home.locator('[data-swing-field="wicketType"]').selectOption('builtIn');
+ await home.locator('[data-swing-field="wicketSide"]').selectOption('right');
+ await home.locator('[data-swing-field="wicketPositionMode"]').selectOption('manual');
+ await home.locator('[data-swing-field="wicketOffsetMm"]').fill('0,15');
+ const width=home.locator('[data-swing-field="wicketWidthMm"]'),height=home.locator('[data-swing-field="wicketHeightMm"]'),offset=home.locator('[data-swing-field="wicketOffsetMm"]');
+ await width.fill('1,7');await expect(width).toHaveAttribute('aria-invalid','true');await expect(home.locator('[data-swing-field-error="wicketWidthMm"]')).toContainText('1,57 м');
+ await width.fill('1');await expect(width).not.toHaveAttribute('aria-invalid','true');
+ await height.fill('1,81');await expect(height).toHaveAttribute('aria-invalid','true');await expect(home.locator('[data-swing-field-error="wicketHeightMm"]')).toContainText('1,72 м');
+ await height.fill('1,8');await expect(height).not.toHaveAttribute('aria-invalid','true');
+ await offset.fill('0,7');await expect(offset).toHaveAttribute('aria-invalid','true');await expect(home.locator('[data-swing-field-error="wicketOffsetMm"]')).toContainText('0,04–0,61 м');
+ await offset.fill('0,15');await expect(offset).not.toHaveAttribute('aria-invalid','true');
+ await home.locator('[data-basket-add]').click();
+ const line=home.locator('[data-basket-line]');await expect(line).toHaveCount(1);await expect(line).toContainText('встроенная калитка');await expect(line).toContainText('правая створка');await expect(line).toContainText('0,15 м');
+});

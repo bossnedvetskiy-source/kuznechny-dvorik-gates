@@ -52,6 +52,11 @@ export function serialSwingConstruction(input={}){
 // manufactured door or clear opening between installed wicket posts.
 // The selected leaf is viewed from the front; manual offset is measured
 // from its outer hinge-side edge, independently of receiver supply.
+// Field-specific diagnostics; never change accepted geometry just to improve copy.
+const builtInMetres=n=>String(n/1000).replace('.',',');
+function builtInFieldError(field,message){
+  const error=new Error(message);error.field=field;return error;
+}
 export function serialBuiltInWicketPlacement(input={}){
   const {product='set',wicketType='builtIn',wicketSide='left',wicketPositionMode='center',wicketOffsetMm=0,wicketWidthMm,wicketHeightMm}=input;
   if(product!=='set'||wicketType!=='builtIn'||!['left','right'].includes(wicketSide)||!['center','manual'].includes(wicketPositionMode))throw Error('Выберите створку и расположение встроенной калитки');
@@ -59,7 +64,9 @@ export function serialBuiltInWicketPlacement(input={}){
   const gate=swingReceiverDimensions({...input,product:'gate',wicketType:'separate',...(construction.bracing?{includeReceivers:false}:{})});
   const w=gate.leafWidthMm,h=input.heightMm,face=construction.outer.faceMm;
   const valid=n=>Number.isSafeInteger(n)&&n>0;
-  if(!valid(wicketWidthMm)||!valid(wicketHeightMm)||!Number.isSafeInteger(wicketOffsetMm)||wicketOffsetMm<0)throw Error('Проверьте размеры и отступ калитки');
+  if(!valid(wicketWidthMm))throw builtInFieldError('wicketWidthMm','Введите положительную ширину калитки с точностью до 0,001 м.');
+  if(!valid(wicketHeightMm))throw builtInFieldError('wicketHeightMm','Введите положительную высоту калитки с точностью до 0,001 м.');
+  if(!Number.isSafeInteger(wicketOffsetMm)||wicketOffsetMm<0)throw builtInFieldError('wicketOffsetMm','Введите неотрицательный отступ с точностью до 0,001 м.');
   // Outer frame must remain continuous. This is only an envelope test,
   // not proof that the jambs, threshold, locks or welding fit.
   const inside=w-2*face;
@@ -67,7 +74,8 @@ export function serialBuiltInWicketPlacement(input={}){
   // denote the full-height arrangement, NOT the manufactured wicket height.
   const fullHeightSupported=construction.profile==='60x40x2'&&construction.inner?.profile==='20x20x1.5';
   const fullHeight=fullHeightSupported&&wicketHeightMm===h;
-  if(wicketWidthMm>inside||(!fullHeight&&wicketHeightMm>h-2*face))throw Error('Запрошенная зона калитки не помещается внутри рамы створки');
+  if(wicketWidthMm>inside)throw builtInFieldError('wicketWidthMm','Уменьшите запрошенную ширину калитки до '+builtInMetres(Math.floor(inside))+' м или меньше. Это граница зоны внутри створки, не размер полотна.');
+  if(!fullHeight&&wicketHeightMm>h-2*face)throw builtInFieldError('wicketHeightMm','Уменьшите запрошенную высоту до '+builtInMetres(h-2*face)+' м или меньше.'+(fullHeightSupported?' Для варианта на всю высоту введите '+builtInMetres(h)+' м.':' Полноразмерный узел для этого профиля пока не согласован.'));
   // Structural topology is known; fabrication coordinates and lengths are not.
   const topology=fullHeight?{
     version:'serialBuiltInFullHeight60V1',
@@ -79,7 +87,7 @@ export function serialBuiltInWicketPlacement(input={}){
     fixedMiddleAcrossOpening:false,complete:false
   }:null;
   const offset=wicketPositionMode==='center'?(w-wicketWidthMm)/2:wicketOffsetMm;
-  if(offset<face||offset+wicketWidthMm>w-face)throw Error('Зона калитки выходит за внутренние границы створки');
+  if(offset<face||offset+wicketWidthMm>w-face)throw builtInFieldError('wicketOffsetMm','Допустимый отступ зоны от края со стороны петель: '+builtInMetres(face)+'–'+builtInMetres(Math.floor(w-face-wicketWidthMm))+' м. Измените отступ или ширину калитки.');
   const left=wicketSide==='left'?offset:w-offset-wicketWidthMm;
   return {version:'serialBuiltInPlacementV1',unit:'mm',status:'preliminary',wicketSide,wicketPositionMode,offsetReference:'outerHingeSide',leafIndex:wicketSide==='left'?1:2,leafWidthMm:w,leafHeightMm:h,requestedWidthMm:wicketWidthMm,requestedHeightMm:wicketHeightMm,heightMode:fullHeight?'fullHeight':'preliminary',topology,offsetMm:offset,leftMm:left,rightMm:w-left-wicketWidthMm,gateReceiverCount:gate.receivers.length,gateReceiverTotalMm:gate.receiverTotalMm,clearOpeningMm:null,doorWidthMm:null,doorHeightMm:null,verticalPositionMm:null,cutRegister:null,canQuote:false,canReleaseProduction:false};
 }
@@ -262,7 +270,9 @@ export function simpleGateGeometry(input={}){
   for(const v of [W,H,K,Q])if(!Number.isSafeInteger(v)||v<=0||v>6000)throw Error('Допустимы целые размеры от 1 до 6000 мм');
   if(!['60x40x2','40x40x2','40x25x2'].includes(c.profile)||!['separate','builtIn'].includes(c.wicketType)||!['excel','sideClearance',SWING_RECEIVER_MODE].includes(c.gapMode))throw Error('Неизвестная конфигурация');
   const built=c.wicketType==='builtIn',small=c.profile==='40x25x2',w=approved?(approved.leafWidthMm??1665):(W-(c.gapMode==='excel'?20:60))/2,k=approved?(approved.wicketLeafWidthMm??940):K-(c.gapMode==='excel'?10:40),side=(w-K)/2,top=H-Q;
-  if(w<=0||k<=0||built&&(side<=0||top<0))throw Error('Проверьте размеры калитки и ворот');
+  if(w<=0||k<=0)throw Error('Проверьте размеры калитки и ворот');
+  if(built&&side<=0)throw builtInFieldError('wicketWidthMm','Ширина встроенной калитки должна быть меньше ширины одной створки ('+builtInMetres(w)+' м).');
+  if(built&&top<0)throw builtInFieldError('wicketHeightMm','Высота встроенной калитки не должна превышать высоту ворот ('+builtInMetres(H)+' м).');
   const repeat=(n,v)=>Array.from({length:n},()=>v);
   const extra=x=>Math.max(0,Math.ceil(x/1000)-1);
   const d=W>4000?Math.hypot(H,w):0,short=W>4000&&built?Math.hypot(H,side):0;

@@ -385,3 +385,30 @@ test('full height 60x40 built-in wicket retains existing top and threshold and t
   const shorter=swingFramePlan({...draft,wicketHeightMm:1600});assert.deepEqual(shorter.errors,[]);assert.equal(shorter.builtInPlacement.topology,null);
  }
 });
+
+
+test('built-in dimensions return specific metre diagnostics without inventing production limits',()=>{
+ const d=normalizeBasketDraft('frames',{gapMode:'serialConstructionV2',profile:'60x40x2',purpose:'sheet',wicketType:'builtIn',wicketHeightMm:1800});
+ for(const [patch,key,pattern] of [
+  [{wicketWidthMm:1700},'wicketWidthMm',/1,57 м/],
+  [{wicketHeightMm:1801},'wicketHeightMm',/1,72 м.*1,8 м/],
+  [{wicketPositionMode:'manual',wicketOffsetMm:700},'wicketOffsetMm',/0,04–0,61 м/],
+  [{wicketWidthMm:'invalid'},'wicketWidthMm',/0,001 м/]
+ ]){
+  const p=swingFramePlan({...d,...patch});assert.ok(p.errors.length);assert.match(p.fieldErrors[key],pattern);assert.equal(p.total,null);
+ }
+ assert.deepEqual(swingFramePlan(d).errors,[]);
+ const legacy=swingFramePlan({wicketType:'builtIn',wicketHeightMm:1900});
+ assert.match(legacy.fieldErrors.wicketHeightMm,/1,8 м/);
+});
+
+import {basketLine} from '../surveyor-app/v2-basket.js';
+
+test('frame basket distinguishes separate, legacy built-in and serial built-in placement',()=>{
+ const separate=basketLine('frames',{});assert.match(separate.summary,/отдельная калитка/);
+ const legacy=basketLine('frames',{wicketType:'builtIn'});assert.match(legacy.summary,/встроенная калитка/);assert.doesNotMatch(legacy.summary,/правая створка|левая створка/);
+ const d={gapMode:'serialConstructionV2',purpose:'sheet',profile:'60x40x2',wicketType:'builtIn',wicketSide:'right',wicketPositionMode:'manual',wicketOffsetMm:150,wicketHeightMm:1800};
+ const serial=basketLine('frames',d);
+ assert.match(serial.summary,/встроенная калитка.*правая створка.*0,15 м.*на всю высоту/);assert.equal(serial.referenceRub,null);
+ assert.match(basketLine('frames',{...d,wicketPositionMode:'center'}).summary,/по центру/);
+});
