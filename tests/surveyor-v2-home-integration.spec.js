@@ -1840,8 +1840,8 @@ test('stage 3 canopy views preserve calculated truss axes and roof dimensions of
   await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
   const dialog=page.locator('#surveyDetailsDialog'),view=dialog.locator('[data-saved-canopy-drawing]');
   await view.locator('summary').click();await expect(view.locator('[data-canopy-dimension-view]')).toHaveCount(2);
-  await expect(view.locator('[data-canopy-dimension="truss-width"] b')).toHaveText('3 700 мм');
-  await expect(view.locator('[data-canopy-dimension="roof-length"] b')).toHaveText('8 800 мм');
+  await expect(view.locator('[data-canopy-dimension="truss-width"] b')).toHaveText('3,7 м');
+  await expect(view.locator('[data-canopy-dimension="roof-length"] b')).toHaveText('8,8 м');
   await dialog.locator('[data-restore-basket]').click();await home.locator('[data-basket-edit]').first().click();
   await home.locator('[data-canopy-field="coverage"]').selectOption('Без покрытия');
   await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
@@ -2118,17 +2118,20 @@ test('stage 3 live canopy views use current calculated axes and recover without 
   const f=k=>home.locator('[data-canopy-field="'+k+'"]'),d=home.locator('[data-canopy-live-details]'),s=d.locator('[data-canopy-live-sheet]');
   const row=k=>s.locator('[data-canopy-dimension="'+k+'"] b');
   await d.locator('summary').click();await expect(s.locator('[data-canopy-dimension-view]')).toHaveCount(2);
-  await expect(row('post-span')).toHaveText('3 400 мм');await expect(row('truss-width')).toHaveText('3 700 мм');await expect(row('roof-length')).toHaveText('8 800 мм');
-  await f('lengthMm').fill('9');await expect(row('length')).toHaveText('9 000 мм');await expect(row('roof-length')).toHaveText('9 400 мм');
+  await expect(row('post-span')).toHaveText('3,4 м');await expect(row('truss-width')).toHaveText('3,7 м');await expect(row('roof-length')).toHaveText('8,8 м');
+  await expect(row('rise')).toHaveText('567 мм');await expect(row('visible-height')).toHaveText('2,1 м');await expect(home.locator('[data-canopy-sketch] svg')).toContainText('3,7 м · подъём 567 мм');
+  await expect(s.locator('[data-canopy-dimension-view="front"]')).toContainText('3,4 м');await expect(s.locator('[data-canopy-dimension-view="side"]')).toContainText('8,4 м');
+  await f('lengthMm').fill('9');await expect(row('length')).toHaveText('9 м');await expect(row('roof-length')).toHaveText('9,4 м');
   await f('coverage').selectOption('Без покрытия');await expect(row('roof')).toHaveText('Без покрытия');await expect(row('roof-length')).toHaveCount(0);
   await home.getByText('Столбы и комплектация',{exact:true}).click();await f('existingPosts').fill('2');await expect(s).toContainText('Фактические координаты готовых опор не заданы');
   await f('lengthMm').fill('0');await expect(s.locator('svg')).toHaveCount(0);await expect(home.locator('[data-canopy-sketch] svg')).toHaveCount(0);await expect(s).toContainText('Эскиз недоступен');
   await f('lengthMm').fill('9');await expect(s.locator('svg')).toHaveCount(2);
+  await f('postsNeeded').uncheck();await expect(s).toContainText('Столбы не предусмотрены комплектацией');await expect(row('post-length')).toHaveText('Опоры не предусмотрены');await f('postsNeeded').check();
   for(const w of [320,390,430,768,1280]){await page.setViewportSize({width:w,height:844});expect(await home.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)}
   await page.setViewportSize({width:390,height:844});await home.locator('[data-canopy-back]').click();await page.locator('.kd-v2-nav[data-screen="surveys"]').click();await expect(page.locator('#surveyList .survey-card')).toHaveCount(0);
   await page.reload();await expect(home).toBeVisible({timeout:20000});await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="canopy"]').click();
   await expect(f('lengthMm')).toHaveValue('9');await expect(f('coverage')).toHaveValue('Без покрытия');await expect(f('existingPosts')).toHaveValue('2');
-  await home.locator('[data-canopy-live-details] summary').click();await expect(row('length')).toHaveText('9 000 мм');
+  await home.locator('[data-canopy-live-details] summary').click();await expect(row('length')).toHaveText('9 м');
  }finally{await context.setOffline(false)}
 });
 
