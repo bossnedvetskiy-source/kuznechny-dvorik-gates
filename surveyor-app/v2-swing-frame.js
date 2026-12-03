@@ -112,7 +112,7 @@ function swingDimensionModelFromPlan(p){
 }
 // A separate, deliberately not-to-scale connection diagram. Its equal
 // visual side cells are symbolic; measured positions remain in the dimension
-// drawing. Dashed edges mark unknown jamb/door profile and clearances.
+// drawing. Dashed edges mark symbolic jamb/door positions and clearances.
 function builtInTopologyFigure(placement){
   const figure=document.createElement('figure');
   figure.dataset.builtInTopology=placement.topology.version;
@@ -142,7 +142,7 @@ function builtInTopologyFigure(placement){
   add('text',{x:180,y:15,'font-size':11,'text-anchor':'middle',fill:'#000'},'Верхняя труба створки');
   add('text',{x:180,y:180,'font-size':11,'text-anchor':'middle',fill:'#000'},'Нижняя труба = порог');
   figure.append(svg);
-  const note=document.createElement('p');note.className='kd-v2-note';note.textContent='Охра — независимые рамки 20×20; пунктир — условные стойки и полотно, их профили, зазоры и размеры не утверждены. Это не чертёж для цеха.';
+  const note=document.createElement('p');note.className='kd-v2-note';note.textContent='Охра — независимые рамки 20×20×1,5; пунктир — условные контуры двух стоек и полотна 60×40×2. Размеры и зазоры не утверждены. Это не чертёж для цеха.';
   figure.append(note);return figure;
 }
 export function mountSwingDimensionSheet(root,input){
@@ -156,7 +156,7 @@ function renderSwingDimensionSheet(root,modelSource){
     const note=document.createElement('p');note.className='kd-v2-note';note.textContent='Предварительный вид спереди, мм. Без монтажной раскладки зазоров, внутреннего каркаса и раскроя. Не для производства.';
     if(model.receiverGeometry)note.textContent='Предварительные габариты полотен и ответных профилей, мм. Не монтажный чертёж и не раскрой.';
     if(model.serialGeometry)note.textContent='Согласованная схема конструкции, размеры в мм. Допуски и полный раскрой ещё не проверены. НЕ ДЛЯ ПРОИЗВОДСТВА.';
-    if(model.builtInPlacement)note.textContent=model.builtInPlacement.topology?'Калитка на всю высоту: верх и порог — трубы створки; три независимые зоны 20×20. Профили стоек и полотна не утверждены; размеры и зазоры не рассчитаны. Не для производства.':'Предварительное положение калитки. Высота, порог, стойки и зазоры узла требуют подтверждения. Не для производства.';
+    if(model.builtInPlacement)note.textContent=model.builtInPlacement.topology?'Калитка на всю высоту: верх и порог — трубы створки; три независимые зоны 20×20. Стойки и полотно 60×40×2; размеры и зазоры не рассчитаны. Не для производства.':'Предварительное положение калитки. Высота, порог, стойки и зазоры узла требуют подтверждения. Не для производства.';
     root.append(note);
     if(model.builtInPlacement?.topology)root.append(builtInTopologyFigure(model.builtInPlacement));
     const labels={gate:'Ворота',wicket:'Калитка',embeddedWicket:'Встроенная калитка'};

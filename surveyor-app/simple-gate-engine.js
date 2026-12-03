@@ -71,8 +71,8 @@ export function serialBuiltInWicketPlacement(input={}){
   // Structural topology is known; fabrication coordinates and lengths are not.
   const topology=fullHeight?{
     version:'serialBuiltInFullHeight60V1',
-    jambs:{profile:null,count:2,lengthMm:null},
-    door:{profile:null,widthMm:null,heightMm:null},
+    jambs:{profile:'60x40x2',count:2,lengthMm:null},
+    door:{profile:'60x40x2',widthMm:null,heightMm:null},
     topBoundary:'existingGateOuterTop',bottomThreshold:'existingGateOuterBottom',
     extraTopMemberCount:0,extraThresholdCount:0,
     zones:['leftFixed','wicketDoor','rightFixed'].map(id=>({id,innerProfile:'20x20x1.5',separatePerimeter:true,independentMiddleHorizontal:true,lengthMm:null})),
@@ -246,7 +246,7 @@ export function serialBuiltInKnownRegister(input={}){
   const affected=placement.leafIndex;
   const rows=base.rows.filter(row=>row.leafIndex!==affected||row.role.startsWith('outer-'));
   const pending=base.pending.filter(row=>row.leafIndex!==affected);
-  pending.push({role:'built-in-wicket',leafIndex:affected,reason:placement.topology?'Схема на всю высоту: верхняя труба и порог уже входят в наружную раму. Профили и длины двух стоек и полотна не утверждены, длины трёх зон 20×20 и зазоры не рассчитаны. Ведомость неполная.':'Не рассчитаны две стойки, верхний узел, порог, полотно калитки, зазоры и замещаемые внутренние перемычки. Ведомость неполная.'});
+  pending.push({role:'built-in-wicket',leafIndex:affected,reason:placement.topology?'Схема на всю высоту: верхняя труба и порог уже входят в наружную раму. Две стойки и полотно 60×40×2 согласованы. Их длины, длины трёх зон 20×20 и зазоры не рассчитаны. Ведомость неполная.':'Не рассчитаны две стойки, верхний узел, порог, полотно калитки, зазоры и замещаемые внутренние перемычки. Ведомость неполная.'});
   return {...base,version:'serialBuiltInKnownRegisterV1',complete:false,rows,pending,purchaseMm:null,canQuote:false,canReleaseProduction:false};
 }
 export function simpleGateGeometry(input={}){
