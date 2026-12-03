@@ -1803,7 +1803,8 @@ test('stage 3 fence geometry preserves source span groups and opening positions 
   const dialog=page.locator('#surveyDetailsDialog'),pickets=dialog.locator('[data-fence-kind="pickets"]'),profile=dialog.locator('[data-fence-kind="profileFence"]');
   await pickets.locator('summary').click();await expect(pickets.locator('[data-fence-dimension-side]')).toHaveCount(2);
   await expect(pickets.locator('[data-fence-dimension-side="Б"]')).toContainText('15 м');
-  await profile.locator('summary').click();await expect(profile.locator('svg')).toBeVisible();await expect(profile).toContainText('14 000');
+  await profile.locator('summary').click();await expect(profile.locator('svg')).toBeVisible();await expect(profile).toContainText('14 м');
+  await expect(profile).toContainText('Высота 1,8 м');await expect(profile).toContainText('обшиваемая длина 13,44 м');
   await expect(dialog.locator('[data-saved-basket-line]')).toHaveCount(2);
  }finally{await context.setOffline(false)}
 });
