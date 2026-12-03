@@ -1,5 +1,5 @@
 import {measuredMetres,measuredSize} from './v2-dimension-units.js';
-import {SLIDING_DEFAULTS,slidingQuoteMm,PRODUCT_TYPES} from './v2-product-editor.js';
+import {SLIDING_DEFAULTS,slidingQuoteMm,PRODUCT_TYPES,SLIDING_ROLLBACK_LABELS,slidingRollbackNote} from './v2-product-editor.js';
 import {SWING_DEFAULTS,swingFramePlan,SERIAL_PURPOSE_LABELS} from './v2-swing-frame.js';
 import {ART_GATE_STANDARD,artGateRequest} from './v2-art-gates.js';
 import {ART_FENCE_DEFAULTS,artFencePlan} from './v2-art-fences.js';
@@ -18,7 +18,9 @@ export function basketLine(kind,input){
    q=slidingQuoteMm(draft);
    if(q.total===null||!q.configuration)throw Error(q.errors?.join(' ')||'Проверьте параметры ворот');
    if(Number.isSafeInteger(q.total)&&q.total>0)referenceRub=q.total;
-   summary=dims(draft.widthMm,draft.heightMm)+(draft.builtInWicket?' · встроенная калитка':'');break;
+   summary=dims(draft.widthMm,draft.heightMm)+(draft.builtInWicket?' · встроенная калитка':'');
+   if(q.siteMeasurement.side!=='unknown'){summary+=' · откат '+SLIDING_ROLLBACK_LABELS[q.siteMeasurement.side].toLowerCase();if(q.siteMeasurement.freeMm!==null)summary+=' · свободно '+measuredMetres(q.siteMeasurement.freeMm)+' м';warning=slidingRollbackNote(q.siteMeasurement)}
+   break;
   case 'frames':
    q=swingFramePlan(draft);
    summary=[draft.product!=='wicket'?'Ворота '+dims(draft.gateWidthMm,draft.gateHeightMm):'',draft.product!=='gate'?(draft.product==='wicket'?'Калитка ':draft.wicketType==='builtIn'?'встроенная калитка ':'отдельная калитка ')+dims(draft.wicketWidthMm,draft.wicketHeightMm):''].filter(Boolean).join(' · ');

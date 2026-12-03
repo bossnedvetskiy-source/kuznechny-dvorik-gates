@@ -3012,3 +3012,46 @@ test('built-in wicket proposal preserves preliminary placement, metres and relea
  expect(result.rendered).toContain('Отступ 0,15 м от края со стороны петель');
  expect(result.rendered).toContain('Размеры полотна и технологические зазоры: Не утверждены');
 });
+
+
+test('sliding rollback measurement survives offline basket editing without changing legacy quote',async({page,context})=>{
+ test.setTimeout(90000);await login(page,'zamer');const home=page.locator('#v2HomeScreen');
+ const contract=await page.evaluate(async()=>{
+  const {slidingQuoteMm,buildSlidingCalculation}=await import('./v2-product-editor.js');
+  const {normalizeBasketDraft}=await import('./v2-basket-input.js');
+  const {prepareProposal}=await import('./v2-proposal-preparation.js');
+  const old=normalizeBasketDraft('sliding',{}),base=slidingQuoteMm(old);
+  const variants=[{rollbackSide:'left',rollbackFreeMm:0},{rollbackSide:'right',rollbackFreeMm:'6000'},{rollbackSide:'right'},{rollbackSide:'left',rollbackFreeMm:7000}];
+  const measurements=variants.map(v=>{const q=slidingQuoteMm(v);return {same:q.total===base.total&&JSON.stringify(q.configuration)===JSON.stringify(base.configuration),site:q.siteMeasurement}});
+  const invalid=[{rollbackSide:'unknown',rollbackFreeMm:100},{rollbackSide:'right',rollbackFreeMm:-1},{rollbackSide:'left',rollbackFreeMm:'invalid'},{rollbackSide:'bad'}].map(v=>slidingQuoteMm(v).total);
+  const row={id:'qa-slide',kind:'sliding',draft:{rollbackSide:'left',rollbackFreeMm:0}};
+  const proposal=prepareProposal([row]);const snapshot=buildSlidingCalculation(row.draft,'qa-slide');
+  return {old,measurements,invalid,details:Object.fromEntries(proposal.lines[0].details),release:proposal.canReleaseProduction,price:proposal.totalRub,snapshot:snapshot.payload.configuration};
+ });
+ expect(contract.old).not.toHaveProperty('rollbackSide');expect(contract.old).not.toHaveProperty('rollbackFreeMm');
+ expect(contract.measurements.every(x=>x.same)).toBe(true);
+ expect(contract.measurements.map(x=>x.site.status)).toEqual(['short','nominalFits','distanceUnknown','nominalFits']);
+ expect(contract.measurements.every(x=>x.site.installationVerified===false)).toBe(true);
+ expect(contract.invalid).toEqual([null,null,null,null]);
+ expect(contract.details['Свободно от края проёма']).toBe('0 м');expect(contract.release).toBe(false);expect(contract.price).toBeNull();
+ expect(contract.snapshot.rollbackSide).toBe('left');expect(contract.snapshot.rollbackFreeMm).toBe(0);
+ await expect.poll(()=>page.evaluate(async()=>Boolean((await navigator.serviceWorker.getRegistration('./'))?.active)),{timeout:20000}).toBe(true);
+ await page.reload();await expect(home).toBeVisible({timeout:20000});
+ await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller)),{timeout:15000}).toBe(true);
+ await context.setOffline(true);
+ try{
+  await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="sliding"]').click();
+  const field=k=>home.locator('[data-product-field="'+k+'"]'),side=field('rollbackSide'),free=field('rollbackFreeMm');
+  await expect(side).toHaveValue('unknown');await expect(free).toBeHidden();
+  await side.selectOption('left');await free.fill('5,8');await expect(home.locator('[data-sliding-rollback-summary]')).toContainText('0,2 м');
+  await side.selectOption('right');await expect(free).toHaveValue('');await expect(home.locator('[data-sliding-rollback-summary]')).toContainText('не измерено');
+  await free.fill('6,1');await expect(home.locator('[data-sliding-rollback-summary]')).toHaveAttribute('data-sliding-rollback-summary','nominalFits');
+  await home.locator('[data-sliding-live-details]>summary').click();await expect(home.locator('[data-sliding-rollback-plan]')).toHaveAttribute('data-sliding-rollback-plan','right');
+  await home.locator('[data-basket-add]').click();await expect(home.locator('[data-basket-line]')).toContainText('свободно 6,1 м');
+  await home.locator('[data-basket-save]').click();const dialog=page.locator('#surveyDetailsDialog');await expect(dialog).toBeVisible({timeout:20000});
+  const view=dialog.locator('[data-saved-sliding-drawing]');await view.locator('summary').click();await expect(view.locator('[data-sliding-rollback-plan]')).toHaveAttribute('data-sliding-rollback-plan','right');
+  await dialog.locator('[data-restore-basket]').click();await home.locator('[data-basket-edit]').first().click();await expect(side).toHaveValue('right');await expect(free).toHaveValue('6.1');
+  await free.fill('0');await expect(home.locator('[data-sliding-rollback-summary]')).toHaveAttribute('data-sliding-rollback-summary','short');
+  await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();await expect(dialog.locator('[data-saved-basket-line]')).toHaveCount(1);await expect(dialog.locator('[data-saved-basket-line]')).toContainText('свободно 0 м');
+ }finally{await context.setOffline(false)}
+});

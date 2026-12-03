@@ -1,5 +1,5 @@
 import {formatMetres,parseMetres,dimensionInputAttrs,displayDimension,readDimension,measuredMetres,measuredSize} from './v2-dimension-units.js';
-const METRE_FIELDS=["widthMm","heightMm","builtInWidthMm","builtInOffsetMm"];
+const METRE_FIELDS=["widthMm","heightMm","builtInWidthMm","builtInOffsetMm","rollbackFreeMm"];
 // Stage 2 foundation: local customer quote only. No owner cost or wage data.
 import {calculateSlidingQuote} from './sliding-gates/pricing.js';
 
@@ -18,13 +18,31 @@ export const SLIDING_DEFAULTS=Object.freeze({
   widthMm:4000,heightMm:2000,frame:'prof',tail:'square',picket:'single',centerPost:'auto',
   fill:true,paint:true,auto:false,install:true,stand:true,bolts:true,
   distance:0,discount:0,builtInWicket:false,builtInWidthMm:1000,
-  builtInMode:'center',builtInOffsetMm:0
+  builtInMode:'center',builtInOffsetMm:0,rollbackSide:'unknown',rollbackFreeMm:''
 });
 const enums={frame:['prof','vertical','horizontal','jalousie'],tail:['square','triangle'],picket:['single','double'],centerPost:['auto','yes','no'],builtInMode:['center','left','right']};
 const bools=['fill','paint','auto','install','stand','bolts','builtInWicket'];
 const mmFields=['widthMm','heightMm','builtInWidthMm','builtInOffsetMm'];
 const numberFields=['distance','discount'];
 const finiteNumber=v=>v!==''&&v!==null&&typeof v!=='boolean'&&Number.isFinite(Number(v));
+export const SLIDING_ROLLBACK_LABELS=Object.freeze({unknown:'Не определён',left:'Влево',right:'Вправо'});
+// Measured facts only. Unknown distance is not zero.
+export function slidingRollbackMeasurement(input={},nominalMm=null){
+ const side=Object.hasOwn(input,'rollbackSide')?input.rollbackSide:'unknown',raw=Object.hasOwn(input,'rollbackFreeMm')?input.rollbackFreeMm:'';
+ if(typeof side!=='string'||!Object.hasOwn(SLIDING_ROLLBACK_LABELS,side))throw Error('Выберите сторону отката');
+ if(raw!==''&&(!finiteNumber(raw)||typeof raw==='string'&&!/^\d+$/.test(raw)||!Number.isSafeInteger(Number(raw))||Number(raw)<0))throw Error('Укажите свободное место с точностью до 0,001 м');
+ if(side==='unknown'&&raw!=='')throw Error('Укажите сторону измеренного отката');
+ const freeMm=raw===''?null:Number(raw);
+ const status=side==='unknown'?'directionUnknown':freeMm===null?'distanceUnknown':nominalMm===null?'geometryUnknown':freeMm<nominalMm?'short':'nominalFits';
+ return {side,freeMm,nominalMm,status,installationVerified:false};
+}
+export function slidingRollbackNote(m){
+ if(m.status==='directionUnknown')return 'Сторона отката не определена';
+ if(m.status==='distanceUnknown')return 'Свободное место не измерено';
+ if(m.status==='geometryUnknown')return 'Габарит полотна не рассчитан';
+ if(m.status==='short')return 'Свободного места меньше габарита полотна на '+measuredMetres(m.nominalMm-m.freeMm)+' м';
+ return 'Номинальный габарит помещается; монтажные запасы и препятствия требуют проверки';
+}
 export function slidingQuoteMm(input={},explicitRates){
   const state={...SLIDING_DEFAULTS,...input},errors=[];
   for(const key of mmFields){
@@ -33,6 +51,7 @@ export function slidingQuoteMm(input={},explicitRates){
   for(const key of numberFields)if(!finiteNumber(state[key])||Number(state[key])<0)errors.push('Доставка и скидка должны быть неотрицательными числами.');
   for(const [key,values] of Object.entries(enums))if(!values.includes(state[key]))errors.push('Некорректный вариант комплектации.');
   for(const key of bools)if(typeof state[key]!=='boolean')errors.push('Некорректный параметр комплектации.');
+  try{slidingRollbackMeasurement(state)}catch(e){errors.push(e.message)}
   if(errors.length)return {errors:[...new Set(errors)],total:null,rows:[],geometry:null,configuration:null};
   const config={
     width:Number(state.widthMm)/1000,height:Number(state.heightMm)/1000,
@@ -44,7 +63,7 @@ export function slidingQuoteMm(input={},explicitRates){
   };
   // Geometry and retail pricing stay in the existing verified engine.
   const quote=calculateSlidingQuote(config,explicitRates);
-  return {...quote,configuration:config,rows:quote.rows||[]};
+  return {...quote,configuration:config,rows:quote.rows||[],siteMeasurement:slidingRollbackMeasurement(state,quote.geometry?Math.round(quote.geometry.full*1e9)/1e6:null)};
 }
 // Rebuild a customer-only snapshot from validated inputs, never trust a displayed total.
 export function buildSlidingCalculation(input,id,now=new Date().toISOString()){
@@ -55,6 +74,7 @@ export function buildSlidingCalculation(input,id,now=new Date().toISOString()){
   config.builtInFrameProfile=config.builtInWicket?'60x40x2':null;
   config.builtInThreshold=config.builtInWicket?'step-over':null;
   config.deliveryCost=config.distance*90;
+  if(q.siteMeasurement.side!=='unknown'){config.rollbackSide=q.siteMeasurement.side;if(q.siteMeasurement.freeMm!==null)config.rollbackFreeMm=q.siteMeasurement.freeMm;}
   const names={prof:'Профнастил',vertical:'Вертикальный евроштакетник',horizontal:'Горизонтальный евроштакетник',jalousie:'Каркас под жалюзи'};
   return {id,type:'sliding',title:'Откатные ворота',total:q.total,
     summary:(config.builtInWicket?'Встроенная калитка '+config.builtInWidth+' м · ':'')+names[config.frame]+' · '+config.width+' × '+config.height+' м · '+(config.tail==='square'?'квадратный':'треугольный')+' хвостовик',
@@ -86,10 +106,33 @@ function slidingDimensionModelFromQuote(q){
  m.rollbackEnvelopeMm=m.frameLengthMm; // Geometric reference only, no site allowances.
  if(Math.abs(m.beamHeightMm-60)>1e-6||m.beamStockSurplusMm<-1e-6)throw Error('Размеры направляющей не согласованы');
  if(![m.openingMm,m.inputHeightMm,m.frameHeightMm,m.frameLengthMm,m.tailMm,m.tailTopMm,m.beamLengthMm].every(n=>Number.isFinite(n)&&n>0)||Math.abs(m.openingMm+m.tailMm-m.frameLengthMm)>1e-6)throw Error('Габариты не согласованы');
+ m.siteMeasurement=q.siteMeasurement;
  return m;
 }
 export function mountSlidingDimensionSheet(root,input){
  renderSlidingDimensionSheet(root,()=>slidingDimensionModel(input));
+}
+// The frontal frame is the pricing reference, not a mirrored physical
+// installation; the measured rollback side is displayed on a separate plan.
+function appendRollbackPlan(root,m){
+ const r=m.siteMeasurement,known=r.side!=='unknown',metres=n=>measuredMetres(n)+' м';
+ const status=document.createElement('p');status.className='kd-v2-note';status.dataset.slidingRollbackStatus=r.status;
+ status.textContent=(known?SLIDING_ROLLBACK_LABELS[r.side]+' · ':'')+slidingRollbackNote(r);root.append(status);
+ if(!known)return;
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ svg.setAttribute('viewBox','0 0 440 118');svg.setAttribute('role','img');svg.setAttribute('aria-label','План зоны отката');svg.dataset.slidingRollbackPlan=r.side;svg.style.cssText='display:block;width:100%;height:auto;background:white;max-width:720px';
+ const w=m.openingMm,f=m.frameLengthMm,a=r.freeMm??0,scale=340/(w+Math.max(f,a)),left=r.side==='left',edge=left?50+Math.max(f,a)*scale:50+w*scale;
+ const x=d=>edge+(left?-1:1)*d*scale;
+ const add=(tag,attrs,text)=>{const el=document.createElementNS(svg.namespaceURI,tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));if(text!==undefined)el.textContent=text;svg.append(el);return el};
+ const segment=(d1,d2,y,color,key)=>add('line',{x1:x(d1),x2:x(d2),y1:y,y2:y,stroke:color,'stroke-width':5,'stroke-linecap':'butt',[key]:''});
+ segment(-w,0,29,'#64748b','data-sliding-plan-opening');segment(0,f,61,'#2563eb','data-sliding-plan-frame');
+ const arrow=x(f),sign=left?-1:1;
+ add('path',{d:'M'+(arrow-sign*8)+' 54 L'+arrow+' 61 L'+(arrow-sign*8)+' 68',stroke:'#2563eb',fill:'none','stroke-width':2});
+ add('text',{x:(x(-w)+x(0))/2,y:18,'font-size':11,'text-anchor':'middle',fill:'#111827'},'Проём '+metres(w));
+ add('text',{x:(x(0)+x(f))/2,y:50,'font-size':11,'text-anchor':'middle',fill:'#111827'},'Полотно '+metres(f));
+ add('line',{x1:x(0),x2:x(0),y1:20,y2:102,stroke:'#111827','stroke-dasharray':'3 3'});
+ if(r.freeMm!==null){segment(0,a,94,r.status==='short'?'#dc2626':'#15803d','data-sliding-plan-measured');if(a===0)add('circle',{cx:x(0),cy:94,r:3,fill:'#dc2626'});add('text',{x:220,y:113,'font-size':11,'text-anchor':'middle',fill:'#111827'},'Измерено '+metres(a));}
+ root.append(svg);
 }
 function renderSlidingDimensionSheet(root,modelSource,compact=false){
  root.replaceChildren();
@@ -115,14 +158,15 @@ function renderSlidingDimensionSheet(root,modelSource,compact=false){
   node('path',{d:'M'+(x(f)+3)+' '+ty+'H'+(dx+5)+' M'+(x(f)+3)+' '+bottom+'H'+(dx+5)+' M'+dx+' '+ty+'V'+bottom,...black});
   node('text',{x:dx+13,y:cy,'text-anchor':'middle','font-size':12,fill:'#000',transform:'rotate(-90 '+(dx+13)+' '+cy+')'},metres(m.inputHeightMm));root.append(svg);
   if(compact){
-   const label=document.createElement('small');label.style.color='#475569';label.textContent='Проём '+metres(m.openingMm)+' · рама '+measuredSize(f,h)+' · хвост '+metres(t)+' · общая высота '+metres(m.inputHeightMm)+'. Хвост слева условно. Не монтажный чертёж.'+(m.wicket?' Синяя зона — границы калитки по ширине.':'');root.append(label);return;
+   const label=document.createElement('small');label.style.color='#475569';label.textContent='Проём '+metres(m.openingMm)+' · рама '+measuredSize(f,h)+' · хвост '+metres(t)+' · общая высота '+metres(m.inputHeightMm)+'. Хвост слева условно. Не монтажный чертёж.'+(m.wicket?' Синяя зона — границы калитки по ширине.':'');root.append(label);if(m.siteMeasurement.side!=='unknown'){const info=document.createElement('p');info.className='kd-v2-note';info.dataset.slidingRollbackSummary=m.siteMeasurement.status;info.textContent=SLIDING_ROLLBACK_LABELS[m.siteMeasurement.side]+' · '+slidingRollbackNote(m.siteMeasurement);root.append(info)}return;
   }
   const rows=[['opening','Проём по расчёту',m.openingMm],['input-height','Общая высота с балкой',m.inputHeightMm],['frame-height','Высота рамы без балки',h],['beam-height','Высота направляющей',m.beamHeightMm],['tail','Хвостовик',t],['full','Полная длина рамы',f],['beam','Направляющая к закупке',m.beamLengthMm],['rollback-envelope','Габарит полотна при откате (без запаса)',m.rollbackEnvelopeMm]];
   if(m.beamStockSurplusMm>1e-6)rows.push(['beam-surplus','Разница длины балки и рамы (не раскрой)',m.beamStockSurplusMm]);
   if(m.tailShape==='triangle')rows.push(['tail-top','Верх хвостовика по формуле',m.tailTopMm]);
   if(m.wicket)rows.push(['wicket-width','Калитка · запрошенная ширина',m.wicket.widthMm],['wicket-height','Калитка · высота по прежней формуле',m.wicket.clearHeightMm],['wicket-left','От левого края полотна',m.wicket.leftMm],['wicket-right','До правого края полотна',m.wicket.rightMm]);
   for(const [key,label,value] of rows){const row=document.createElement('div');row.className='kd-product-row';row.dataset.slidingDimension=key;const name=document.createElement('span'),number=document.createElement('b');name.textContent=label;number.textContent=key==='beam-height'?String(value)+' мм':metres(value);row.append(name,number);root.append(row)}
-  const limits=document.createElement('p');limits.className='kd-v2-note';limits.textContent='Направляющая на схеме условно под рамой; закупочная длина может отличаться. Габарит при откате не подтверждает наличие свободного места. Сторона отката, перекрытие проёма, монтажные зазоры, каретки и улавливатели требуют замера. Внутренние линии не являются сварочными стыками.'+(m.tailShape==='triangle'?' Внутренний подкос треугольного хвостовика не показан.':'')+(m.wicket?' Синяя зона — только горизонтальные границы калитки. Размеры полотна, порог, стойки и зазоры не утверждены.':'');root.append(limits);
+  appendRollbackPlan(root,m);
+  const limits=document.createElement('p');limits.className='kd-v2-note';limits.textContent='Направляющая на схеме условно под рамой; закупочная длина может отличаться. Габарит при откате не подтверждает наличие свободного места. Вид рамы условный; направление и свободное место показаны отдельно по замеру. Перекрытие проёма, монтажные зазоры, каретки и улавливатели требуют проверки. Внутренние линии не являются сварочными стыками.'+(m.tailShape==='triangle'?' Внутренний подкос треугольного хвостовика не показан.':'')+(m.wicket?' Синяя зона — только горизонтальные границы калитки. Размеры полотна, порог, стойки и зазоры не утверждены.':'');root.append(limits);
  }catch(error){const p=document.createElement('p');p.setAttribute('role','status');p.textContent='Эскиз недоступен: '+error.message;root.append(p)}
 }
 const money=n=>Number.isFinite(n)?new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0}).format(n)+' ₽':'—';
@@ -138,6 +182,7 @@ export function mountProductEditor(root,{onBack,onLegacy,draft,onDraft,onReset,l
     number('widthMm','Ширина проёма, мм',500)+number('heightMm','Высота, мм',500)+
     select('frame','Тип каркаса',[['prof','Под профнастил'],['vertical','Вертикальный штакетник'],['horizontal','Горизонтальный штакетник'],['jalousie','Под жалюзи']])+
     select('tail','Хвостовик',[['square','Квадратный'],['triangle','Треугольный']])+
+    select('rollbackSide','Откат (вид спереди)',[['unknown','Не определён'],['left','Влево'],['right','Вправо']])+number('rollbackFreeMm','Свободно от края проёма, м')+
     '</div><details data-sliding-live-details><summary>Размерный чертёж</summary><div data-sliding-live-sheet></div></details></div><div class="kd-v2-card"><h3>Комплектация</h3><div class="kd-product-checks">'+check('fill','Заполнение')+check('paint','Покраска')+check('stand','Станина')+check('bolts','Болты')+check('install','Монтаж')+check('auto','Автоматика')+check('builtInWicket','Встроенная калитка')+'</div>'+
     '<div class="kd-product-grid" data-product-wicket hidden>'+number('builtInWidthMm','Ширина калитки, мм',700)+select('builtInMode','Расположение',[['center','По центру'],['left','Слева'],['right','Справа']])+number('builtInOffsetMm','Отступ от края, мм')+'</div>'+
     '<details><summary>Дополнительные параметры</summary><div class="kd-product-grid">'+select('picket','Штакетник',[['single','Односторонний'],['double','Двусторонний']])+select('centerPost','Центральная стойка',[['auto','По типу каркаса'],['yes','Да'],['no','Нет']])+number('distance','Доставка, км',0,.1)+number('discount','Скидка, ₽')+'</div></details></div>'+
@@ -161,6 +206,7 @@ export function mountProductEditor(root,{onBack,onLegacy,draft,onDraft,onReset,l
     const m=slidingMaterialSummary(q),format=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(n);
     const list=m?[['Ширина проёма, м',measuredMetres(m.openingMm)],['Хвостовик, м',measuredMetres(m.tailMm)],['Общая длина, м',measuredMetres(m.fullMm)],['Балка, м',measuredMetres(m.beamMm)],['Труба 60×40, м',format(m.tube60)],['60×40, хлысты по 6 м',m.stock60],['Труба 20×20, м',format(m.tube20)],['20×20, хлысты по 6 м',m.stock20],['Центральная стойка',m.centerPost?'Да':'Нет'],...(m.fillDescription?[['Заполнение',m.fillDescription]]:[]),...(m.wicket?[['Калитка, ширина, м',measuredMetres(m.wicket.widthMm)],['Калитка, отступ слева, м',measuredMetres(m.wicket.leftMm)],['Калитка, отступ справа, м',measuredMetres(m.wicket.rightMm)],['Высота калитки по прежней формуле, м',measuredMetres(m.wicket.clearHeightMm)],['Калитка: труба 60×40, м',format(m.wicket.tube60)],['Калитка: труба 20×20, м',format(m.wicket.tube20)],['Калитка: петли, шт',m.wicket.hinges],['Калитка: замки, шт',m.wicket.locks]]:[])]:[];
     root.querySelector('[data-product-materials]').innerHTML=list.map(([label,value])=>'<div class="kd-product-row"><span>'+esc(label)+'</span><b>'+esc(value)+'</b></div>').join('');
+    root.querySelector('[data-product-field="rollbackFreeMm"]').closest('label').hidden=state.rollbackSide==='unknown';
     root.querySelector('[data-product-field="builtInOffsetMm"]').closest('label').hidden=state.builtInMode==='center';
     root.querySelector('[data-product-field="picket"]').closest('label').hidden=state.frame!=='vertical';
     root.querySelector('[data-product-field="fill"]').disabled=state.frame==='jalousie';
@@ -173,7 +219,9 @@ export function mountProductEditor(root,{onBack,onLegacy,draft,onDraft,onReset,l
   }
   root.addEventListener('input',e=>{
     const el=e.target,key=el.dataset.productField;if(!Object.hasOwn(SLIDING_DEFAULTS,key))return;
-    state[key]=el.type==='checkbox'?el.checked:readDimension(key,el.value,METRE_FIELDS);
+    const next=el.type==='checkbox'?el.checked:readDimension(key,el.value,METRE_FIELDS);
+    if(key==='rollbackSide'&&next!==state.rollbackSide){state.rollbackFreeMm='';root.querySelector('[data-product-field="rollbackFreeMm"]').value=''}
+    state[key]=next;
     if(key==='frame'&&state.frame==='jalousie')state.fill=false;
     onDraft?.({...state});
     render();

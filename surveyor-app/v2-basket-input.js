@@ -35,7 +35,10 @@ export function normalizeBasketDraft(kind,input){
   if(!Object.keys(sides).length)throw Error('Добавьте сторону');
   return {version:2,active:PICKET_SIDES.includes(input?.active)&&Object.hasOwn(sides,input.active)?input.active:Object.keys(sides)[0],sides,corners};
  }
- return fields(input,defaults[kind]);
+ const out=fields(input,defaults[kind]);
+ // Keep exact legacy input identity when no site facts were recorded.
+ if(kind==='sliding'){if(out.rollbackFreeMm==='')delete out.rollbackFreeMm;if(out.rollbackSide==='unknown'&&!Object.hasOwn(out,'rollbackFreeMm'))delete out.rollbackSide;}
+ return out;
 }
 
 // Recovery input is NOT an accepted basket line. Preserve unfinished numeric
