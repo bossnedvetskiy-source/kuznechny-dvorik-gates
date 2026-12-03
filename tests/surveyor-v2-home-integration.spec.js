@@ -2976,3 +2976,39 @@ test('measured sizes use metres in basket and proposal without altering millimet
  expect(result.source.gateWidthMm).toBe(3651);expect(result.source.wicketWidthMm).toBe(950);
  expect(result.price).toBeNull();expect(result.release).toBe(false);
 });
+
+
+// QA-06: internal proposal must not reinterpret a preliminary wicket zone
+// as fabricated dimensions or silently change the measured offset units.
+test('built-in wicket proposal preserves preliminary placement, metres and release guards',async({page})=>{
+ await login(page,'zamer');
+ const result=await page.evaluate(async()=>{
+  const {basketLine}=await import('./v2-basket.js');
+  const {prepareProposal,mountProposalPreparation}=await import('./v2-proposal-preparation.js');
+  const input={product:'set',gapMode:'serialConstructionV2',purpose:'chess',profile:'60x40x2',gateWidthMm:3400,gateHeightMm:1800,wicketWidthMm:1000,wicketHeightMm:1800,wicketType:'builtIn',wicketSide:'right',wicketPositionMode:'manual',wicketOffsetMm:'150'};
+  const original=structuredClone(input);
+  function collect(d){const line=basketLine('frames',d),items=[{id:'qa-built-in',kind:'frames',draft:line.draft}],p=prepareProposal(items);return {summary:line.summary,proposal:p,items,details:Object.fromEntries(p.lines[0].details)};}
+  const full=collect(input),shorter=collect({...input,wicketHeightMm:1600,wicketSide:'left',wicketPositionMode:'center'}),legacy=collect({wicketType:'builtIn',wicketHeightMm:1600});
+  const root=document.createElement('div');mountProposalPreparation(root,full.items);
+  return {full,shorter,legacy,rendered:root.textContent,unchanged:JSON.stringify(input)===JSON.stringify(original),priceDisabled:root.querySelector('[data-proposal-quote]').disabled};
+ });
+ expect(result.full.details['Запрошенная зона калитки']).toBe('1 × 1,8 м');
+ expect(result.full.details['Калитка']).toBeUndefined();
+ expect(result.full.details['Створка']).toBe('Правая');
+ expect(result.full.details['Положение']).toBe('Отступ 0,15 м от края со стороны петель');
+ expect(result.full.details['Конструктив']).toBe('На всю высоту створки');
+ expect(result.full.details['Размеры полотна и технологические зазоры']).toBe('Не утверждены');
+ expect(result.full.proposal.lines[0].summary).toBe(result.full.summary);
+ expect(result.full.items[0].draft.wicketOffsetMm).toBe('150');
+ expect(result.shorter.details['Створка']).toBe('Левая');
+ expect(result.shorter.details['Положение']).toBe('По центру');
+ expect(result.shorter.details['Конструктив']).toBe('Предварительная схема');
+ expect(result.legacy.details['Створка']).toBeUndefined();
+ expect(result.legacy.details['Конструктив']).toContain('не утверждены');
+ for(const c of [result.full,result.shorter,result.legacy]){
+  expect(c.proposal.totalRub).toBeNull();expect(c.proposal.lines[0].priceRub).toBeNull();expect(c.proposal.canIssue).toBe(false);expect(c.proposal.canReleaseProduction).toBe(false);
+ }
+ expect(result.unchanged).toBe(true);expect(result.priceDisabled).toBe(true);
+ expect(result.rendered).toContain('Отступ 0,15 м от края со стороны петель');
+ expect(result.rendered).toContain('Размеры полотна и технологические зазоры: Не утверждены');
+});
