@@ -22,6 +22,7 @@ test('published DEV: frame placement, validation, mobile action and local save/r
  await field('gapMode').selectOption('serialConstructionV2');
  await field('purpose').selectOption('universal');await expect(field('profile')).toHaveValue('40x20x2');
  await field('purpose').selectOption('chess');await expect(field('profile')).toHaveValue('60x40x2');
+ await field('includeReceivers').check();
  await field('wicketType').selectOption('builtIn');await field('wicketSide').selectOption('right');await field('wicketPositionMode').selectOption('manual');
  await field('wicketOffsetMm').fill('0,15');await field('wicketHeightMm').fill('1,8');
  await field('wicketWidthMm').fill('1,7');await expect(field('wicketWidthMm')).toHaveAttribute('aria-invalid','true');await expect(home.locator('[data-swing-field-error="wicketWidthMm"]')).toContainText('1,57 м');
