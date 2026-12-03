@@ -626,3 +626,38 @@ test('frame editor primary action stays above fixed navigation at phone and desk
  await add.press('Enter');
  await expect(home.locator('[data-basket-line]')).toHaveCount(1);
 });
+
+
+test('full height built-in wicket drawing shows three symbolic zones and the same 3D placement',async({page})=>{
+ test.setTimeout(90000);
+ await page.goto('/kuznechny-dvorik-gates/kd-v2/');
+ await expect(page.locator('#loginForm button[type=submit]')).toBeEnabled({timeout:20000});
+ await page.locator('#loginInput').fill('zamer');await page.locator('#passwordInput').fill('1234');await page.locator('#loginForm button[type=submit]').click();
+ const home=page.locator('#v2HomeScreen');await expect(home).toBeVisible({timeout:20000});
+ await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="frames"]').click();
+ if(!await home.locator('[data-swing-advanced]').evaluate(el=>el.open))await home.locator('[data-swing-advanced]>summary').click();
+ await home.locator('[data-swing-field="gapMode"]').selectOption('serialConstructionV2');
+ await home.locator('[data-swing-field="purpose"]').selectOption('chess');
+ await home.locator('[data-swing-field="wicketType"]').selectOption('builtIn');
+ await home.locator('[data-swing-field="wicketSide"]').selectOption('right');
+ await home.locator('[data-swing-field="wicketPositionMode"]').selectOption('manual');
+ await home.locator('[data-swing-field="wicketOffsetMm"]').fill('0,15');
+ await home.locator('[data-swing-field="wicketHeightMm"]').fill('1,8');
+ await expect(home.locator('[data-swing-live-leaf]')).toHaveCount(2);
+ await home.locator('[data-swing-live-details]>summary').click();
+ const diagram=home.locator('[data-built-in-topology]');
+ await expect(diagram).toBeVisible();await expect(diagram).toHaveAttribute('data-leaf-index','2');
+ await expect(diagram).toContainText('без масштаба');
+ await expect(diagram.locator('[data-existing-boundary]')).toHaveCount(2);
+ await expect(diagram.locator('[data-built-in-inner-zone]')).toHaveCount(3);
+ await expect(diagram.locator('[data-independent-middle]')).toHaveCount(3);
+ await expect(diagram.locator('[data-unknown-jamb]')).toHaveCount(2);
+ await expect(home.locator('[data-built-in-zone]')).toHaveAttribute('data-left-mm','500');
+ await home.locator('[data-swing-view="volume"]').click();
+ const zone=home.locator('[data-swing-envelope-leaf="2"] [data-built-in-volume-zone]');
+ await expect(zone).toBeVisible();await expect(zone).toHaveAttribute('data-left-mm','500');
+ await expect(zone).toHaveAttribute('data-width-mm','1000');
+ await expect(home.locator('[data-swing-envelope-leaf="1"] [data-built-in-volume-zone]')).toHaveCount(0);
+ await home.locator('[data-swing-field="wicketHeightMm"]').fill('1,6');
+ await expect(home.locator('[data-built-in-topology]')).toHaveCount(0);
+});

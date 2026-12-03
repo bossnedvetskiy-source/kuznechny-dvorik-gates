@@ -110,6 +110,41 @@ function swingDimensionModelFromPlan(p){
   if(wicket)openings.push({kind:wicket.kind,clearMm:Number(c.wicketWidthMm),leafWidthSumMm:wicket.widthMm,totalGapMm:Number(c.wicketWidthMm)-wicket.widthMm});
   return {version:1,unit:'mm',status:'preliminary',canReleaseProduction:false,profile:c.profile,gapMode:c.gapMode,leaves,openings,...(p.receiverGeometry?{receiverGeometry:p.receiverGeometry}:{}),...(p.serialGeometry?{serialGeometry:p.serialGeometry,cutRegister:p.cutRegister}:{}),...(p.builtInPlacement?{builtInPlacement:p.builtInPlacement,profileDepthMm:p.profileDepthMm,cutRegister:p.cutRegister}:{})};
 }
+// A separate, deliberately not-to-scale connection diagram. Its equal
+// visual side cells are symbolic; measured positions remain in the dimension
+// drawing. Dashed edges mark unknown jamb/door profile and clearances.
+function builtInTopologyFigure(placement){
+  const figure=document.createElement('figure');
+  figure.dataset.builtInTopology=placement.topology.version;
+  figure.dataset.leafIndex=String(placement.leafIndex);
+  figure.style.cssText='margin:8px 0 12px;max-width:420px';
+  const cap=document.createElement('figcaption');
+  cap.textContent='Створка '+placement.leafIndex+' · принципиальная схема, без масштаба';
+  figure.append(cap);
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox','0 0 360 190');svg.setAttribute('role','img');
+  svg.setAttribute('aria-label','Цельные верх и порог створки, три отдельные рамки 20×20; стойки и полотно условно');
+  svg.style.cssText='display:block;width:100%;height:auto;background:white';
+  const add=(tag,attrs,txt)=>{const n=document.createElementNS(svg.namespaceURI,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));if(txt!==undefined)n.textContent=txt;svg.append(n);return n};
+  add('rect',{x:18,y:28,width:324,height:130,fill:'none',stroke:'#334155','stroke-width':6,'data-existing-outer':''});
+  for(const [role,y] of [['existingGateOuterTop',28],['existingGateOuterBottom',158]]){
+    add('path',{d:'M18 '+y+'H342',stroke:'#334155','stroke-width':6,'data-existing-boundary':role});
+  }
+  for(const x of [100,260])add('path',{d:'M'+x+' 33V153',stroke:'#64748b','stroke-width':2,'stroke-dasharray':'4 3','data-unknown-jamb':''});
+  add('rect',{x:108,y:37,width:144,height:112,fill:'none',stroke:'#64748b','stroke-width':1.5,'stroke-dasharray':'4 3','data-unknown-door':''});
+  const cells=[[28,64],[118,124],[268,64]];
+  for(const [i,zone] of placement.topology.zones.entries()){
+    const [x,w]=cells[i];
+    add('rect',{x,y:45,width:w,height:96,fill:'none',stroke:'#b48142','stroke-width':2,'data-built-in-inner-zone':zone.id});
+    add('path',{d:'M'+x+' 93H'+(x+w),stroke:'#b48142','stroke-width':2,'data-independent-middle':zone.id});
+    add('text',{x:x+w/2,y:84,'font-size':11,'text-anchor':'middle',fill:'#334155'},i===1?'Калитка':i===0?'Слева':'Справа');
+  }
+  add('text',{x:180,y:15,'font-size':11,'text-anchor':'middle',fill:'#000'},'Верхняя труба створки');
+  add('text',{x:180,y:180,'font-size':11,'text-anchor':'middle',fill:'#000'},'Нижняя труба = порог');
+  figure.append(svg);
+  const note=document.createElement('p');note.className='kd-v2-note';note.textContent='Охра — независимые рамки 20×20; пунктир — условные стойки и полотно, их профили, зазоры и размеры не утверждены. Это не чертёж для цеха.';
+  figure.append(note);return figure;
+}
 export function mountSwingDimensionSheet(root,input){
   renderSwingDimensionSheet(root,()=>swingDimensionModel(input));
 }
@@ -121,8 +156,9 @@ function renderSwingDimensionSheet(root,modelSource){
     const note=document.createElement('p');note.className='kd-v2-note';note.textContent='Предварительный вид спереди, мм. Без монтажной раскладки зазоров, внутреннего каркаса и раскроя. Не для производства.';
     if(model.receiverGeometry)note.textContent='Предварительные габариты полотен и ответных профилей, мм. Не монтажный чертёж и не раскрой.';
     if(model.serialGeometry)note.textContent='Согласованная схема конструкции, размеры в мм. Допуски и полный раскрой ещё не проверены. НЕ ДЛЯ ПРОИЗВОДСТВА.';
-    if(model.builtInPlacement)note.textContent=model.builtInPlacement.topology?'Калитка на всю высоту: верх и порог — трубы створки; три независимые зоны 20×20. Точные размеры полотна, стоек и зазоров не рассчитаны. Не для производства.':'Предварительное положение калитки. Высота, порог, стойки и зазоры узла требуют подтверждения. Не для производства.';
+    if(model.builtInPlacement)note.textContent=model.builtInPlacement.topology?'Калитка на всю высоту: верх и порог — трубы створки; три независимые зоны 20×20. Профили стоек и полотна не утверждены; размеры и зазоры не рассчитаны. Не для производства.':'Предварительное положение калитки. Высота, порог, стойки и зазоры узла требуют подтверждения. Не для производства.';
     root.append(note);
+    if(model.builtInPlacement?.topology)root.append(builtInTopologyFigure(model.builtInPlacement));
     const labels={gate:'Ворота',wicket:'Калитка',embeddedWicket:'Встроенная калитка'};
     const fmt=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1}).format(n);
     for(const o of model.openings){
@@ -185,6 +221,18 @@ function renderSwingDimensionSheet(root,modelSource){
       const faces=d?[[4,5,6,7],[0,4,7,3],[3,7,6,2],[0,1,2,3]]:[[0,1,2,3]];
       for(const [i,face] of faces.entries()){
         const polygon=document.createElementNS(svg.namespaceURI,'polygon');polygon.setAttribute('points',face.map(n=>points[n].join(',')).join(' '));polygon.setAttribute('fill',i===faces.length-1?'#e8edf2':'#cbd5e1');polygon.setAttribute('stroke','#20262d');polygon.setAttribute('stroke-width','1.2');svg.append(polygon);
+      }
+      // Project only the requested full-height zone onto the front face.
+      // No thickness, actual leaf dimensions or joints are inferred.
+      const placement=model.builtInPlacement;
+      if(placement?.topology&&placement.leafIndex===leaf.index){
+        const project=(x,y)=>[180+(.866025403784*x-(minX+maxX)/2)*scale,115+(-.25*x-.866025403784*y-(minY+maxY)/2)*scale];
+        const a=placement.leftMm,b=a+placement.requestedWidthMm;
+        const mark=document.createElementNS(svg.namespaceURI,'polygon');
+        mark.setAttribute('points',[[a,0],[b,0],[b,h],[a,h]].map(p=>project(...p).join(',')).join(' '));
+        mark.setAttribute('fill','#b4814222');mark.setAttribute('stroke','#986b35');mark.setAttribute('stroke-dasharray','4 3');
+        mark.dataset.builtInVolumeZone='';mark.dataset.leftMm=String(a);mark.dataset.widthMm=String(placement.requestedWidthMm);
+        svg.append(mark);
       }
       figure.append(svg);volumeViews.append(figure);
     }

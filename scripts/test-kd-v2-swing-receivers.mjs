@@ -365,8 +365,8 @@ test('full height 60x40 built-in wicket retains existing top and threshold and t
   assert.deepEqual(p.errors,[]);assert.equal(p.builtInPlacement.heightMode,'fullHeight');
   assert.equal(p.leaves.length,2);assert.equal(m.openings.length,1);
   assert.deepEqual(t,m.builtInPlacement.topology);
-  assert.deepEqual(t.jambs,{profile:'60x40x2',count:2,lengthMm:null});
-  assert.equal(t.door.profile,'60x40x2');assert.equal(t.door.heightMm,null);
+  assert.deepEqual(t.jambs,{profile:null,count:2,lengthMm:null});
+  assert.equal(t.door.profile,null);assert.equal(t.door.heightMm,null);
   assert.equal(t.topBoundary,'existingGateOuterTop');assert.equal(t.bottomThreshold,'existingGateOuterBottom');
   assert.equal(t.extraTopMemberCount,0);assert.equal(t.extraThresholdCount,0);
   assert.deepEqual(t.zones.map(z=>z.id),['leftFixed','wicketDoor','rightFixed']);
