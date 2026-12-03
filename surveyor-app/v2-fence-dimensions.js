@@ -33,18 +33,21 @@ export function fenceSideDimensionModel(p,kind,sideId='А',type=''){
  else{
   group('before-opening');const nodeStart=cursor;
   addPost('opening',d.openingPostMm);
-  if(d.gateMm>0)addOpening('gate',d.gateMm);
-  if(d.gateMm>0&&d.wicketMm>0){
+  const both=d.gateMm>0&&d.wicketMm>0;
+  if(both){
+   const wicketFirst=d.openingOrder==='wicketFirst';
+   addOpening(wicketFirst?'wicket':'gate',wicketFirst?d.wicketMm:d.gateMm);
    addPost('opening',d.openingPostMm);
    if(!d.shareOpeningPost){group('between-openings');addPost('opening',d.openingPostMm)}
-   addOpening('wicket',d.wicketMm);
-  }else if(d.wicketMm>0)addOpening('wicket',d.wicketMm);
+   addOpening(wicketFirst?'gate':'wicket',wicketFirst?d.gateMm:d.wicketMm);
+  }else if(d.gateMm>0)addOpening('gate',d.gateMm);
+  else if(d.wicketMm>0)addOpening('wicket',d.wicketMm);
   addPost('opening',d.openingPostMm);
   if(!close(nodeStart,d.openingBeforeMm)||!close(cursor-nodeStart,d.openingNodeMm))throw Error('Узел проёмов не соответствует расчёту');
   group('after-opening');
  }
  if(!close(cursor,d.lengthMm)||spans.length!==p.spans||posts.filter(x=>x.role==='fence').length!==p.posts||posts.filter(x=>x.role==='opening').length!==d.openingPosts)throw Error('Длина или количество элементов не соответствует расчёту');
- return {version:1,unit:'mm',status:'preliminary',canReleaseProduction:false,installationVerified:false,sideId,kind,type,lengthMm:d.lengthMm,heightMm:d.heightMm,spans,posts,openings,groups,openingOrderVerified:!(d.gateMm>0&&d.wicketMm>0),existingPostLocationsVerified:false,sheetMode:p.sheetMode??null,front:p.front??null,back:p.back??null,sheets:p.sheets??null,approved:p.approved??null};
+ return {version:1,unit:'mm',status:'preliminary',canReleaseProduction:false,installationVerified:false,sideId,kind,type,lengthMm:d.lengthMm,heightMm:d.heightMm,spans,posts,openings,groups,openingOrderVerified:!(d.gateMm>0&&d.wicketMm>0)||['gateFirst','wicketFirst'].includes(d.openingOrder),existingPostLocationsVerified:false,sheetMode:p.sheetMode??null,front:p.front??null,back:p.back??null,sheets:p.sheets??null,approved:p.approved??null};
 }
 export function fenceDimensionModel(kind,draft={}){
  if(kind==='pickets'){
@@ -60,6 +63,7 @@ export function fenceDimensionModel(kind,draft={}){
  throw Error('Неизвестный вид забора');
 }
 const fmt=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(n);
+const metres=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3}).format(n/1000);
 const labels={'А':'фасад','Б':'правая','В':'задняя','Г':'левая'};
 const groupLabels={'main':'Основной','before-opening':'До проёмов','between-openings':'Между проёмами','after-opening':'После проёмов'};
 function text(root,tag,value){const e=document.createElement(tag);e.textContent=value;root.append(e);return e}
@@ -67,7 +71,7 @@ export function mountFenceDimensionSheet(root,kind,draft){
  root.replaceChildren();
  try{
   const m=fenceDimensionModel(kind,draft);
-  text(root,'p','Предварительные схемы отдельных сторон, мм. Углы и фактические координаты готовых столбов не заданы. Не для производства.').className='kd-v2-note';
+  text(root,'p','Предварительные схемы отдельных сторон, м. Углы и фактические координаты готовых столбов не заданы. Не для производства.').className='kd-v2-note';
   for(const side of m.sides){
    const section=document.createElement('section');section.dataset.fenceDimensionSide=side.sideId;root.append(section);
    text(section,'h4',kind==='profileFence'?'Прямой участок':'Сторона '+side.sideId+' · '+labels[side.sideId]);
@@ -81,18 +85,19 @@ export function mountFenceDimensionSheet(root,kind,draft){
    for(const o of side.openings)rect(o,'#fff',{stroke:'#334155','stroke-dasharray':'4 3','stroke-width':1,'data-fence-edit':o.role});
    const black={stroke:'#000','stroke-width':.8,fill:'none'};
    node('path',{d:'M'+a+' 132V158 M'+b+' 132V158 M'+a+' 150H'+b,...black});
-   node('text',{x:(a+b)/2,y:145,fill:'#000','font-size':12,'text-anchor':'middle'},fmt(side.lengthMm)+' мм');
-   node('text',{x:220,y:176,fill:'#000','font-size':11,'text-anchor':'middle'},'Высота '+fmt(side.heightMm)+' мм');
+   node('text',{x:(a+b)/2,y:145,fill:'#000','font-size':12,'text-anchor':'middle'},metres(side.lengthMm)+' м');
+   node('text',{x:220,y:176,fill:'#000','font-size':11,'text-anchor':'middle'},'Высота '+metres(side.heightMm)+' м');
    text(section,'p',side.spans.length+' прол. · '+side.posts.filter(p=>p.role==='fence').length+' опор забора · '+side.posts.filter(p=>p.role==='opening').length+' опор проёмов');
-   for(const o of side.openings)text(section,'p',(o.role==='gate'?'Ворота':'Калитка')+' '+fmt(o.widthMm)+' мм · от начала до светового проёма '+fmt(o.fromMm)+' мм');
+   for(const o of side.openings)text(section,'p',(o.role==='gate'?'Ворота':'Калитка')+' '+metres(o.widthMm)+' м · от начала до светового проёма '+metres(o.fromMm)+' м');
    if(!side.openingOrderVerified)text(section,'p','Ворота показаны первыми условно: порядок проёмов необходимо подтвердить.').className='kd-v2-note';
+   else if(side.openings.length===2)text(section,'p','Порядок от начала стороны: '+(side.openings[0].role==='gate'?'ворота, затем калитка':'калитка, затем ворота')+'.').className='kd-v2-note';
    for(const g of side.groups){
     const el=document.createElement('div');el.dataset.fenceDimensionGroup=g.key;el.className='kd-v2-card';section.append(el);
-    text(el,'b',(groupLabels[g.key]||g.key)+' · '+g.spans+' × '+fmt(g.clearSpanMm)+' мм');
+    text(el,'b',(groupLabels[g.key]||g.key)+' · '+g.spans+' × '+metres(g.clearSpanMm)+' м');
     if(kind==='pickets'){
      text(el,'p','На пролёт: спереди '+g.frontPerSpan+', сзади '+g.backPerSpan+' · зазор '+fmt(g.gapMm)+' мм · край '+fmt(g.edgeMarginMm)+' мм');
      text(el,'small',g.approved?'Раскладка без подрезки':'Раскладка требует подтверждения; крайние планки не подрезать');
-    }else text(el,'p','Листов '+g.sheets+' · обшиваемая длина '+fmt(g.coveredWidthMm)+' мм');
+    }else text(el,'p','Листов '+g.sheets+' · обшиваемая длина '+metres(g.coveredWidthMm)+' м');
    }
   }
   text(root,'p','Всего опор забора '+m.normalPosts+' · общих углов вычтено '+m.sharedCorners+' · опор проёмов отдельно '+m.openingPosts);

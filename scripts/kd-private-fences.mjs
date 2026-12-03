@@ -43,6 +43,7 @@ export function privateProfileFenceQuote(input,bundle,{installationScope}={}){
  const product=Math.round((metal+sheet+screws+fabrication+railFinish)*(1+markup/100));
  const posts=p.newPosts?Math.round(p.newPosts*rate(r,'finishedPostEach')):0;
  const installation=installationScope==='included'?Math.round(Number(s.lengthMm)/1000*rate(r,'installPerM')+(p.newPosts?p.newPosts*rate(r,'postInstallEach'):0)):0;
+ if(s.openingOrder==='unknown')delete s.openingOrder;
  return result('profileFence',rev,s,product,posts,installation,{installationScope});
 }
 export function privateArtFenceQuote(input,bundle){

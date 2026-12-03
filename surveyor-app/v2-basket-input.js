@@ -19,6 +19,8 @@ function fields(source,schema){
  }
  return out;
 }
+// Optional order is omitted for unknown legacy records, retaining prior identity.
+function fenceFields(source,schema){const out=fields(source,schema);if(out.openingOrder==='unknown')delete out.openingOrder;return out;}
 export function normalizeBasketDraft(kind,input){
  if(!PRODUCT_TYPES.some(p=>p.id===kind))throw Error('Неизвестный вид изделия');
  if(kind==='artGates'){
@@ -29,13 +31,13 @@ export function normalizeBasketDraft(kind,input){
  if(kind==='pickets'){
   const sides={},corners={};
   if(input?.version===2){
-   for(const id of PICKET_SIDES)if(plain(input.sides?.[id]))sides[id]=fields(input.sides[id],PICKET_DEFAULTS);
+   for(const id of PICKET_SIDES)if(plain(input.sides?.[id]))sides[id]=fenceFields(input.sides[id],PICKET_DEFAULTS);
    for(const [a,b] of PICKET_CORNERS)if(input.corners?.[a+b]===true)corners[a+b]=true;
-  }else sides['А']=fields(input,PICKET_DEFAULTS);
+  }else sides['А']=fenceFields(input,PICKET_DEFAULTS);
   if(!Object.keys(sides).length)throw Error('Добавьте сторону');
   return {version:2,active:PICKET_SIDES.includes(input?.active)&&Object.hasOwn(sides,input.active)?input.active:Object.keys(sides)[0],sides,corners};
  }
- const out=fields(input,defaults[kind]);
+ const out=kind==='profileFence'?fenceFields(input,defaults[kind]):fields(input,defaults[kind]);
  // Keep exact legacy input identity when no site facts were recorded.
  if(kind==='sliding'){if(out.rollbackFreeMm==='')delete out.rollbackFreeMm;if(out.rollbackSide==='unknown'&&!Object.hasOwn(out,'rollbackFreeMm'))delete out.rollbackSide;}
  return out;

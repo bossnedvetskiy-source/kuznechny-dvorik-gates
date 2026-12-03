@@ -1759,7 +1759,12 @@ test('stage 3 fence geometry preserves source span groups and opening positions 
   const sheets=['between','continuous'].map(sheetMode=>{
    const d={...common,sheetMode};return {model:fenceDimensionModel('profileFence',d),plan:profileFencePlan(d).plan};
   });
-  return {models,corners,sheets};
+  const explicit=['pickets','profileFence'].flatMap(kind=>[true,false].flatMap(shareOpeningPost=>['gateFirst','wicketFirst'].map(openingOrder=>{
+   const d={...common,shareOpeningPost,betweenMm:1200,openingOrder};
+   const make=x=>kind==='pickets'?fenceDimensionModel(kind,{sides:{'А':x},corners:{}}):fenceDimensionModel(kind,x);
+   return {kind,shareOpeningPost,openingOrder,model:make(d),legacy:make({...d,openingOrder:'unknown'})};
+  })));
+  return {models,corners,sheets,explicit};
  });
  for(const {model,summary} of results.models){
   const side=model.sides[0],all=[...side.spans,...side.posts,...side.openings].sort((a,b)=>a.fromMm-b.fromMm);
@@ -1773,6 +1778,15 @@ test('stage 3 fence geometry preserves source span groups and opening positions 
  const gate=results.models[1].model.sides[0];
  expect(gate.openings.map(o=>[o.role,Math.round(o.fromMm),Math.round(o.widthMm)])).toEqual([['gate',1100,3400],['wicket',4600,1000]]);
  expect(gate.openingOrderVerified).toBe(false);
+ for(const {model,legacy,openingOrder,shareOpeningPost} of results.explicit){
+  const side=model.sides[0],old=legacy.sides[0],both=openingOrder==='wicketFirst';
+  expect(side.openingOrderVerified).toBe(true);
+  expect(side.openings.map(o=>[o.role,Math.round(o.fromMm),Math.round(o.widthMm)])).toEqual(both?[['wicket',1100,1000],['gate',shareOpeningPost?2200:3500,3400]]:[['gate',1100,3400],['wicket',shareOpeningPost?4600:5900,1000]]);
+  expect(side.lengthMm).toBe(old.lengthMm);expect(model.normalPosts).toBe(legacy.normalPosts);expect(model.openingPosts).toBe(legacy.openingPosts);
+  expect(model.front).toBe(legacy.front);expect(model.back).toBe(legacy.back);expect(model.sheets).toBe(legacy.sheets);
+  const all=[...side.posts,...side.spans,...side.openings].sort((a,b)=>a.fromMm-b.fromMm);
+  for(let i=1;i<all.length;i++)expect(all[i].fromMm).toBeCloseTo(all[i-1].toMm,6);
+ }
  expect(results.models[2].model.sides[0].groups.some(g=>g.key==='between-openings')).toBe(true);
  expect(results.corners.sharedCorners).toBe(1);
  expect(results.corners.sides.map(s=>s.sideId)).toEqual(['А','Б']);
@@ -1788,7 +1802,7 @@ test('stage 3 fence geometry preserves source span groups and opening positions 
   await home.locator('[data-profile-field="lengthMm"]').fill('14');await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
   const dialog=page.locator('#surveyDetailsDialog'),pickets=dialog.locator('[data-fence-kind="pickets"]'),profile=dialog.locator('[data-fence-kind="profileFence"]');
   await pickets.locator('summary').click();await expect(pickets.locator('[data-fence-dimension-side]')).toHaveCount(2);
-  await expect(pickets.locator('[data-fence-dimension-side="Б"]')).toContainText('15 000');
+  await expect(pickets.locator('[data-fence-dimension-side="Б"]')).toContainText('15 м');
   await profile.locator('summary').click();await expect(profile.locator('svg')).toBeVisible();await expect(profile).toContainText('14 000');
   await expect(dialog.locator('[data-saved-basket-line]')).toHaveCount(2);
  }finally{await context.setOffline(false)}
@@ -1938,8 +1952,8 @@ test('stage 3 tapping a saved gate leaf or fence side opens existing editor offl
   await expect(home.locator('[data-picket-side="А"]')).toHaveAttribute('aria-pressed','true');
   await home.locator('[data-picket-field="lengthMm"]').fill('13');await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
   await expect(dialog).toBeVisible();await fence.locator('summary').click();
-  await expect(fence.locator('[data-fence-dimension-side="А"]')).toContainText('13 000');
-  await expect(fence.locator('[data-fence-dimension-side="Б"]')).toContainText('15 000');
+  await expect(fence.locator('[data-fence-dimension-side="А"]')).toContainText('13 м');
+  await expect(fence.locator('[data-fence-dimension-side="Б"]')).toContainText('15 м');
   await expect(dialog.locator('[data-saved-basket-line]')).toHaveCount(2);
  }finally{await context.setOffline(false)}
 });
@@ -2060,16 +2074,20 @@ test('stage 3 live fence dimensions update independent sides and sheet modes bef
   await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="pickets"]').click();
   const pf=k=>home.locator('[data-picket-field="'+k+'"]'),pd=home.locator('[data-picket-live-details]'),ps=pd.locator('[data-picket-live-sheet]');
   await pd.locator('summary').click();
-  await expect(ps.locator('[data-fence-dimension-side="А"]')).toContainText('12 000 мм');
+  await expect(ps.locator('[data-fence-dimension-side="А"]')).toContainText('12 м');
   await home.locator('[data-picket-side="Б"]').click();await pf('lengthMm').fill('15');
-  await expect(ps.locator('[data-fence-dimension-side="Б"]')).toContainText('15 000 мм');
-  await expect(ps.locator('[data-fence-dimension-side="А"]')).toContainText('12 000 мм');
+  await expect(ps.locator('[data-fence-dimension-side="Б"]')).toContainText('15 м');
+  await expect(ps.locator('[data-fence-dimension-side="А"]')).toContainText('12 м');
   await home.locator('[data-picket-side="А"]').click();
   await home.getByText('Ворота и калитка на этой стороне',{exact:true}).click();
   await pf('gateMm').fill('3.4');await pf('wicketMm').fill('1');await pf('openingStartMm').fill('1');
   await expect(ps.locator('[data-fence-dimension-side="А"] [data-fence-edit="gate"]')).toHaveCount(1);
-  await expect(ps.locator('[data-fence-dimension-side="А"]')).toContainText('Ворота 3 400 мм');
+  await expect(ps.locator('[data-fence-dimension-side="А"]')).toContainText('Ворота 3,4 м');
   await expect(ps.locator('[data-fence-dimension-side="А"]')).toContainText('порядок проёмов необходимо подтвердить');
+  await pf('openingOrder').selectOption('wicketFirst');
+  await expect(ps.locator('[data-fence-dimension-side="А"]')).toContainText('калитка, затем ворота');
+  await expect(ps.locator('[data-fence-dimension-side="А"]')).toContainText('Калитка 1 м · от начала до светового проёма 1,1 м');
+  await expect(ps.locator('[data-fence-dimension-side="А"]')).not.toContainText('порядок проёмов необходимо подтвердить');
   await pf('lengthMm').fill('0');await expect(ps.locator('svg')).toHaveCount(0);await expect(ps).toContainText('Эскиз недоступен');
   await pf('lengthMm').fill('12');await expect(ps.locator('svg')).toHaveCount(2);
   await home.locator('[data-picket-back]').click();await home.locator('[data-v2-action="profileFence"]').click();
@@ -2080,10 +2098,11 @@ test('stage 3 live fence dimensions update independent sides and sheet modes bef
   await expect(ss.locator('svg')).toHaveCount(0);await ff('workingMm').fill('1140');await expect(ss.locator('svg')).toHaveCount(1);
   await home.getByText('Ворота и калитка',{exact:true}).click();await ff('gateMm').fill('3.4');await ff('wicketMm').fill('1');await ff('openingStartMm').fill('1');
   await expect(ss).toContainText('Листов к закупке 7');await expect(ss.locator('[data-fence-edit="gate"]')).toHaveCount(1);
+  await ff('openingOrder').selectOption('wicketFirst');await expect(ss).toContainText('калитка, затем ворота');await expect(ss).toContainText('Листов к закупке 7');
   for(const w of [320,390,430,768,1280]){await page.setViewportSize({width:w,height:844});expect(await home.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)}
   await page.setViewportSize({width:390,height:844});await home.locator('[data-profile-back]').click();await page.locator('.kd-v2-nav[data-screen="surveys"]').click();await expect(page.locator('#surveyList .survey-card')).toHaveCount(0);
-  await page.reload();await expect(home).toBeVisible({timeout:20000});await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="profileFence"]').click();await expect(ff('sheetMode')).toHaveValue('continuous');await expect(ff('gateMm')).toHaveValue('3.4');
-  await home.locator('[data-profile-back]').click();await home.locator('[data-v2-action="pickets"]').click();await home.locator('[data-picket-side="Б"]').click();await expect(pf('lengthMm')).toHaveValue('15');
+  await page.reload();await expect(home).toBeVisible({timeout:20000});await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="profileFence"]').click();await expect(ff('sheetMode')).toHaveValue('continuous');await expect(ff('gateMm')).toHaveValue('3.4');await expect(ff('openingOrder')).toHaveValue('wicketFirst');
+  await home.locator('[data-profile-back]').click();await home.locator('[data-v2-action="pickets"]').click();await home.locator('[data-picket-side="Б"]').click();await expect(pf('lengthMm')).toHaveValue('15');await expect(pf('openingOrder')).toBeHidden();await home.locator('[data-picket-side="А"]').click();await expect(pf('openingOrder')).toHaveValue('wicketFirst');
  }finally{await context.setOffline(false)}
 });
 
