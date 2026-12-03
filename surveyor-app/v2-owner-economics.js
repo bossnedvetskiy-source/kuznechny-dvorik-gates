@@ -95,7 +95,7 @@ export function mountOwnerEconomics(root,items,{role,onEdit,tariffBook=null}={})
    const l=add(grid,'label');add(l,'span',label+' · ₽');const input=add(l,'input');input.type='text';input.inputMode='decimal';input.autocomplete='off';input.placeholder='Не задано';input.dataset.economicsField=key;input.oninput=update;fields[key]=input;
   }
   const helpers=add(section,'details');add(helpers,'summary','Зарплата, наценка и скидка');
-  add(helpers,'p','Сценарные правила, не утверждённые нормы. Наценка на полную себестоимость, скидка от полученной цены, затем выбранное округление вверх.').className='kd-v2-note';
+  add(helpers,'p','Сценарные правила, не утверждённые нормы. 0 работ — нет расхода, ставка не нужна; пустое количество — неизвестно. Наценка на полную себестоимость, скидка от полученной цены, затем выбранное округление вверх.').className='kd-v2-note';
   const number=(parent,label,key)=>{const l=add(parent,'label');add(l,'span',label);const e=add(l,'input');e.type='text';e.inputMode='decimal';e.autocomplete='off';e.dataset[key]='';e.oninput=update;return e};
   const check=(label,key)=>{const l=add(helpers,'label');const e=add(l,'input');e.type='checkbox';e.dataset[key]='';e.onchange=update;add(l,'span',label);return e};
   const wages=[];

@@ -7,7 +7,9 @@ export function wageScenario(rows){
  if(!Array.isArray(rows)||rows.length>50)throw Error('Проверьте работы');
  const lines=rows.map(r=>{
   if(!r||!['hour','job'].includes(r.unit)||!(r.quantity100===null||int(r.quantity100,1000000))||!(r.rateKop===null||int(r.rateKop))||r.unit==='job'&&r.quantity100!==null&&r.quantity100%100!==0)throw Error('Проверьте количество работ и ставку');
-  return r.quantity100===null||r.rateKop===null?null:mul(r.quantity100,r.rateKop,100);
+  // An explicitly absent operation requires no tariff; an unknown quantity
+  // never becomes zero merely because the rate happens to be zero.
+  return r.quantity100===0?0:r.quantity100===null||r.rateKop===null?null:mul(r.quantity100,r.rateKop,100);
  });
  return {lines,totalKop:lines.length&&lines.every(v=>v!==null)?sum(lines):null};
 }

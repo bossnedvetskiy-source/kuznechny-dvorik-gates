@@ -1216,6 +1216,26 @@ test('internal proposal preparation uses seven configurations, excludes all pric
  expect(JSON.stringify(data.result)).not.toMatch(/privateCost|contractSigned|referenceRub/);
 });
 
+test('internal proposal preserves measured opening placement and selected support and canopy options',async({page})=>{
+ await login(page,'zamer');
+ const result=await page.evaluate(async()=>{
+  const {prepareProposal}=await import('./v2-proposal-preparation.js');
+  const {basketLine}=await import('./v2-basket.js');
+  const opening={lengthMm:14000,gateMm:3400,wicketMm:1000,openingStartMm:2000,shareOpeningPost:false,betweenMm:1000,openingOrder:'wicketFirst',existingPostsCount:2};
+  const inputs=[['profileFence',opening],['pickets',opening],['canopy',{existingPosts:2,beamsExisting:true}],['canopy',{postsNeeded:false}],['artFences',{count:3,supportMode:'mixed',manualNewPosts:2,postSizeMm:100}]];
+  const items=inputs.map(([kind,draft],i)=>({id:'s-'+i,...basketLine(kind,draft)}));
+  const before=JSON.stringify(items),p=prepareProposal(items);
+  return {details:p.lines.map(x=>Object.fromEntries(x.details)),unchanged:before===JSON.stringify(items),canIssue:p.canIssue,total:p.totalRub};
+ });
+ const [f,p,c,b,a]=result.details;
+ expect(f).toMatchObject({'Начало группы проёмов':'2 м','Порядок от начала':'Калитка, затем ворота','Общий столб проёмов':'Нет','Между проёмами':'1 м','Готовые опоры забора (ввод)':'2'});
+ expect(p).toMatchObject({'Начало группы проёмов А':'2 м','Порядок от начала А':'Калитка, затем ворота','Между проёмами А':'1 м'});
+ expect(c).toMatchObject({'Готовые столбы (ввод)':'2','Балки уже имеются':'Да','Подъём дуги':'567 мм','Высота фермы':'250 мм'});
+ expect(b['Столбы']).toBe('Нет');expect(b['Установка опор']).toBeUndefined();expect(b['Готовые столбы (ввод)']).toBeUndefined();
+ expect(a).toMatchObject({'Сечение новых опор':'100 × 100 мм','Новые опоры (ввод)':'2'});
+ expect(result.unchanged).toBe(true);expect(result.canIssue).toBe(false);expect(result.total).toBeNull();
+});
+
 test('estimate reply validates every line, rejects changed configuration and never issues an order',async({page})=>{
  await login(page,'zamer');
  const result=await page.evaluate(async()=>{
@@ -2407,6 +2427,20 @@ test('versioned scenario tariff book and economics reject stale configuration an
  expect(r.rejected).toBe(6);expect(r.stable).toBe(true);
 });
 
+test('scenario rates reject changed material identities and duplicates even without a configuration change',async({page})=>{
+ await login(page,'admin');
+ const r=await page.evaluate(async()=>{
+  const {scenarioTariffBook,applyScenarioTariffBook}=await import('./v2-scenario-tariffs.js');
+  const item={id:'f',kind:'frames',draft:{}},materials=[{key:'tube-0',label:'Synthetic A',unit:'м',used:5,buy:6},{key:'ref',label:'Reference',unit:'шт.',buy:1,referenceOnly:true}];
+  const rates=[{key:'tube-0',unit:'м',rateKop:10000}],book=scenarioTariffBook(item,materials,rates,'synthetic-v2');
+  const before=JSON.stringify({materials,book}),apply=rows=>applyScenarioTariffBook(item,rows,book);
+  const variations=[{label:'Synthetic B'},{buy:12},{used:4},{unit:'шт.'},{referenceOnly:true},{buy:null}].map(change=>[{...materials[0],...change},materials[1]]);
+  const checks=[...variations.map(rows=>()=>apply(rows)),()=>apply([...materials,{key:'new',unit:'шт.',buy:1}]),()=>apply([materials[0]]),()=>apply([...materials,materials[0]]),()=>scenarioTariffBook(item,[...materials,materials[1]],rates,'v2'),()=>scenarioTariffBook(item,[{...materials[0],key:''}],[],'v2'),()=>applyScenarioTariffBook(item,materials,{...book,version:1})];
+  let rejects=0;for(const run of checks)try{run()}catch{rejects++}
+  return {version:book.version,rejects,total:apply([...materials].reverse()).knownCostKop,unchanged:before===JSON.stringify({materials,book})};
+ });expect(r).toEqual({version:2,rejects:12,total:60000,unchanged:true});
+});
+
 test('owner tariff editor saves a new local demo revision and never exposes it to surveyor workspace',async({page})=>{
  await login(page,'admin');const home=page.locator('#v2HomeScreen');
  await home.locator('[data-v2-action="wallet"]').first().click();await home.locator('[data-v2-action="tariffs"]').click();
@@ -2438,6 +2472,33 @@ test('scenario wages and price use explicit inputs and never issue a quote',asyn
  return {wages,price,missing:wageScenario([{unit:'hour',quantity100:null,rateKop:0}]).totalKop,missingPrice:priceScenario(null,0,0,100).priceKop,loss:priceScenario(100000,0,10000,1).resultKop};
  });expect(r.wages.totalKop).toBe(200000);expect(r.price).toMatchObject({beforeDiscountKop:1300000,afterDiscountKop:1170000,priceKop:1170000,resultKop:170000,canIssue:false});expect(r.missing).toBeNull();expect(r.missingPrice).toBeNull();expect(r.loss).toBe(-100000);
 });
+test('scenario wages distinguish absent operations from missing quantities and rates',async({page})=>{
+ await login(page,'admin');
+ const r=await page.evaluate(async()=>{
+  const {wageScenario}=await import('./v2-scenario-pricing.js');
+  const w=(unit,quantity100,rateKop)=>({unit,quantity100,rateKop});
+  const complete=wageScenario([w('hour',250,40000),w('job',0,null),w('hour',0,null)]);
+  const unknown=wageScenario([w('hour',250,40000),w('job',0,null),w('hour',null,0)]);
+  const missingRate=wageScenario([w('hour',100,null),w('job',0,null)]);
+  let rejects=0;for(const row of [w('hour',0,-1),w('hour',0,'0'),w('job',50,100),w('bad',0,null)])try{wageScenario([row])}catch{rejects++}
+  return {complete,unknown,missingRate,rejects,empty:wageScenario([]).totalKop};
+ });expect(r).toEqual({complete:{lines:[100000,0,0],totalKop:100000},unknown:{lines:[100000,0,null],totalKop:null},missingRate:{lines:[null,0],totalKop:null},rejects:4,empty:null});
+});
+
+test('owner scenario uses an explicit zero for unneeded work without inventing wages',async({page})=>{
+ await login(page,'admin');const home=page.locator('#v2HomeScreen');
+ await home.locator('[data-v2-action="economics"]').click();await home.locator('[data-v2-action="frames"]').click();await home.locator('[data-basket-add]').click();
+ const panel=home.locator('[data-owner-economics]');await panel.locator(':scope > summary').click();const item=panel.locator('[data-economics-item]');await item.locator(':scope > summary').click();
+ const field=k=>item.locator('[data-economics-field="'+k+'"]');
+ for(const k of ['materials','processing','overhead','installation','delivery','other'])await field(k).fill('0');
+ await field('revenue').fill('2000');await item.locator('summary').filter({hasText:'Зарплата, наценка и скидка'}).click();
+ const qty=item.locator('[data-wage-qty]'),rate=item.locator('[data-wage-rate]');
+ await qty.nth(0).fill('2,5');await rate.nth(0).fill('400');await qty.nth(1).fill('0');await qty.nth(2).fill('0');
+ await item.locator('[data-use-wage-scenario]').check();
+ const result=panel.locator('[data-economics-total] [data-economics-metric="result"]');await expect(result).toContainText(/1\s*000,00/);
+ await qty.nth(2).fill('');await expect(result).toHaveText('—');await qty.nth(2).fill('0');await expect(result).toContainText(/1\s*000,00/);
+});
+
 test('owner scenario recalculates revenue after costs change with explicit markup and discount',async({page})=>{
  await login(page,'admin');const home=page.locator('#v2HomeScreen');
  await home.locator('[data-v2-action="economics"]').click();await home.locator('[data-v2-action="frames"]').click();await home.locator('[data-basket-add]').click();
