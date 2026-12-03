@@ -1,4 +1,4 @@
-import {formatMetres,parseMetres,dimensionInputAttrs,displayDimension,readDimension} from './v2-dimension-units.js';
+import {formatMetres,parseMetres,dimensionInputAttrs,displayDimension,readDimension,measuredMetres,measuredSize} from './v2-dimension-units.js';
 const METRE_FIELDS=["widthMm","heightMm","builtInWidthMm","builtInOffsetMm"];
 // Stage 2 foundation: local customer quote only. No owner cost or wage data.
 import {calculateSlidingQuote} from './sliding-gates/pricing.js';
@@ -94,8 +94,8 @@ export function mountSlidingDimensionSheet(root,input){
 function renderSlidingDimensionSheet(root,modelSource,compact=false){
  root.replaceChildren();
  try{
-  const m=modelSource(),fmt=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3}).format(n);
-  const note=document.createElement('p');note.className='kd-v2-note';note.textContent='Предварительный эскиз, мм. Хвостовик условно слева. Направляющая показана по габариту рамы, без монтажных узлов. Не для производства.';if(!compact)root.append(note);
+  const m=modelSource(),metres=n=>measuredMetres(n)+' м';
+  const note=document.createElement('p');note.className='kd-v2-note';note.textContent='Предварительный эскиз, габариты в м. Хвостовик условно слева. Направляющая показана по габариту рамы, без монтажных узлов. Не для производства.';if(!compact)root.append(note);
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox',compact?'0 0 440 164':'0 0 440 280');svg.setAttribute('role','img');svg.setAttribute('aria-label','Размерный эскиз откатных ворот');svg.dataset.slidingDimensionSvg='';svg.style.cssText='display:block;width:100%;height:auto;background:white;max-width:720px';
   const scale=Math.min(326/m.frameLengthMm,(compact?90:160)/m.inputHeightMm),x0=(440-m.frameLengthMm*scale)/2-10,y0=compact?128:214,x=n=>x0+n*scale,y=n=>y0-n*scale;
   const node=(tag,attrs,content)=>{const el=document.createElementNS(svg.namespaceURI,tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));if(content!==undefined)el.textContent=content;svg.append(el);return el};
@@ -110,19 +110,19 @@ function renderSlidingDimensionSheet(root,modelSource,compact=false){
   node('rect',{x:x(0),y:y(0),width:f*scale,height:m.beamHeightMm*scale,fill:'#64748b',stroke:'#20262d','stroke-width':.7,'data-sliding-beam-envelope':'','data-height-mm':m.beamHeightMm,'data-length-mm':f});
   const black={stroke:'#000','stroke-width':.85,fill:'none'};
   function dim(a,b,py,edge,label){const xa=x(a),xb=x(b);node('path',{d:'M'+xa+' '+edge+'V'+(py+5)+' M'+xb+' '+edge+'V'+(py+5)+' M'+xa+' '+py+'H'+xb+' M'+(xa-3)+' '+(py+3)+'l6 -6 M'+(xb-3)+' '+(py+3)+'l6 -6',...black});node('text',{x:(xa+xb)/2,y:py-6,'text-anchor':'middle','font-size':12,fill:'#000'},label)}
-  dim(t,f,y(h)-15,y(h)-2,fmt(m.openingMm));dim(0,f,y0+(compact?22:26),y(-m.beamHeightMm)+3,fmt(f));
+  dim(t,f,y(h)-15,y(h)-2,metres(m.openingMm));dim(0,f,y0+(compact?22:26),y(-m.beamHeightMm)+3,metres(f));
   const dx=x(f)+20,ty=y(h),bottom=y(-m.beamHeightMm),cy=(ty+bottom)/2;
   node('path',{d:'M'+(x(f)+3)+' '+ty+'H'+(dx+5)+' M'+(x(f)+3)+' '+bottom+'H'+(dx+5)+' M'+dx+' '+ty+'V'+bottom,...black});
-  node('text',{x:dx+13,y:cy,'text-anchor':'middle','font-size':12,fill:'#000',transform:'rotate(-90 '+(dx+13)+' '+cy+')'},fmt(m.inputHeightMm));root.append(svg);
+  node('text',{x:dx+13,y:cy,'text-anchor':'middle','font-size':12,fill:'#000',transform:'rotate(-90 '+(dx+13)+' '+cy+')'},metres(m.inputHeightMm));root.append(svg);
   if(compact){
-   const label=document.createElement('small');label.style.color='#475569';label.textContent='Проём '+fmt(m.openingMm)+' мм · рама '+fmt(f)+' × '+fmt(h)+' мм · хвост '+fmt(t)+' мм · общая высота '+fmt(m.inputHeightMm)+' мм. Хвост слева условно. Не монтажный чертёж.'+(m.wicket?' Синяя зона — границы калитки по ширине.':'');root.append(label);return;
+   const label=document.createElement('small');label.style.color='#475569';label.textContent='Проём '+metres(m.openingMm)+' · рама '+measuredSize(f,h)+' · хвост '+metres(t)+' · общая высота '+metres(m.inputHeightMm)+'. Хвост слева условно. Не монтажный чертёж.'+(m.wicket?' Синяя зона — границы калитки по ширине.':'');root.append(label);return;
   }
   const rows=[['opening','Проём по расчёту',m.openingMm],['input-height','Общая высота с балкой',m.inputHeightMm],['frame-height','Высота рамы без балки',h],['beam-height','Высота направляющей',m.beamHeightMm],['tail','Хвостовик',t],['full','Полная длина рамы',f],['beam','Направляющая к закупке',m.beamLengthMm],['rollback-envelope','Габарит полотна при откате (без запаса)',m.rollbackEnvelopeMm]];
   if(m.beamStockSurplusMm>1e-6)rows.push(['beam-surplus','Разница длины балки и рамы (не раскрой)',m.beamStockSurplusMm]);
   if(m.tailShape==='triangle')rows.push(['tail-top','Верх хвостовика по формуле',m.tailTopMm]);
-  if(m.wicket)rows.push(['wicket-width','Калитка · ширина',m.wicket.widthMm],['wicket-height','Калитка · расчётная высота',m.wicket.clearHeightMm],['wicket-left','От левого края полотна',m.wicket.leftMm],['wicket-right','До правого края полотна',m.wicket.rightMm]);
-  for(const [key,label,value] of rows){const row=document.createElement('div');row.className='kd-product-row';row.dataset.slidingDimension=key;const name=document.createElement('span'),number=document.createElement('b');name.textContent=label;number.textContent=fmt(value)+' мм';row.append(name,number);root.append(row)}
-  const limits=document.createElement('p');limits.className='kd-v2-note';limits.textContent='Направляющая на схеме условно под рамой; закупочная длина может отличаться. Габарит при откате не подтверждает наличие свободного места. Сторона отката, перекрытие проёма, монтажные зазоры, каретки и улавливатели требуют замера. Внутренние линии не являются сварочными стыками.'+(m.tailShape==='triangle'?' Внутренний подкос треугольного хвостовика не показан.':'')+(m.wicket?' Синяя зона — только горизонтальные границы калитки.':'');root.append(limits);
+  if(m.wicket)rows.push(['wicket-width','Калитка · запрошенная ширина',m.wicket.widthMm],['wicket-height','Калитка · высота по прежней формуле',m.wicket.clearHeightMm],['wicket-left','От левого края полотна',m.wicket.leftMm],['wicket-right','До правого края полотна',m.wicket.rightMm]);
+  for(const [key,label,value] of rows){const row=document.createElement('div');row.className='kd-product-row';row.dataset.slidingDimension=key;const name=document.createElement('span'),number=document.createElement('b');name.textContent=label;number.textContent=key==='beam-height'?String(value)+' мм':metres(value);row.append(name,number);root.append(row)}
+  const limits=document.createElement('p');limits.className='kd-v2-note';limits.textContent='Направляющая на схеме условно под рамой; закупочная длина может отличаться. Габарит при откате не подтверждает наличие свободного места. Сторона отката, перекрытие проёма, монтажные зазоры, каретки и улавливатели требуют замера. Внутренние линии не являются сварочными стыками.'+(m.tailShape==='triangle'?' Внутренний подкос треугольного хвостовика не показан.':'')+(m.wicket?' Синяя зона — только горизонтальные границы калитки. Размеры полотна, порог, стойки и зазоры не утверждены.':'');root.append(limits);
  }catch(error){const p=document.createElement('p');p.setAttribute('role','status');p.textContent='Эскиз недоступен: '+error.message;root.append(p)}
 }
 const money=n=>Number.isFinite(n)?new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0}).format(n)+' ₽':'—';
@@ -159,7 +159,7 @@ export function mountProductEditor(root,{onBack,onLegacy,draft,onDraft,onReset,l
     renderSlidingDimensionSheet(sketch,()=>slidingDimensionModelFromQuote(q),true);
     renderLiveSheet();
     const m=slidingMaterialSummary(q),format=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(n);
-    const list=m?[['Ширина проёма, мм',m.openingMm],['Хвостовик, мм',m.tailMm],['Общая длина, мм',m.fullMm],['Балка, мм',m.beamMm],['Труба 60×40, м',format(m.tube60)],['60×40, хлысты по 6 м',m.stock60],['Труба 20×20, м',format(m.tube20)],['20×20, хлысты по 6 м',m.stock20],['Центральная стойка',m.centerPost?'Да':'Нет'],...(m.fillDescription?[['Заполнение',m.fillDescription]]:[]),...(m.wicket?[['Калитка, ширина, мм',m.wicket.widthMm],['Калитка, отступ слева, мм',m.wicket.leftMm],['Калитка, отступ справа, мм',m.wicket.rightMm],['Высота полотна калитки по формуле, мм',m.wicket.clearHeightMm],['Калитка: труба 60×40, м',format(m.wicket.tube60)],['Калитка: труба 20×20, м',format(m.wicket.tube20)],['Калитка: петли, шт',m.wicket.hinges],['Калитка: замки, шт',m.wicket.locks]]:[])]:[];
+    const list=m?[['Ширина проёма, м',measuredMetres(m.openingMm)],['Хвостовик, м',measuredMetres(m.tailMm)],['Общая длина, м',measuredMetres(m.fullMm)],['Балка, м',measuredMetres(m.beamMm)],['Труба 60×40, м',format(m.tube60)],['60×40, хлысты по 6 м',m.stock60],['Труба 20×20, м',format(m.tube20)],['20×20, хлысты по 6 м',m.stock20],['Центральная стойка',m.centerPost?'Да':'Нет'],...(m.fillDescription?[['Заполнение',m.fillDescription]]:[]),...(m.wicket?[['Калитка, ширина, м',measuredMetres(m.wicket.widthMm)],['Калитка, отступ слева, м',measuredMetres(m.wicket.leftMm)],['Калитка, отступ справа, м',measuredMetres(m.wicket.rightMm)],['Высота калитки по прежней формуле, м',measuredMetres(m.wicket.clearHeightMm)],['Калитка: труба 60×40, м',format(m.wicket.tube60)],['Калитка: труба 20×20, м',format(m.wicket.tube20)],['Калитка: петли, шт',m.wicket.hinges],['Калитка: замки, шт',m.wicket.locks]]:[])]:[];
     root.querySelector('[data-product-materials]').innerHTML=list.map(([label,value])=>'<div class="kd-product-row"><span>'+esc(label)+'</span><b>'+esc(value)+'</b></div>').join('');
     root.querySelector('[data-product-field="builtInOffsetMm"]').closest('label').hidden=state.builtInMode==='center';
     root.querySelector('[data-product-field="picket"]').closest('label').hidden=state.frame!=='vertical';
