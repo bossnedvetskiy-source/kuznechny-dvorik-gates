@@ -422,3 +422,49 @@ test('frame basket distinguishes separate, legacy built-in and serial built-in p
  assert.match(serial.summary,/встроенная калитка.*правая створка.*0,15 м.*на всю высоту/);assert.equal(serial.referenceRub,null);
  assert.match(basketLine('frames',{...d,wicketPositionMode:'center'}).summary,/по центру/);
 });
+
+
+import {serialBuiltInFullHeightGeometry} from '../surveyor-app/simple-gate-engine.js';
+const fullHeight60={...standard,product:'set',wicketType:'builtIn',profile:'60x40x2',purpose:'sheet',includeReceivers:true,includeRearClosure:true,bolts:true};
+test('approved full-height built-in geometry includes jambs and zero nominal hinge gap',()=>{
+ for(const purpose of ['sheet','single','chess'])for(const wicketSide of ['left','right']){
+  const input={...fullHeight60,purpose,wicketSide};
+  const d=serialBuiltInFullHeightGeometry(input),p=serialBuiltInWicketPlacement(input);
+  assert.equal(d.version,'serialBuiltInFullHeight60V2');
+  assert.equal(d.widthBasis,'includingBothJambs');
+  assert.deepEqual(d.gapsMm,{top:10,bottom:10,hinge:0,lock:10});
+  assert.deepEqual(d.opening,{widthMm:920,heightMm:1720});
+  assert.deepEqual(d.door,{profile:'60x40x2',widthMm:910,heightMm:1700});
+  assert.deepEqual(d.jambs,{profile:'60x40x2',count:2,lengthMm:1720,endJointDeg:90});
+  assert.deepEqual(d.zones.map(z=>[z.id,z.widthMm,z.heightMm]),[['leftFixed',285,1720],['wicketDoor',830,1620],['rightFixed',285,1720]]);
+  assert.equal(d.extraTopMemberCount,0);assert.equal(d.extraThresholdCount,0);
+  assert.deepEqual(d.register.nominalTotalsMm,{'60x40x2':26060,'20x20x1.5':23650,'40x20x2':4200});
+  assert.equal(d.register.rows.filter(r=>r.profile==='60x40x2').reduce((n,r)=>n+r.count,0),16);
+  assert.equal(d.register.rows.filter(r=>r.profile==='20x20x1.5').reduce((n,r)=>n+r.count,0),22);
+  assert.equal(d.register.rows.filter(r=>r.role==='built-in-inner-middleHorizontal').length,3);
+  assert.equal(d.register.rows.filter(r=>r.role==='receiver').length,2);
+  assert.ok(d.register.rows.filter(r=>r.role.startsWith('built-in-')).every(r=>r.leafIndex===p.leafIndex));
+  assert.equal(d.register.geometryComplete,true);assert.equal(d.register.complete,false);
+  assert.equal(d.register.purchaseMm,null);assert.equal(d.canQuote,false);assert.equal(d.canReleaseProduction,false);
+  assert.equal(p.doorWidthMm,null);assert.equal(p.topology.version,'serialBuiltInFullHeight60V1');
+ }
+});
+test('approved built-in geometry mirrors offsets, respects optional receivers and refuses unapproved totals',()=>{
+ const l=serialBuiltInFullHeightGeometry({...fullHeight60,wicketSide:'left',wicketPositionMode:'manual',wicketOffsetMm:100});
+ const r=serialBuiltInFullHeightGeometry({...fullHeight60,wicketSide:'right',wicketPositionMode:'manual',wicketOffsetMm:100});
+ assert.equal(l.zones[0].widthMm,r.zones[2].widthMm);assert.equal(l.zones[2].widthMm,r.zones[0].widthMm);
+ assert.deepEqual(l.register.nominalTotalsMm,r.register.nominalTotalsMm);
+ const bare=serialBuiltInFullHeightGeometry({...fullHeight60,includeReceivers:false,includeRearClosure:false});
+ assert.ok(!bare.register.rows.some(x=>x.role==='receiver'||x.role==='rear-closure'));
+ assert.equal(bare.register.nominalTotalsMm['40x20x2'],0);
+ const odd=serialBuiltInFullHeightGeometry({...fullHeight60,widthMm:3651,wicketWidthMm:950,heightMm:1900,wicketHeightMm:1900});
+ assert.deepEqual(odd.opening,{widthMm:870,heightMm:1820});
+ assert.equal(odd.door.widthMm,860);assert.equal(odd.door.heightMm,1800);
+ for(const patch of [{widthMm:4020},{wicketWidthMm:1200}]){
+  const d=serialBuiltInFullHeightGeometry({...fullHeight60,...patch});
+  assert.equal(d.register.geometryComplete,false);assert.equal(d.register.nominalTotalsMm,null);
+ }
+ for(const patch of [{wicketHeightMm:1600},{profile:'40x25x2'},{purpose:'louver'},{wicketWidthMm:210},{wicketPositionMode:'manual',wicketOffsetMm:80}]){
+  assert.throws(()=>serialBuiltInFullHeightGeometry({...fullHeight60,...patch}));
+ }
+});
