@@ -1,3 +1,6 @@
+import {trainingOrderEconomics} from './v2-economics.js';
+import {trainingSheetLifecycle} from './v2-stock-training.js';
+import {restoreTrainingRoute} from './v2-production-training.js';
 import {newTrainingFinance,restoreTrainingFinance,changeTrainingFinance,newTrainingSettlement,restoreTrainingSettlement,postTrainingSettlementPayment,trainingSettlementStorageKey} from './v2-finance-training.js';
 // Only isolated DEV owner sessions. No actual money, bank, order or accounting writes.
 export function createTrainingFinanceStore(db,actor,isActive){
@@ -26,7 +29,56 @@ export function createTrainingFinanceStore(db,actor,isActive){
    }catch(e){fail(e)}
   });
  }
+ // Read a consistent snapshot of existing owner-scoped training sources.
+ // Only the explicit link and manual scenario inputs are written here.
+ function economics(input=null){
+  return new Promise((resolve,reject)=>{
+   let tx,result,problem;
+   try{check();tx=db.transaction(['meta'],input?'readwrite':'readonly')}catch(e){reject(e);return}
+   const fail=e=>{problem=e;try{tx.abort()}catch{}};
+   const guard=fn=>()=>{try{check();fn()}catch(e){fail(e)}};
+   tx.oncomplete=()=>{try{check();resolve(structuredClone(result))}catch(e){reject(e)}};
+   tx.onabort=()=>reject(problem||tx.error||Error('Чтение экономики прервано'));
+   tx.onerror=()=>{problem=problem||tx.error};
+   try{
+    const meta=tx.objectStore('meta'),linkKey='kd-v2-training-economics:'+actor.id;
+    const keys=['kd-v2-training-sheet-lifecycle:'+actor.id,'kd-v2-training-production:'+actor.id,trainingSettlementStorageKey(actor.id),linkKey];
+    const records=[];let waiting=keys.length;
+    const finish=()=>{
+     const [sheets,route,rawSettlement,old]=records;
+     const ledger=restoreTrainingSettlement(rawSettlement??newTrainingSettlement(),actor);
+     const row=sheets?trainingSheetLifecycle(sheets,actor).rows.find(x=>x.id==='training-profile'):null;
+     if(route)restoreTrainingRoute(route);
+     const sourceReady=Boolean(row&&typeof sheets.instanceId==='string'&&sheets.instanceId&&route?.scenario==='filledContractor'&&typeof route.instanceId==='string'&&route.instanceId);
+     const versions={sheetInstanceId:sheets?.instanceId??null,sheetRevision:sheets?.revision??null,routeInstanceId:route?.instanceId??null,routeRevision:route?.revision??null,settlementRevision:ledger.revision,linkRevision:old?.revision??0};
+     const linked=Boolean(old&&sourceReady&&old.link.sheetInstanceId===sheets.instanceId&&old.link.routeInstanceId===route.instanceId&&old.link.configurationRevision===row.configurationRevision);
+     const planned={revenue:5600000,costs:{materials:1860000,wages:166500,installation:88800,processing:0,overhead:100000,delivery:0,other:0},sourceRevision:'training-plan'};
+     const allowed=['revenue','otherMaterials','processing','overhead','delivery','other'];
+     const initial=Object.fromEntries(allowed.map(k=>[k,null]));
+     let record=old??null;
+     if(input){
+      if(!input.expected||Object.keys(versions).some(k=>input.expected[k]!==versions[k]))throw Error('Источники изменились. Обновите данные');
+      if(!sourceReady||old&&!linked)throw Error('Связь источников недоступна или устарела');
+      if(!input.actualInputs||Object.keys(input.actualInputs).length!==allowed.length||Object.keys(input.actualInputs).some(k=>!allowed.includes(k))||Object.values(input.actualInputs).some(v=>v!==null&&(!Number.isSafeInteger(v)||v<0))||typeof input.confirmUse!=='boolean')throw Error('Проверьте суммы учебного заказа');
+      const link=old?.link??{trainingOnly:true,orderId:'training-economics-order',sheetLineId:'training-profile',sheetInstanceId:sheets.instanceId,routeInstanceId:route.instanceId,configurationRevision:row.configurationRevision};
+      const use=input.confirmUse?{trainingOnly:true,configurationRevision:row.configurationRevision,batchIds:row.batches.map(b=>b.id),usedQuantity:row.spec.quantity}:null;
+      record={version:1,revision:versions.linkRevision+1,link,actualInputs:{...input.actualInputs},sheetUse:use};
+      // Validate before writing; no financial journal or source is modified.
+      trainingOrderEconomics({link,sheets,route,settlement:ledger,sheetUse:use,planned,actualInputs:record.actualInputs},actor);
+      const put=meta.put({key:linkKey,value:record});put.onsuccess=guard(()=>{});
+      versions.linkRevision=record.revision;
+     }
+     const active=Boolean(record&&(input||linked));
+     const projection=active?trainingOrderEconomics({link:record.link,sheets,route,settlement:ledger,sheetUse:record.sheetUse,planned,actualInputs:record.actualInputs},actor):null;
+     result={trainingOnly:true,status:active?'linked':record?'stale':sourceReady?'unlinked':'missingSources',versions,planned,actualInputs:record?.actualInputs??initial,confirmedUse:Boolean(record?.sheetUse),canConfirmUse:sourceReady&&row.status==='received',sheetPurchaseKop:sourceReady?row.knownActualKop:null,projection};
+    };
+    keys.forEach((key,i)=>{const req=meta.get(key);req.onsuccess=guard(()=>{records[i]=req.result?.value??null;if(!--waiting)finish()})});
+   }catch(e){fail(e)}
+  });
+ }
  return {
+  loadEconomics:()=>economics(),
+  saveEconomics:input=>economics(input),
   loadSettlement:()=>run('readonly',old=>old,true),
   paySettlement:input=>run('readwrite',old=>postTrainingSettlementPayment(old,input,actor),true),
   load:()=>run('readonly',old=>old),

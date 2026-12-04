@@ -11,7 +11,7 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
  const button=(p,s,key,fn)=>{const e=add(p,'button',s);e.type='button';e.className='kd-v2-action';e.dataset[key]='';e.onclick=fn;return e};
  const root=add(dialog,'div');root.className='sheet kd-v2-sales';root.dataset.financeBoard='';
  const head=add(root,'header');head.className='sheet-head';add(head,'h2','Доставка и финансы');
- let tab=initialTab,orders=[],state=null,settlement=null,busy=false,dirty=false,epoch=0;const changedRows=new Set();
+ let tab=initialTab,orders=[],state=null,settlement=null,economics=null,busy=false,dirty=false,epoch=0;const changedRows=new Set();
  const close=()=>{if(!busy&&(!dirty||confirm('Закрыть без сохранения?')))dialog.close()};
  button(head,'Закрыть','financeClose',close);dialog.addEventListener('cancel',e=>{e.preventDefault();close()});
  add(root,'p','DEV · планы предварительные. Фактическая выдача и реальные деньги не подтверждаются.').className='kd-v2-note';
@@ -20,13 +20,13 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
  const today=()=>financeBusinessDate(new Date().toISOString());
  async function load(){
   const t=++epoch;busy=true;dirty=false;body.replaceChildren();status.textContent='Загрузка…';
-  try{const [o,s]=await Promise.all([orderStore.list(),store.load()]);if(!dialog.isConnected||t!==epoch)return;orders=o;state=s;settlement=null;busy=false;if(tab==='settlement')await loadSettlement();else{render();status.textContent=''}}
+  try{const [o,s]=await Promise.all([orderStore.list(),store.load()]);if(!dialog.isConnected||t!==epoch)return;orders=o;state=s;settlement=null;busy=false;if(tab==='settlement')await loadSettlement();else if(tab==='economics')await loadEconomics();else{render();status.textContent=''}}
   catch(e){if(dialog.isConnected&&t===epoch){busy=false;status.textContent=e.message;button(body,'Повторить','financeRetry',load)}}
  }
  async function commit(fn,kind){
   if(busy)return;busy=true;status.textContent='Сохранение…';
   const controls=[...body.querySelectorAll('input,select,button')],disabled=controls.map(x=>x.disabled);controls.forEach(x=>x.disabled=true);
-  try{const result=await fn();if(!dialog.isConnected)return;if(kind==='order')orders=orders.map(o=>o.id===result.id?result:o);else if(kind==='settlement')settlement=result;else state=result;dirty=false;busy=false;render();status.textContent='Сохранено'}
+  try{const result=await fn();if(!dialog.isConnected)return;if(kind==='order')orders=orders.map(o=>o.id===result.id?result:o);else if(kind==='settlement')settlement=result;else if(kind==='economics')economics=result;else state=result;dirty=false;busy=false;render();status.textContent='Сохранено'}
   catch(e){if(dialog.isConnected){busy=false;status.textContent=e.message;controls.forEach((x,i)=>x.disabled=disabled[i]);if(!body.querySelector('[data-finance-retry]'))button(body,'Обновить данные','financeRetry',()=>{if(!dirty||confirm('Обновить без сохранения?'))load()})}}
   finally{busy=false}
  }
@@ -83,13 +83,65 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
   for(const p of view.payments.slice().reverse())add(history,'p',p.paidAt.slice(0,10)+' · '+label(p)+' · '+money(p.amountKop));
   button(body,'Обновить начисления','settlementRefresh',()=>{if(!dirty||confirm('Обновить без сохранения?'))loadSettlement()});
  }
+
+ async function loadEconomics(){
+  const t=++epoch;busy=true;dirty=false;economics=null;body.replaceChildren();status.textContent='Загрузка экономики…';
+  try{const saved=await store.loadEconomics();if(!dialog.isConnected||t!==epoch)return;economics=saved;busy=false;render();status.textContent=''}
+  catch(e){if(dialog.isConnected&&t===epoch){busy=false;status.textContent=e.message;button(body,'Повторить','financeRetry',loadEconomics)}}
+ }
+ function renderEconomics(){
+  add(body,'h3','Экономика заказа · учебный пример');
+  add(body,'p','Не реальные тарифы или прибыль. Связь создаётся только между учебной закупкой профнастила и текущим учебным маршрутом с подрядчиком.').className='kd-v2-note';
+  if(!economics){add(body,'p','Данные недоступны');return}
+  const v=economics,p=v.projection;
+  if(v.status==='missingSources')add(body,'p','Сначала создайте учебную закупку листов и маршрут «Распашные ворота с заполнением и подрядчиком».');
+  if(v.status==='stale')add(body,'p','Связанный маршрут или комплектация изменились. Старая карточка сохранена; новая привязка требует сверки.').dataset.economicsLinkStale='';
+  if(v.status==='unlinked')add(body,'p','Источники готовы. Явно подтвердите связь, только если они относятся к одному учебному заказу.');
+  if(p){
+   const c=add(body,'section');c.className='kd-v2-card';c.dataset.linkedEconomics='';
+   add(c,'h4','УЧ-001 · Учебный объект 1');
+   const table=add(c,'table'),header=add(table,'tr');
+   for(const name of ['Статья','План','Факт'])add(header,'th',name);
+   for(const [key,label] of [['revenue','Выручка'],...Object.entries(categories),['cost','Себестоимость'],['result','Результат до налогов']]){
+    const row=add(table,'tr');row.dataset.linkedEconomicsRow=key;
+    add(row,'th',label);
+    for(const period of ['planned','actual']){
+     const value=Object.hasOwn(categories,key)?p[period].costs[key]:p[period][key];
+     const cell=add(row,'td',money(value));cell.dataset.linkedEconomicsPeriod=period;
+    }
+   }
+   add(c,'p','Отклонение себестоимости: '+money(p.varianceCostKop)).dataset.linkedEconomicsVariance='';
+   add(c,'p','Закуплено листов на: '+money(p.knownSheetPurchaseKop)+' · Отнесено на изделие: '+money(p.usedSheetCostKop));
+   add(c,'p','Принятые начисления: '+money(p.knownWagesKop)+' · Монтаж: '+money(p.knownInstallationKop));
+   if(!p.actual.complete)add(c,'p','Фактический результат не определён: не все расходы или выручка подтверждены.').dataset.linkedEconomicsMissing='';
+  }
+  if(['linked','unlinked'].includes(v.status)){
+   const form=add(body,'details');form.className='kd-v2-card';form.open=!p;add(form,'summary',p?'Уточнить фактические данные':'Связать учебные источники');
+   add(form,'p','Пусто — неизвестно. Ноль — подтверждённое отсутствие затрат. Зарплата, монтаж и использованные листы берутся из связанных источников.');
+   const fields={};
+   for(const [key,label] of [['revenue','Выручка'],['otherMaterials','Прочие материалы (без заказных листов)'],['processing','Обработка'],['overhead','Накладные'],['delivery','Доставка'],['other','Прочее']]){
+    const n=v.actualInputs[key];const i=field(form,label+', ₽','linkedEconomicsInput','text',n===null?'':String(n/100));i.inputMode='decimal';i.dataset.linkedEconomicsInput=key;fields[key]=i;
+   }
+   const l=add(form,'label'),use=add(l,'input');use.type='checkbox';use.checked=v.confirmedUse;use.disabled=!v.canConfirmUse;use.dataset.linkedEconomicsUse='';use.onchange=()=>{dirty=true};add(l,'span',' Все полученные листы использованы в этом изделии');
+   if(!v.canConfirmUse)add(form,'small','Подтверждение использования доступно после полного получения и сверки.');
+   button(form,p?'Сохранить данные':'Связать и сохранить','linkedEconomicsSave',()=>{
+    try{
+     if(!p&&!confirm('Связать текущую учебную закупку и производственный маршрут с одним учебным заказом?'))return;
+     const actualInputs=Object.fromEntries(Object.entries(fields).map(([k,i])=>{const s=i.value.trim().replace(',','.');if(!s)return [k,null];if(!/^\d+(?:\.\d{1,2})?$/.test(s))throw Error('Введите неотрицательную сумму');const [w,f='']=s.split('.'),n=Number(w)*100+Number(f.padEnd(2,'0'));if(!Number.isSafeInteger(n))throw Error('Сумма вне диапазона');return [k,n]}));
+     commit(()=>store.saveEconomics({expected:v.versions,actualInputs,confirmUse:use.checked}),'economics');
+    }catch(e){status.textContent=e.message}
+   }).classList.add('primary');
+  }
+  button(body,'Обновить экономику','linkedEconomicsRefresh',()=>{if(!dirty||confirm('Обновить без сохранения?'))loadEconomics()});
+ }
  function render(){
   body.replaceChildren();changedRows.clear();const identities=orderIdentityLabels(orders);
   const tabs=add(body,'div');tabs.className='kd-v2-grid two';
-  for(const [key,label] of [['delivery','Календарь выдачи'],['plans','Платежи по заказам'],['settlement','Расчёты с исполнителями'],['training','Учебные финансы']]){
-   const b=button(tabs,label,'financeTab',()=>{if(!busy&&(!dirty||confirm('Перейти без сохранения?'))){dirty=false;tab=key;if(tab==='settlement')loadSettlement();else{render();status.textContent=''}}});b.dataset.financeTab=key;b.setAttribute('aria-pressed',String(tab===key));if(tab===key)b.classList.add('primary');
+  for(const [key,label] of [['delivery','Календарь выдачи'],['plans','Платежи по заказам'],['settlement','Расчёты с исполнителями'],['training','Учебные финансы'],...(typeof store.loadEconomics==='function'?[['economics','Экономика заказа · учебная']]:[])]){
+   const b=button(tabs,label,'financeTab',()=>{if(!busy&&(!dirty||confirm('Перейти без сохранения?'))){dirty=false;tab=key;if(tab==='settlement')loadSettlement();else if(tab==='economics')loadEconomics();else{render();status.textContent=''}}});b.dataset.financeTab=key;b.setAttribute('aria-pressed',String(tab===key));if(tab===key)b.classList.add('primary');
   }
   if(tab==='settlement'){renderSettlement();return}
+  if(tab==='economics'){renderEconomics();return}
   if(tab==='delivery'){
    add(body,'h3','План выдачи · по датам');add(body,'p','Дата не является подтверждением готовности или передачи заказа.');
    const queue=draftFulfillmentQueue(orders,actor);if(!queue.length)add(body,'p','Нет сохранённых заказов.');
