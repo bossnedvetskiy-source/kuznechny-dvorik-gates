@@ -3862,3 +3862,31 @@ test('grouped monthly payment history shows one cash operation and only own allo
  expect(data.own.paymentHistory[0].allocations).toHaveLength(2);
  expect(data.own.paidKop).toBe(250000);expect(JSON.stringify(data.own)).not.toContain('training-painter');
 });
+
+
+test('advance credit preview separates cash before work from cost and never nets employees against each other',async({page})=>{
+ await login(page,'admin');
+ const data=await page.evaluate(async()=>{
+  const {newTrainingSettlement,mergeTrainingAccruals,newTrainingPayrollClosures,newTrainingAdvanceCredits,recordTrainingAdvanceCredit,trainingAdvanceCreditOverview,postTrainingMonthlyPayment}=await import('./v2-finance-training.js');
+  const actor={role:'owner',id:'owner-demo'},payeeId='training-master',month='2026-11',closed=newTrainingPayrollClosures();
+  let settlement=newTrainingSettlement(),credits=newTrainingAdvanceCredits();
+  const e={id:'credit',month,payeeId,paidAt:'2026-11-05T10:00:00.000Z',amountKop:250000};
+  const add=(event=e,revision=credits.revision)=>recordTrainingAdvanceCredit(credits,settlement,closed,{expectedRevision:revision,expectedSettlementRevision:settlement.revision,expectedClosureRevision:0,event},actor);
+  const view=(asOf)=>trainingAdvanceCreditOverview({credits,settlement,month,asOf},actor);
+  credits=add();const before=view('2026-11-04'),early=view('2026-11-05');
+  const a=(operationId,payeeId,amountKop,acceptedAt)=>({trainingOnly:true,instanceId:'route',operationId,payeeId,targetId:'order',costGroup:'wages',costTarget:'product',acceptedAt,tariffRevision:amountKop===null?null:'training',amountKop});
+  settlement=mergeTrainingAccruals(settlement,[a('w1',payeeId,100000,'2026-11-10T10:00:00.000Z'),a('p','training-painter',200000,'2026-11-10T10:00:00.000Z')],actor);
+  const partial=view('2026-11-10');
+  settlement=mergeTrainingAccruals(settlement,[a('w2',payeeId,550000,'2026-11-20T10:00:00.000Z')],actor);
+  const complete=view('2026-11-20');
+  let denied=0;for(const f of [()=>add(),()=>add({...e,id:'neg',amountKop:-1}),()=>add({...e,id:'wrong',month:'2026-12'}),()=>add({...e,id:'contractor',payeeId:'training-contractor'}),()=>add({...e,id:'stale'},0)])try{f()}catch{denied++}
+  const duplicated=postTrainingMonthlyPayment(settlement,closed,{expectedRevision:settlement.revision,expectedClosureRevision:0,event:{id:e.id,month,payeeId,kind:'advance',paidAt:'2026-11-25T10:00:00.000Z',amountKop:10000}},actor);
+  try{trainingAdvanceCreditOverview({credits,settlement:duplicated,month,asOf:'2026-11-25'},actor)}catch{denied++}
+  return {before,early,partial,complete,denied,ledgerPayments:settlement.payments.length};
+ });
+ expect(data.before.paidForMonthKop).toBe(0);
+ expect(data.early).toMatchObject({knownAccruedKop:0,paidForMonthKop:250000,unappliedAdvanceKop:250000,remainingKop:0,cashPaidInMonthKop:250000});
+ expect(data.partial).toMatchObject({knownAccruedKop:300000,remainingKop:200000,unappliedAdvanceKop:150000});
+ expect(data.complete).toMatchObject({knownAccruedKop:850000,remainingKop:600000,unappliedAdvanceKop:0,paidForMonthKop:250000});
+ expect(data.denied).toBe(6);expect(data.ledgerPayments).toBe(0);
+});

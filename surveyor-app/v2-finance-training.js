@@ -424,3 +424,52 @@ export function trainingPaymentHistory(raw,actor){
  }
  return [...groups.values()].sort((a,b)=>a.paidAt.localeCompare(b.paidAt)||a.id.localeCompare(b.id));
 }
+
+
+// Preview-only separate cash advance credit. Do not write to the existing settlement
+// until every payment, closure and cash-history path uses the reconciled balance.
+export function newTrainingAdvanceCredits(){
+ return {version:1,kind:'trainingAdvanceCredits',trainingOnly:true,canAffectRealFinance:false,revision:0,events:[]};
+}
+export function restoreTrainingAdvanceCredits(raw,actor){
+ payrollOwner(actor);
+ if(raw?.version!==1||raw.kind!=='trainingAdvanceCredits'||raw.trainingOnly!==true||raw.canAffectRealFinance!==false||!Array.isArray(raw.events)||raw.events.length>500||raw.revision!==raw.events.length)throw Error('Учебные авансы повреждены');
+ const ids=new Set(),events=[];let last='';
+ for(const e of raw.events){
+  if(!e||Object.keys(e).some(k=>!['id','month','payeeId','paidAt','amountKop'].includes(k))||typeof e.id!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(e.id)||ids.has(e.id)||!payrollMonthOk(e.month)||!payrollPlanPayees.has(e.payeeId)||!stamp(e.paidAt)||e.paidAt<last||financeBusinessDate(e.paidAt).slice(0,7)!==e.month||!amount(e.amountKop))throw Error('Проверьте учебный аванс');
+  ids.add(e.id);last=e.paidAt;events.push({...e});
+ }
+ return {...newTrainingAdvanceCredits(),revision:events.length,events};
+}
+export function trainingAdvanceCreditOverview({credits,settlement,month,asOf},actor){
+ payrollOwner(actor);
+ if(!payrollMonthOk(month)||!date(asOf))throw Error('Проверьте месяц');
+ const c=restoreTrainingAdvanceCredits(credits,actor),ledger=restoreTrainingSettlement(settlement,actor);
+ // An advance cannot also be posted as an ordinary monthly payment.
+ const ids=new Set(c.events.map(e=>e.id));
+ if(ledger.payments.some(p=>ids.has(p.id)||[...ids].some(x=>p.id.startsWith('monthly:'+x+':'))))throw Error('Повторная регистрация аванса');
+ const wages=trainingPayrollMonth(ledger,actor,month,asOf),payees=new Map(wages.payees.map(g=>[g.payeeId,{payeeId:g.payeeId,knownAccruedKop:g.knownAccruedKop,totalAccruedKop:g.totalAccruedKop,unknownCount:g.unknownCount,allocatedPaymentKop:g.paidForMonthKop,advanceCreditKop:0}]));
+ let advanceCashInMonthKop=0;
+ for(const e of c.events){
+  const day=financeBusinessDate(e.paidAt);
+  if(day>asOf||e.month!==month)continue;
+  const g=payees.get(e.payeeId)??{payeeId:e.payeeId,knownAccruedKop:0,totalAccruedKop:0,unknownCount:0,allocatedPaymentKop:0,advanceCreditKop:0};
+  g.advanceCreditKop=sum(g.advanceCreditKop,e.amountKop);advanceCashInMonthKop=sum(advanceCashInMonthKop,e.amountKop);payees.set(e.payeeId,g);
+ }
+ const rows=[...payees.values()].map(g=>{
+  const paid=sum(g.allocatedPaymentKop,g.advanceCreditKop);
+  const knownBalance=g.knownAccruedKop-paid;
+  return {...g,paidForMonthKop:paid,remainingKop:g.unknownCount?null:Math.max(0,knownBalance),unappliedAdvanceKop:g.unknownCount?null:Math.max(0,-knownBalance)};
+ });
+ const aggregate=k=>rows.some(r=>r[k]===null)?null:rows.reduce((n,r)=>sum(n,r[k]),0);
+ return {trainingOnly:true,canPost:false,canAffectRealFinance:false,month,asOf,payees:rows,knownAccruedKop:aggregate('knownAccruedKop'),paidForMonthKop:aggregate('paidForMonthKop'),remainingKop:aggregate('remainingKop'),unappliedAdvanceKop:aggregate('unappliedAdvanceKop'),cashPaidInMonthKop:sum(wages.cashPaidInMonthKop,advanceCashInMonthKop)};
+}
+export function recordTrainingAdvanceCredit(raw,settlement,closures,{expectedRevision,expectedSettlementRevision,expectedClosureRevision,event},actor){
+ const old=restoreTrainingAdvanceCredits(raw,actor),ledger=restoreTrainingSettlement(settlement,actor),closed=restoreTrainingPayrollClosures(closures,actor);
+ if(old.revision!==expectedRevision||ledger.revision!==expectedSettlementRevision||closed.revision!==expectedClosureRevision)throw Error('Данные изменились. Обновите календарь');
+ const next=restoreTrainingAdvanceCredits({...old,revision:old.revision+1,events:[...old.events,event]},actor);
+ const day=financeBusinessDate(event.paidAt);
+ if(trainingPayrollClosureStatus(closed,ledger,event.month,day,actor).status!=='open'||closed.months.some(c=>c.month===event.month))throw Error('Расчётный месяц уже закрыт');
+ trainingAdvanceCreditOverview({credits:next,settlement:ledger,month:event.month,asOf:day},actor);
+ return next;
+}
