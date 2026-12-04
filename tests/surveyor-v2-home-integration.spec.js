@@ -2756,6 +2756,21 @@ test('training production route enforces scope, assignment, dependencies and ind
 });
 
 
+test('training production history identifies the operation, actor, time and correction reason',async({page})=>{
+ await login(page,'admin');
+ const result=await page.evaluate(async()=>{
+  const {TRAINING_ACTORS:a,newTrainingRoute,transitionTrainingRoute,trainingActionHistory,restoreTrainingRoute}=await import('./v2-production-training.js');
+  const now='2026-11-29T20:30:00.000Z';let s=newTrainingRoute('painted',a.owner,now);
+  const w=s.tasks[0].id,p=s.tasks[1].id;
+  const step=(actor,taskId,action,extra={})=>{s=transitionTrainingRoute(s,{actor,taskId,action,expectedRevision:s.revision,now,...extra})};
+  step(a.owner,w,'assign',{assignee:a.welder.id,dueDate:'2026-12-01'});step(a.owner,p,'assign',{assignee:a.painter.id,dueDate:null});step(a.welder,w,'start');step(a.welder,w,'complete');step(a.owner,w,'return',{reason:'Проверить шов'});
+  const before=JSON.stringify(s),history=trainingActionHistory(s,a.owner),foreign=trainingActionHistory(s,a.welder);let bad=false;try{restoreTrainingRoute({...s,updatedAt:'2026-11-29T21:00:00.000Z'})}catch{bad=true}
+  return {history,foreign,bad,unchanged:before===JSON.stringify(s),release:s.canReleaseProduction};
+ });
+ expect(result.history.map(x=>x.sequence)).toEqual([5,4,3,2,1]);expect(result.history[0]).toMatchObject({taskTitle:'Изготовление',taskRole:'welder',actorRole:'owner',action:'return',reason:'Проверить шов',at:'2026-11-29T20:30:00.000Z'});
+ expect(result.history[3]).toMatchObject({taskTitle:'Покраска',action:'assign',dueDate:null});expect(result.history[4]).toMatchObject({taskTitle:'Изготовление',action:'assign',dueDate:'2026-12-01'});expect(result).toMatchObject({foreign:[],bad:true,unchanged:true,release:false});
+});
+
 test('training store restores event history, serializes competing transitions and isolates owners',async({page})=>{
  await login(page,'admin');
  const result=await page.evaluate(async()=>{
@@ -2804,6 +2819,8 @@ test('owner training shop floor assigns, rejects, accepts and restores tasks off
   await action(w,'start').click();await action(w,'complete').click();await action(w,'accept').click();await expect(w).toHaveAttribute('data-production-state','accepted');
   await expect(action(p,'start')).toBeEnabled();await board.locator('[data-production-close]').click();await home.locator('[data-v2-action="factory"]').click();await expect(w).toHaveAttribute('data-production-state','accepted');await expect(action(p,'start')).toBeEnabled();
   await expect(board).toContainText('реальные задания заблокированы');
+  await board.locator('[data-production-history] > summary').click();
+  const history=board.locator('[data-production-history]');await expect(history).toContainText('Изготовление · Вернуть на доработку');await expect(history).toContainText('Причина: Учебная доработка');await expect(history).toContainText('Покраска · Назначить');await expect(history).toContainText('Мелеуз, UTC+5');
  }finally{await context.setOffline(false)}
 });
 

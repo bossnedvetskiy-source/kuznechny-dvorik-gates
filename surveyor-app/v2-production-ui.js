@@ -1,5 +1,6 @@
 import {orderIdentityLabels} from './v2-order-draft.js';
-import {TRAINING_ACTORS,visibleTrainingTasks,blockedOrderQueue} from './v2-production-training.js';
+import {TRAINING_ACTORS,visibleTrainingTasks,blockedOrderQueue,trainingActionHistory} from './v2-production-training.js';
+const eventTime=new Intl.DateTimeFormat('ru-RU',{timeZone:'Asia/Yekaterinburg',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
 const roles={owner:'Руководитель',welder:'Сварщик',painter:'Маляр',installer:'Монтажник'};
 const states={waiting:'Ожидает назначения',assigned:'Назначено',working:'В работе',completed:'На приёмке',accepted:'Принято',blocked:'Остановлено'};
 const scenarios={bare:'Каркас без покраски и монтажа',painted:'Каркас с покраской',installed:'Каркас с монтажом',complete:'Каркас с покраской и монтажом'};
@@ -78,7 +79,15 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
    const reasonAction=t.status==='working'?'block':t.status==='completed'&&isOwner?'return':null;
    if(reasonAction){const l=add(card,'label');l.className='field';add(l,'span','Причина остановки / доработки');const reason=add(l,'input');reason.maxLength=250;reason.dataset.productionReason='';actionButton(reasonAction,()=>run(reasonAction,{reason:reason.value}))}
   }
-  if(role==='owner'){const history=add(body,'details');add(history,'summary','История действий · '+state.events.length);for(const e of state.events.slice().reverse())add(history,'p',roles[e.actor.role]+' · '+actions[e.action]+' · '+e.at.slice(0,10)+(e.reason?' · '+e.reason:''))}
+  if(role==='owner'){
+   const history=add(body,'details');history.dataset.productionHistory='';add(history,'summary','История действий · '+state.events.length);
+   add(history,'small','Время предприятия (Мелеуз, UTC+5).');
+   for(const e of trainingActionHistory(state,TRAINING_ACTORS.owner)){
+    const line=add(history,'p');line.dataset.productionHistoryEvent=String(e.sequence);
+    add(line,'b',e.taskTitle+' · '+actions[e.action]);
+    add(line,'span',' · '+roles[e.actorRole]+' · '+eventTime.format(new Date(e.at))+(e.action==='assign'?' · Срок: '+(e.dueDate??'не назначен'):'')+(e.reason?' · Причина: '+e.reason:''));
+   }
+  }
  }
  dialog.addEventListener('close',()=>{++epoch;dialog.remove()},{once:true});load();
 }

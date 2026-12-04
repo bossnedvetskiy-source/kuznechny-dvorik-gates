@@ -66,6 +66,7 @@ export function restoreTrainingRoute(raw){
  if(raw?.kind!=='trainingOnly'||raw.version!==1||raw.canReleaseProduction!==false||!Array.isArray(raw.events)||raw.events.length>500||raw.revision!==raw.events.length)throw Error('Учебный маршрут повреждён');
  let state=initial(raw.scenario,raw.createdAt);
  for(const event of raw.events)state=apply(state,event);
+ if(raw.updatedAt!==state.updatedAt)throw Error('Учебный маршрут повреждён');
  return state;
 }
 export function transitionTrainingRoute(raw,{actor,taskId,action,expectedRevision,now,assignee,dueDate,reason}){
@@ -77,6 +78,12 @@ export function visibleTrainingTasks(raw,actor){
  if(!actorOk(actor))return [];
  const state=restoreTrainingRoute(raw);
  return state.tasks.filter(t=>actor.role==='owner'||t.assignee===actor.id).map(t=>({...t,trainingOnly:true,ready:!t.dependsOn||state.tasks.find(p=>p.id===t.dependsOn)?.status==='accepted'}));
+}
+// History is projected only for the training supervisor, from replayed events.
+export function trainingActionHistory(raw,actor){
+ if(!actorOk(actor)||actor.role!=='owner')return [];
+ const state=restoreTrainingRoute(raw),tasks=new Map(state.tasks.map(t=>[t.id,t]));
+ return state.events.map((e,i)=>({sequence:i+1,taskTitle:tasks.get(e.taskId).title,taskRole:tasks.get(e.taskId).role,action:e.action,actorRole:e.actor.role,at:e.at,...(e.action==='assign'?{dueDate:e.dueDate}:{}),...(e.reason?{reason:e.reason}:{})})).reverse();
 }
 // The current order API only returns drafts. Do not infer approved release even from
 // forged flags. A future authenticated server gate must be implemented separately.
