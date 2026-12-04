@@ -285,3 +285,46 @@ export function trainingPersonalPayrollMonth(raw,owner,trainingActor,month,asOf)
  const rows=trainingAccrualSettlement({accruals:accruals.filter(a=>financeBusinessDate(a.acceptedAt).slice(0,7)===month&&financeBusinessDate(a.acceptedAt)<=asOf),payments:payments.filter(p=>financeBusinessDate(p.paidAt)<=asOf&&accruals.some(a=>settlementKey(a)===settlementKey(p)&&financeBusinessDate(a.acceptedAt).slice(0,7)===month))},owner).rows;
  return {trainingOnly:true,canAffectRealFinance:false,month,asOf,advanceDate:v.advanceDate,finalDate:v.finalDate,advancePlanKop:null,finalPlanKop:null,monthClosed:false,totalAccruedKop:g?.totalAccruedKop??null,knownAccruedKop:g?.knownAccruedKop??null,paidForMonthKop:g?.paidForMonthKop??null,remainingKop:g?.remainingKop??null,cashPaidInMonthKop:month>asOf.slice(0,7)?null:v.cashPaidInMonthKop,unknownCount:g?.unknownCount??0,rows:rows.map(r=>pickFields(r,['instanceId','operationId','acceptedAt','amountKop','paidKop','remainingKop']))};
 }
+
+
+// Manual advance targets, not accruals, payroll postings or approved final amounts.
+const payrollPlanPayees=new Set(['training-master','training-welder','training-painter','training-sheather','training-installer']);
+const payrollMonthOk=v=>typeof v==='string'&&/^\d{4}-\d{2}$/.test(v)&&date(v+'-01')&&Number(v.slice(0,4))>=1001&&Number(v.slice(0,4))<=9998;
+const payrollOwner=a=>{if(a?.role!=='owner'||!id(a.id))throw Error('Учебный календарь недоступен')};
+export function newTrainingPayrollPlans(){
+ return {version:1,kind:'trainingPayrollPlans',trainingOnly:true,canAffectRealFinance:false,revision:0,events:[]};
+}
+export function restoreTrainingPayrollPlans(raw,actor){
+ payrollOwner(actor);
+ if(raw?.version!==1||raw.kind!=='trainingPayrollPlans'||raw.trainingOnly!==true||raw.canAffectRealFinance!==false||!Array.isArray(raw.events)||raw.events.length>500||raw.revision!==raw.events.length)throw Error('Учебный план выплат повреждён');
+ const ids=new Set(),events=[];let last='';
+ for(const e of raw.events){
+  if(!e||Object.keys(e).some(k=>!['id','month','payeeId','amountKop','reason','at'].includes(k))||!id(e.id)||ids.has(e.id)||!payrollMonthOk(e.month)||!payrollPlanPayees.has(e.payeeId)||!(e.amountKop===null||Number.isSafeInteger(e.amountKop)&&e.amountKop>=0)||typeof e.reason!=='string'||!e.reason.trim()||e.reason.trim().length>250||!stamp(e.at)||e.at<last)throw Error('Проверьте учебный план аванса');
+  ids.add(e.id);last=e.at;events.push({...e,reason:e.reason.trim()});
+ }
+ return {...newTrainingPayrollPlans(),revision:events.length,events};
+}
+export function changeTrainingPayrollPlan(raw,{expectedRevision,event},actor){
+ const old=restoreTrainingPayrollPlans(raw,actor);
+ if(old.revision!==expectedRevision)throw Error('План изменился. Обновите данные');
+ if(!event||!stamp(event.at)||!payrollMonthOk(event.month)||event.month<financeBusinessDate(event.at).slice(0,7))throw Error('Прошедший расчётный месяц нельзя перепланировать');
+ return restoreTrainingPayrollPlans({...old,revision:old.revision+1,events:[...old.events,event]},actor);
+}
+export function trainingPayrollCalendar({plans,settlement,month,asOf},actor){
+ payrollOwner(actor);
+ if(!payrollMonthOk(month)||!date(asOf))throw Error('Проверьте месяц календаря');
+ const archive=restoreTrainingPayrollPlans(plans,actor),ledger=restoreTrainingSettlement(settlement,actor);
+ const [y,m]=month.split('-').map(Number),previous=m===1?String(y-1)+'-12':String(y)+'-'+String(m-1).padStart(2,'0');
+ const build=(workMonth,kind)=>{
+  const wages=trainingPayrollMonth(ledger,actor,workMonth,asOf),latest=new Map();
+  for(const e of archive.events)if(e.month===workMonth&&financeBusinessDate(e.at)<=asOf)latest.set(e.payeeId,e);
+  const employees=new Map(wages.payees.map(g=>[g.payeeId,g]));
+  const payees=[...new Set([...employees.keys(),...latest.keys()])].sort().map(payeeId=>{
+   const g=employees.get(payeeId),plan=latest.get(payeeId);
+   return {payeeId,advanceTargetKop:plan?.amountKop??null,planRevisionId:plan?.id??null,knownAccruedKop:g?.knownAccruedKop??null,totalAccruedKop:g?.totalAccruedKop??null,paidForMonthKop:g?.paidForMonthKop??null,remainingAcceptedKop:g?.remainingKop??null,unknownAccrualCount:g?.unknownCount??0,finalApprovedKop:null};
+  });
+  const targets=payees.filter(p=>p.advanceTargetKop!==null),remaining=payees.filter(p=>p.remainingAcceptedKop!==null);
+  return {kind,workMonth,dueDate:kind==='advance'?wages.advanceDate:wages.finalDate,payees,knownAdvanceTargetKop:targets.length?targets.reduce((n,p)=>sum(n,p.advanceTargetKop),0):null,unknownAdvanceTargets:payees.length-targets.length,knownRemainingAcceptedKop:remaining.length?remaining.reduce((n,p)=>sum(n,p.remainingAcceptedKop),0):null,unknownRemainingCount:payees.length-remaining.length,approvedDueKop:null};
+ };
+ return {trainingOnly:true,canAffectRealFinance:false,month,asOf,planRevision:archive.revision,settlementRevision:ledger.revision,entries:[build(previous,'final'),build(month,'advance')]};
+}

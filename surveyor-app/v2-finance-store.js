@@ -1,7 +1,8 @@
+import {financeBusinessDate} from './v2-business-date.js';
 import {trainingOrderEconomics} from './v2-economics.js';
 import {trainingSheetLifecycle} from './v2-stock-training.js';
 import {restoreTrainingRoute} from './v2-production-training.js';
-import {newTrainingFinance,restoreTrainingFinance,changeTrainingFinance,newTrainingSettlement,restoreTrainingSettlement,postTrainingSettlementPayment,trainingSettlementStorageKey} from './v2-finance-training.js';
+import {newTrainingFinance,restoreTrainingFinance,changeTrainingFinance,newTrainingSettlement,restoreTrainingSettlement,postTrainingSettlementPayment,trainingSettlementStorageKey,newTrainingPayrollPlans,restoreTrainingPayrollPlans,changeTrainingPayrollPlan,trainingPayrollCalendar} from './v2-finance-training.js';
 // Only isolated DEV owner sessions. No actual money, bank, order or accounting writes.
 export function createTrainingFinanceStore(db,actor,isActive){
  if(actor?.role!=='owner'||typeof actor.id!=='string'||!actor.id||typeof isActive!=='function')throw Error('Учебный финансовый журнал недоступен');
@@ -76,7 +77,38 @@ export function createTrainingFinanceStore(db,actor,isActive){
    }catch(e){fail(e)}
   });
  }
+
+ // Plans and wage archive read consistently. Editing a target never posts a payment.
+ function payroll(month,asOf,input=null){
+  return new Promise((resolve,reject)=>{
+   let tx,result,problem;
+   try{check();tx=db.transaction(['meta'],input?'readwrite':'readonly')}catch(e){reject(e);return}
+   const fail=e=>{problem=e;try{tx.abort()}catch{}};
+   const guard=fn=>()=>{try{check();fn()}catch(e){fail(e)}};
+   tx.oncomplete=()=>{try{check();resolve(structuredClone(result))}catch(e){reject(e)}};
+   tx.onabort=()=>reject(problem||tx.error||Error('Чтение календаря прервано'));
+   tx.onerror=()=>{problem=problem||tx.error};
+   try{
+    const meta=tx.objectStore('meta'),planKey='kd-v2-training-payroll-plans:'+actor.id;
+    const a=meta.get(planKey),b=meta.get(trainingSettlementStorageKey(actor.id));let count=2;
+    const finish=()=>{
+     if(--count)return;
+     let plans=restoreTrainingPayrollPlans(a.result?.value??newTrainingPayrollPlans(),actor);
+     const settlement=restoreTrainingSettlement(b.result?.value??newTrainingSettlement(),actor);
+     if(input){
+      if(input.expectedSettlementRevision!==settlement.revision||input.event?.month!==month||financeBusinessDate(input.event?.at)!==asOf)throw Error('Данные изменились. Обновите календарь');
+      plans=changeTrainingPayrollPlan(plans,input,actor);
+     }
+     result=trainingPayrollCalendar({plans,settlement,month,asOf},actor);
+     if(input){const req=meta.put({key:planKey,value:plans});req.onsuccess=guard(()=>{})}
+    };
+    a.onsuccess=guard(finish);b.onsuccess=guard(finish);
+   }catch(e){fail(e)}
+  });
+ }
  return {
+  loadPayrollCalendar:(month,asOf)=>payroll(month,asOf),
+  savePayrollAdvance:(month,asOf,input)=>payroll(month,asOf,input),
   loadEconomics:()=>economics(),
   saveEconomics:input=>economics(input),
   loadSettlement:()=>run('readonly',old=>old,true),

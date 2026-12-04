@@ -3692,3 +3692,59 @@ test('personal payroll month exposes only own archived jobs and dates, contracto
   expect(r.denied).toBe(3);expect(r.own.rows).toHaveLength(1);expect(r.own.payees).toBeUndefined();expect(JSON.stringify(r.own)).not.toContain('painter');expect(r.own.remainingKop).toBe(56600);
  }finally{await context.setOffline(false)}
 });
+
+
+test('training payroll calendar keeps advance targets separate from accepted wages and payments',async({page})=>{
+ await login(page,'admin');
+ const data=await page.evaluate(async()=>{
+  const {newTrainingPayrollPlans,changeTrainingPayrollPlan,trainingPayrollCalendar,newTrainingSettlement,mergeTrainingAccruals,postTrainingSettlementPayment}=await import('./v2-finance-training.js');
+  const actor={role:'owner',id:'owner-demo'},at='2026-12-01T10:00:00.000Z',payeeId='training-master';
+  let plans=newTrainingPayrollPlans(),settlement=newTrainingSettlement();
+  const event=(id,month,amountKop,extra={})=>({id,month,payeeId,amountKop,reason:'Учебный план',at,...extra});
+  const apply=e=>{plans=changeTrainingPayrollPlan(plans,{expectedRevision:plans.revision,event:e},actor)};
+  apply(event('a','2026-12',250000));apply(event('b','2027-01',300000));
+  const empty=trainingPayrollCalendar({plans,settlement,month:'2026-12',asOf:'2026-12-01'},actor);
+  const a={trainingOnly:true,instanceId:'route',operationId:'w',payeeId,targetId:'order',costGroup:'wages',costTarget:'product',acceptedAt:'2026-12-20T10:00:00.000Z',tariffRevision:'training',amountKop:650000};
+  settlement=mergeTrainingAccruals(settlement,[a],actor);
+  settlement=postTrainingSettlementPayment(settlement,{expectedRevision:settlement.revision,payment:{trainingOnly:true,id:'paid',instanceId:a.instanceId,operationId:a.operationId,payeeId,paidAt:'2026-12-25T10:00:00.000Z',amountKop:250000}},actor);
+  const jan=trainingPayrollCalendar({plans,settlement,month:'2027-01',asOf:'2027-01-01'},actor);
+  let denied=0;for(const e of [event('c','2026-11',100),event('a','2026-12',100),event('d','2026-12',-1),event('e','2026-12',100,{payeeId:'training-contractor'})])try{apply(e)}catch{denied++}
+  try{changeTrainingPayrollPlan(plans,{expectedRevision:0,event:event('f','2026-12',1)},actor)}catch{denied++}
+  apply(event('clear','2027-01',null,{at:'2027-01-02T10:00:00.000Z'}));
+  const historical=trainingPayrollCalendar({plans,settlement,month:'2027-01',asOf:'2027-01-01'},actor);
+  const cleared=trainingPayrollCalendar({plans,settlement,month:'2027-01',asOf:'2027-01-02'},actor);
+  return {empty,jan,denied,historical,cleared,settlementRevision:settlement.revision,planRevision:plans.revision};
+ });
+ expect(data.empty.entries[1]).toMatchObject({kind:'advance',dueDate:'2026-12-25',knownAdvanceTargetKop:250000,knownRemainingAcceptedKop:null,approvedDueKop:null});
+ expect(data.jan.entries[0]).toMatchObject({kind:'final',workMonth:'2026-12',dueDate:'2027-01-10',knownRemainingAcceptedKop:400000,approvedDueKop:null});
+ expect(data.jan.entries[1]).toMatchObject({kind:'advance',workMonth:'2027-01',dueDate:'2027-01-25',knownAdvanceTargetKop:300000});
+ expect(data.historical.entries[1].knownAdvanceTargetKop).toBe(300000);expect(data.cleared.entries[1].knownAdvanceTargetKop).toBeNull();
+ expect(data.denied).toBe(5);expect(data.settlementRevision).toBe(2);expect(data.planRevision).toBe(3);
+});
+
+
+test('owner payroll calendar saves editable individual advance targets offline without posting wages',async({page,context})=>{
+ await login(page,'admin');
+ const date=await page.evaluate(async()=>{
+  const {createTrainingFinanceStore}=await import('./v2-finance-store.js'),{mountFinanceDeliveryBoard}=await import('./v2-finance-ui.js'),{financeBusinessDate}=await import('./v2-business-date.js');
+  const db=await new Promise((ok,err)=>{const r=indexedDB.open('kd-advance-plan-'+crypto.randomUUID(),1);r.onupgradeneeded=()=>r.result.createObjectStore('meta',{keyPath:'key'});r.onsuccess=()=>ok(r.result);r.onerror=()=>err(r.error)});
+  const actor={role:'owner',id:'owner-demo'},store=createTrainingFinanceStore(db,actor,()=>true),day=financeBusinessDate(new Date().toISOString()),month=day.slice(0,7),[y,m]=month.split('-').map(Number),next=m===12?String(y+1)+'-01':String(y)+'-'+String(m+1).padStart(2,'0');
+  window.payrollCalendarTest={store,db,actor,day,next};
+  const dialog=document.createElement('dialog');document.body.append(dialog);mountFinanceDeliveryBoard(dialog,{store,orderStore:{list:async()=>[]},actor,initialTab:'payroll'});dialog.showModal();
+  return {day,next};
+ });
+ const board=page.locator('[data-finance-board]'),form=board.locator('[data-payroll-advance-form]'),advance=board.locator('[data-payroll-calendar-entry="advance"]'),rub=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n);
+ await context.setOffline(true);try{
+  await board.locator('[data-payroll-calendar-month]').fill(date.next);await board.locator('[data-payroll-calendar-apply]').click();
+  await expect(advance).toContainText(date.next+'-25');
+  await form.locator('[data-payroll-advance-payee]').selectOption('training-master');await form.locator('[data-payroll-advance-amount]').fill('2500');await form.locator('[data-payroll-advance-reason]').fill('Учебный план');await form.locator('[data-payroll-advance-save]').click();
+  await expect(advance.locator('[data-payroll-calendar-metric="advance"]')).toHaveText(rub(2500));
+  await form.locator('[data-payroll-advance-payee]').selectOption('training-painter');await form.locator('[data-payroll-advance-amount]').fill('1500');await form.locator('[data-payroll-advance-reason]').fill('Второй сотрудник');await form.locator('[data-payroll-advance-save]').click();
+  await expect(advance.locator('[data-payroll-calendar-metric="advance"]')).toHaveText(rub(4000));
+  await board.locator('[data-payroll-calendar-refresh]').click();await expect(advance.locator('[data-payroll-calendar-metric="advance"]')).toHaveText(rub(4000));
+  await form.locator('[data-payroll-advance-payee]').selectOption('training-painter');await form.locator('[data-payroll-advance-amount]').fill('');await form.locator('[data-payroll-advance-reason]').fill('Снять план');await form.locator('[data-payroll-advance-save]').click();
+  await expect(advance.locator('[data-payroll-calendar-metric="advance"]')).toHaveText(rub(2500));
+  const result=await page.evaluate(async()=>{const t=window.payrollCalendarTest,{createTrainingFinanceStore}=await import('./v2-finance-store.js');const calendar=await t.store.loadPayrollCalendar(t.next,t.day),ledger=await t.store.loadSettlement(),other=await createTrainingFinanceStore(t.db,{role:'owner',id:'other-owner'},()=>true).loadPayrollCalendar(t.next,t.day);return {revision:calendar.planRevision,ledgerRevision:ledger.revision,other:other.entries[1].knownAdvanceTargetKop,approved:calendar.entries[0].approvedDueKop}});
+  expect(result).toEqual({revision:3,ledgerRevision:0,other:null,approved:null});
+ }finally{await context.setOffline(false)}
+});
