@@ -4037,3 +4037,36 @@ test('period analytics separates dated cash, accepted work, paid advances and un
  expect(data.year.payroll.wagesPaidKop).toBe(65000);expect(data.year.months.map(m=>m.month)).toEqual(['2026-11','2026-12']);expect(data.year.profitKop).toBeNull();
  expect(data.future.cashJournal).toBeNull();expect(data.future.payroll).toBeNull();expect(data.future.actualThrough).toBeNull();
 });
+
+
+test('owner period report reads saved financial sources offline and separates future plans',async({page,context})=>{
+ await login(page,'admin');
+ await page.evaluate(async()=>{
+  const {createTrainingFinanceStore}=await import('./v2-finance-store.js'),{mountFinanceDeliveryBoard}=await import('./v2-finance-ui.js'),{newTrainingSettlement,mergeTrainingAccruals,trainingSettlementStorageKey}=await import('./v2-finance-training.js');
+  const db=await new Promise((ok,err)=>{const r=indexedDB.open('kd-period-ui-'+crypto.randomUUID(),1);r.onupgradeneeded=()=>r.result.createObjectStore('meta',{keyPath:'key'});r.onsuccess=()=>ok(r.result);r.onerror=()=>err(r.error)});
+  const actor={role:'owner',id:'owner-demo'},store=createTrainingFinanceStore(db,actor,()=>true),now='2026-11-25T10:00:00.000Z';
+  let journal=await store.create('2026-11-01T10:00:00.000Z');
+  journal=await store.post({instanceId:journal.instanceId,expectedRevision:journal.revision,event:{id:'receipt',action:'receipt',amountKop:100000,at:now,occurredDate:'2026-11-25',method:'bank',installmentId:'advance'}});
+  journal=await store.post({instanceId:journal.instanceId,expectedRevision:journal.revision,event:{id:'material',action:'expense',amountKop:30000,at:now,occurredDate:'2026-11-25',method:'bank',category:'materials'}});
+  const v=await store.loadPayrollCalendar('2026-11','2026-11-05');
+  await store.recordPayrollCredit('2026-11','2026-11-05',{expectedAccountRevision:v.accountRevision,expectedPlanRevision:v.planRevision,event:{id:'advance',month:'2026-11',payeeId:'training-master',paidAt:'2026-11-05T10:00:00.000Z',amountKop:25000}});
+  const a=(operationId,payeeId,costGroup,amountKop)=>({trainingOnly:true,instanceId:'route',operationId,payeeId,targetId:'order',costGroup,costTarget:'product',acceptedAt:'2026-11-20T10:00:00.000Z',tariffRevision:'training',amountKop});
+  const ledger=mergeTrainingAccruals(newTrainingSettlement(),[a('w','training-master','wages',65000),a('c','training-contractor','installation',10000)],actor);
+  const event=(id,action,extra={})=>({id,lineId:'training-profile',action,configurationRevision:1,...extra});
+  const events=[event('review','review'),event('batch','order',{quantity:12}),event('price','actualCost',{batchId:'batch',totalKop:696000,reason:'Счёт'})];
+  await new Promise((ok,err)=>{const tx=db.transaction('meta','readwrite'),meta=tx.objectStore('meta');meta.put({key:trainingSettlementStorageKey(actor.id),value:ledger});meta.put({key:'kd-v2-training-sheet-lifecycle:'+actor.id,value:{version:1,kind:'trainingSheetLifecycle',trainingOnly:true,canPurchase:false,revision:events.length,events}});tx.oncomplete=ok;tx.onerror=err});
+  const orders=[{id:'period-order',configurationRevision:1,finance:{plannedPayments:[{id:'past',label:'Ноябрь',amountKop:200000,dueDate:'2026-11-25'},{id:'future',label:'Январь',amountKop:400000,dueDate:'2027-01-15'}]}}];
+  const dialog=document.createElement('dialog');document.body.append(dialog);mountFinanceDeliveryBoard(dialog,{actor,orderStore:{list:async()=>orders},store,initialTab:'plans'});dialog.showModal();
+ });
+ const period=page.locator('[data-finance-period]'),sources=period.locator('[data-finance-period-sources]'),metric=k=>sources.locator('[data-period-source-metric="'+k+'"]'),rub=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n);
+ await context.setOffline(true);try{
+  await period.locator('[data-finance-period-mode]').selectOption('month');
+  await period.locator('[data-finance-period-month]').fill('2026-11');await period.locator('[data-finance-period-apply]').click();
+  await expect(period.locator('[data-finance-period-metric="known"]')).toHaveText(rub(2000));
+  await expect(metric('receipts')).toHaveText(rub(1000));await expect(metric('materials')).toHaveText(rub(300));await expect(metric('wagesAccrued')).toHaveText(rub(650));await expect(metric('wagesPaid')).toHaveText(rub(250));await expect(metric('installationAccrued')).toHaveText(rub(100));
+  await sources.getByText('Закупки листовых материалов — вне периода',{exact:true}).click();
+  await expect(metric('undatedSheetCosts')).toHaveText(rub(6960));await expect(metric('profit')).toHaveText('Не определено');
+  await period.locator('[data-finance-period-mode]').selectOption('year');await period.locator('[data-finance-period-year]').fill('2027');await period.locator('[data-finance-period-apply]').click();
+  await expect(period.locator('[data-finance-period-metric="known"]')).toHaveText(rub(4000));await expect(sources.getByText('Будущий период: только планы, фактические данные ещё отсутствуют.')).toBeVisible();await expect(metric('receipts')).toHaveCount(0);await expect(metric('profit')).toHaveText('Не определено');
+ }finally{await context.setOffline(false)}
+});
