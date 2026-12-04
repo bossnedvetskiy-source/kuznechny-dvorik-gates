@@ -2790,6 +2790,19 @@ test('training wages accrue once after acceptance, never after completion or ret
  expect(result.owner.accruedKop).toBe(66600);expect(result.owner.entries).toHaveLength(3);expect(result.owner).toEqual(result.restored);expect(result.rejected).toBe(2);expect(result.release).toBe(false);
 });
 
+test('training master has one identity for independent jobs; contractor is a separate cost recipient',async({page})=>{
+ await login(page,'admin');const result=await page.evaluate(async()=>{
+  const {TRAINING_ACTORS:a,newTrainingRoute,transitionTrainingRoute,trainingWageSummary,visibleTrainingTasks,restoreTrainingRoute}=await import('./v2-production-training.js');
+  const now='2026-12-04T10:00:00.000Z';let s=newTrainingRoute('masterBatch',a.owner,now),rejected=0;
+  const step=(actor,t,action,extra={})=>{s=transitionTrainingRoute(s,{actor,taskId:t.id,action,expectedRevision:s.revision,now,...extra})};const fail=fn=>{try{fn()}catch{rejected++}};
+  const [elements,truss,sliding,swing]=s.tasks;fail(()=>step(a.owner,elements,'assign',{assignee:a.welder.id,dueDate:null}));for(const t of s.tasks)step(a.owner,t,'assign',{assignee:a.master.id,dueDate:null});
+  const masterTasks=visibleTrainingTasks(s,a.master);for(const t of [swing,sliding,truss,elements]){step(a.master,t,'start');step(a.master,t,'complete');if(t.role==='elements'){fail(()=>step(a.owner,t,'accept'));fail(()=>step(a.owner,t,'accept',{acceptedQuantity:199}));step(a.owner,t,'accept',{acceptedQuantity:200})}else step(a.owner,t,'accept');fail(()=>step(a.owner,t,'accept'));}
+  const master=trainingWageSummary(s,a.master),restored=trainingWageSummary(restoreTrainingRoute(s),a.master),foreign=trainingWageSummary(s,a.welder);s=newTrainingRoute('filledContractor',a.owner,now);
+  for(const [t,who] of s.tasks.map((t,i)=>[t,[a.master,a.painter,a.sheather,a.contractor][i]])){step(a.owner,t,'assign',{assignee:who.id,dueDate:null});step(who,t,'start');step(who,t,'complete');step(a.owner,t,'accept')}
+  return {masterTasks,master,restored,foreign,owner:trainingWageSummary(s,a.owner),contractor:trainingWageSummary(s,a.contractor),sheather:trainingWageSummary(s,a.sheather),rejected,release:s.canReleaseProduction};
+ });expect(result.masterTasks).toHaveLength(4);expect(result.masterTasks.every(t=>t.ready)).toBe(true);expect(result.master.entries).toHaveLength(4);expect(result.master.entries.every(e=>e.employeeId==='training-master')).toBe(true);expect(result.master.entries.find(e=>e.costTarget==='stockBatch')).toMatchObject({acceptedQuantity:200,amountKop:300000});expect(result.master.accruedKop).toBe(466500);expect(result.master).toEqual(result.restored);expect(result.foreign.entries).toEqual([]);expect(result.contractor).toMatchObject({wagesKop:0,installationKop:88800,entries:[{payeeId:'training-contractor',costGroup:'installation'}]});expect(result.contractor.entries[0].employeeId).toBeUndefined();expect(result.owner).toMatchObject({wagesKop:166500,installationKop:88800});expect(result.sheather.entries).toHaveLength(1);expect(result.rejected).toBe(7);expect(result.release).toBe(false);
+});
+
 test('training store restores event history, serializes competing transitions and isolates owners',async({page})=>{
  await login(page,'admin');
  const result=await page.evaluate(async()=>{

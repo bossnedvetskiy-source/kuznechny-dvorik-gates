@@ -1,9 +1,9 @@
 import {orderIdentityLabels} from './v2-order-draft.js';
 import {TRAINING_ACTORS,visibleTrainingTasks,blockedOrderQueue,trainingActionHistory,trainingWageSummary} from './v2-production-training.js';
 const eventTime=new Intl.DateTimeFormat('ru-RU',{timeZone:'Asia/Yekaterinburg',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
-const roles={owner:'Руководитель',welder:'Сварщик',painter:'Маляр',installer:'Монтажник'};
+const roles={owner:'Руководитель',welder:'Сварщик',painter:'Маляр',installer:'Монтажник (старый учебный маршрут)',master:'Универсальный мастер',sheather:'Зашивщик',contractor:'Директор монтажной организации'};
 const states={waiting:'Ожидает назначения',assigned:'Назначено',working:'В работе',completed:'На приёмке',accepted:'Принято',blocked:'Остановлено'};
-const scenarios={bare:'Каркас без покраски и монтажа',painted:'Каркас с покраской',installed:'Каркас с монтажом',complete:'Каркас с покраской и монтажом'};
+const scenarios={bare:'Каркас без покраски и монтажа',painted:'Каркас с покраской',installed:'Каркас с монтажом',complete:'Каркас с покраской и монтажом (старый учебный маршрут)',masterBatch:'Мастер: элементы, фермы и ворота',filledContractor:'Ворота с покраской, зашивкой и подрядным монтажом'};
 const actions={assign:'Назначить',start:'Начать',complete:'Передать на приёмку',accept:'Принять',return:'Вернуть на доработку',block:'Остановить',resume:'Продолжить'};
 export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
  if(actor?.role!=='owner')throw Error('Цех недоступен');
@@ -45,7 +45,7 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
   const roleSelect=select(body,'Учебная роль (не вход сотрудника)','productionRole',roles,role);
   roleSelect.onchange=()=>{role=roleSelect.value;render()};
   if(role==='owner'){
-   const scenario=select(body,'Комплектация учебного каркаса','productionScenario',scenarios,state?.scenario||'bare');
+   const scenario=select(body,'Учебный сценарий','productionScenario',scenarios,state?.scenario||'bare');
    const reset=button(body,state?'Начать новый учебный маршрут':'Создать учебный маршрут','productionCreate',()=>{
     if(state&&!confirm('Сбросить только учебный маршрут и его историю?'))return;
     const now=new Date().toISOString();commit(()=>state?store.reset(state.instanceId,state.revision,scenario.value,now):store.create(scenario.value,now))
@@ -56,11 +56,12 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
   const tasks=visibleTrainingTasks(state,TRAINING_ACTORS[role]);
   const pay=trainingWageSummary(state,TRAINING_ACTORS[role]),wages=add(body,'section');wages.className='kd-v2-card';wages.dataset.productionWages='';
   const money=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n/100);
-  add(wages,'h3',role==='owner'?'Начисления сотрудников · учебные':'Моя зарплата · учебная');
+  add(wages,'h3',role==='owner'?'Начисления · учебные':role==='contractor'?'Расчёты с подрядчиком · учебные':'Моя зарплата · учебная');
   add(wages,'small','Вымышленные расценки, не реальные зарплаты и не выплаты.');
   add(wages,'strong',money(pay.accruedKop)).dataset.productionWageTotal='';
+  if(role==='owner'&&pay.wagesKop!==undefined){add(wages,'p','Зарплата: '+money(pay.wagesKop));add(wages,'p','Услуги монтажа: '+money(pay.installationKop));}
   if(!pay.entries.length)add(wages,'p','Нет принятых операций для начисления.');
-  for(const entry of pay.entries){const line=add(wages,'p',entry.taskTitle+(role==='owner'?' · '+roles[entry.employeeRole]:'')+' · '+money(entry.amountKop)+' · '+eventTime.format(new Date(entry.acceptedAt)));line.dataset.productionWageEntry=entry.taskId}
+  for(const entry of pay.entries){const line=add(wages,'p',entry.taskTitle+(entry.acceptedQuantity!==undefined?' · '+entry.acceptedQuantity+' шт.':'')+(role==='owner'?' · '+roles[entry.payeeRole??entry.employeeRole]:'')+' · '+money(entry.amountKop)+' · '+eventTime.format(new Date(entry.acceptedAt)));line.dataset.productionWageEntry=entry.taskId}
   add(wages,'p','Фактические выплаты: нет данных.');
   if(!tasks.length)add(body,'p','Нет назначенных вам учебных заданий.');
   if(role==='owner'){
@@ -69,7 +70,8 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
   }
   for(const t of tasks){
    const card=add(body,'section');card.className='kd-v2-card';card.dataset.productionTask=t.role;card.dataset.productionState=t.status;
-   add(card,'h3',t.title);add(card,'p',states[t.status]);add(card,'small',t.assignee?roles[t.role]+' · учебный исполнитель':'Исполнитель не назначен');
+   add(card,'h3',t.title);add(card,'p',states[t.status]);add(card,'small',t.assignee?roles[t.eligibleActorRole]+' · учебный исполнитель':'Исполнитель не назначен');
+   if(t.plannedQuantity!==undefined)add(card,'p','Учебная партия: '+t.plannedQuantity+' шт.'+(t.acceptedQuantity!==null?' · принято '+t.acceptedQuantity+' шт.':''));
    add(card,'p',t.dueDate?'Срок: '+t.dueDate:'Срок не назначен');
    if(!t.ready)add(card,'p','Ожидает приёмки предыдущей операции');
    if(t.lastReason)add(card,'p','Причина: '+t.lastReason);
@@ -78,12 +80,15 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
    const isOwner=role==='owner';
    if(isOwner&&['waiting','assigned'].includes(t.status)){
     const l=add(card,'label');l.className='field';add(l,'span','Плановый срок');const due=add(l,'input');due.type='date';due.value=t.dueDate||'';due.dataset.productionDue='';
-    actionButton('assign',()=>run('assign',{assignee:TRAINING_ACTORS[t.role].id,dueDate:due.value||null}));
+    actionButton('assign',()=>run('assign',{assignee:TRAINING_ACTORS[t.eligibleActorRole].id,dueDate:due.value||null}));
    }
    if(t.status==='assigned')actionButton('start',()=>run('start')).disabled=!t.ready;
    if(t.status==='working')actionButton('complete',()=>run('complete'));
    if(t.status==='blocked')actionButton('resume',()=>run('resume')).disabled=!t.ready;
-   if(t.status==='completed'&&isOwner)actionButton('accept',()=>run('accept'));
+   if(t.status==='completed'&&isOwner){
+    if(t.plannedQuantity!==undefined){const l=add(card,'label');l.className='field';add(l,'span','Принято, шт. (вся учебная партия)');const qty=add(l,'input');qty.type='number';qty.inputMode='numeric';qty.min='1';qty.max=String(t.plannedQuantity);qty.step='1';qty.dataset.productionAcceptedQuantity='';actionButton('accept',()=>run('accept',{acceptedQuantity:qty.value===''?null:Number(qty.value)}));}
+    else actionButton('accept',()=>run('accept'));
+   }
    const reasonAction=t.status==='working'?'block':t.status==='completed'&&isOwner?'return':null;
    if(reasonAction){const l=add(card,'label');l.className='field';add(l,'span','Причина остановки / доработки');const reason=add(l,'input');reason.maxLength=250;reason.dataset.productionReason='';actionButton(reasonAction,()=>run(reasonAction,{reason:reason.value}))}
   }
