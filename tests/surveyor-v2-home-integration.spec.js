@@ -2965,14 +2965,14 @@ test('owner stock shows order demand without movements and saves isolated stock 
  const order=page.locator('[data-order-board]');await expect(order).toContainText('Производство: заблокировано');await order.locator('[data-order-close]').click();await home.locator('[data-v2-action="workspace"]').click();
  const open=()=>home.locator('.kd-v2-tile[data-v2-action="stock"]').click();await open();const board=page.locator('[data-stock-board]');
  const demand=board.locator('[data-stock-demand-order]');await expect(demand).toHaveCount(1);await demand.locator('summary').click();await expect(demand.locator('[data-stock-demand-row]').first()).toBeVisible();await expect(demand).toContainText('Чистый расход');
- await board.locator('[data-stock-tab="training"]').click();await board.locator('[data-stock-create]').click();
+ await board.locator('details').filter({has:board.locator('[data-stock-tab="training"]')}).first().locator('summary').click();await board.locator('[data-stock-tab="training"]').click();await board.locator('[data-stock-create]').click();
  const metric=k=>board.locator('[data-stock-metric="'+k+'"]');await expect(metric('onHand')).toHaveText('Не определено');
  const move=async(a,q,reason)=>{await board.locator('[data-stock-action]').selectOption(a);await board.locator('[data-stock-quantity]').fill(String(q));if(reason)await board.locator('[data-stock-reason]').fill(reason);await board.locator('[data-stock-submit]').click();await expect(board.locator('[data-stock-status]')).toHaveText('Сохранено')};
  await move('count',10,'Учебная инвентаризация');await expect(metric('onHand')).toHaveText('10 шт.');
  await context.setOffline(true);try{
   await move('plan',5);await expect(metric('incoming')).toHaveText('5 шт.');await expect(metric('onHand')).toHaveText('10 шт.');
   await move('reserve',4);await expect(metric('free')).toHaveText('6 шт.');await move('issue',3);await expect(metric('onHand')).toHaveText('7 шт.');await expect(metric('reserved')).toHaveText('1 шт.');
-  await board.locator('[data-stock-close]').click();await open();await board.locator('[data-stock-tab="training"]').click();await expect(metric('onHand')).toHaveText('7 шт.');await expect(metric('reserved')).toHaveText('1 шт.');await expect(board.locator('[data-stock-history] summary')).toHaveText('Журнал движений · 4');
+  await board.locator('[data-stock-close]').click();await open();await board.locator('details').filter({has:board.locator('[data-stock-tab="training"]')}).first().locator('summary').click();await board.locator('[data-stock-tab="training"]').click();await expect(metric('onHand')).toHaveText('7 шт.');await expect(metric('reserved')).toHaveText('1 шт.');await expect(board.locator('[data-stock-history] summary')).toHaveText('Журнал движений · 4');
  }finally{await context.setOffline(false)}
 });
 
@@ -3211,4 +3211,48 @@ test('sliding rollback measurement survives offline basket editing without chang
   await free.fill('0');await expect(home.locator('[data-sliding-rollback-summary]')).toHaveAttribute('data-sliding-rollback-summary','short');
   await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();await expect(dialog.locator('[data-saved-basket-line]')).toHaveCount(1);await expect(dialog.locator('[data-saved-basket-line]')).toContainText('свободно 0 м');
  }finally{await context.setOffline(false)}
+});
+
+test('approximate materials balance never treats draft demand or unknown consumption as stock movements',async({page})=>{
+ await login(page,'admin');
+ const result=await page.evaluate(async()=>{
+  const {approximateMaterialBalance:p}=await import('./v2-stock-training.js');
+  const actor={role:'owner',id:'demo'},materialId='demo-tube',at='2026-12-04T05:30:00.000Z';
+  const event=(id,kind,quantity,extra={})=>({id,materialId,kind,quantity,at,...(kind==='count'?{reason:'synthetic count'}:{sourceId:id}),...extra});
+  const events=[event('a','count',50),event('b','purchase',20),event('c','consumption',30)];
+  const run=(events,demand=45,a=actor)=>p({materialId,events,demand},a);
+  let rejected=0;for(const fn of [()=>run([...events,event('d','consumption',1,{sourceId:'c'})]),()=>run([...events,events[2]]),()=>run(events,45,{role:'welder',id:'w'})])try{fn()}catch{rejected++}
+  return {normal:run(events),draft:run(events,99),unknown:run([...events,event('d','consumption',null)]),noCount:run([events[1]]),negative:run([...events,event('d','consumption',99)]),recount:run([...events,event('d','consumption',null),event('e','count',7)]),rejected};
+ });
+ expect(result.normal).toMatchObject({estimatedBalance:40,shortage:5,trainingOnly:true,canAffectRealStock:false,canPurchase:false});
+ expect(result.draft).toMatchObject({estimatedBalance:40,shortage:59});
+ expect(result.unknown).toMatchObject({estimatedBalance:null,shortage:null,unknownSinceCount:1});
+ expect(result.noCount).toMatchObject({estimatedBalance:null,shortage:null});
+ expect(result.negative).toMatchObject({estimatedBalance:-59,shortage:null,needsReconciliation:true});
+ expect(result.recount).toMatchObject({estimatedBalance:7,unknownSinceCount:0});
+ expect(result.rejected).toBe(3);
+});
+
+test('simple material inputs are isolated, persistent offline and reject duplicate receipts',async({page,context})=>{
+ await login(page,'admin');
+ const home=page.locator('#v2HomeScreen');await home.locator('[data-v2-action="workspace"]').click();
+ const open=()=>home.locator('.kd-v2-tile[data-v2-action="stock"]').click();await open();
+ const board=page.locator('[data-stock-board]');const simple=()=>board.locator('[data-stock-tab="simple"]').click();await simple();
+ await expect(board.locator('[data-simple-balance]')).toHaveText('Не определено');
+ const put=async(action,qty,ref)=>{await board.locator('[data-simple-action]').selectOption(action);await board.locator('[data-simple-quantity]').fill(String(qty));await board.locator('[data-simple-reference]').fill(ref);await board.locator('[data-simple-submit]').click()};
+ await put('purchase',20,'batch-1');await expect(board.locator('[data-stock-status]')).toHaveText('Сохранено');
+ await expect(board.locator('[data-simple-balance]')).toHaveText('Не определено');
+ await context.setOffline(true);try{
+  await put('count',15,'Учебная сверка');await expect(board.locator('[data-stock-status]')).toHaveText('Сохранено');
+  await put('purchase',5,'batch-2');await expect(board.locator('[data-stock-status]')).toHaveText('Сохранено');
+  await expect(board.locator('[data-simple-balance]')).toHaveText('20 шт.');
+  await put('purchase',5,'batch-2');await expect(board.locator('[data-stock-status]')).toContainText('Повтор');
+  await expect(board.locator('[data-simple-balance]')).toHaveText('20 шт.');
+  await board.locator('[data-stock-close]').click();await open();await simple();
+  await expect(board.locator('[data-simple-balance]')).toHaveText('20 шт.');
+  await expect(board.locator('[data-simple-history] summary')).toHaveText('История · 3');
+  await expect(board.locator('[data-simple-warning]')).toContainText('не определены');
+ }finally{await context.setOffline(false)}
+ await board.locator('details').filter({has:board.locator('[data-stock-tab="training"]')}).first().locator('summary').click();
+ await board.locator('[data-stock-tab="training"]').click();await expect(board.locator('[data-stock-create]')).toBeVisible();
 });

@@ -1,5 +1,5 @@
 import {orderIdentityLabels} from './v2-order-draft.js';
-import {preliminaryOrderDemand,trainingStockSummary,TRAINING_MATERIALS} from './v2-stock-training.js';
+import {preliminaryOrderDemand,trainingStockSummary,TRAINING_MATERIALS,approximateMaterialBalance} from './v2-stock-training.js';
 import {PRODUCT_TYPES} from './v2-product-editor.js';
 const actions={count:'Инвентаризация',plan:'Запланировать закупку',receive:'Принять поставку',reserve:'Создать резерв',release:'Снять резерв',issue:'Выдать в цех',return:'Вернуть на склад'};
 const quantity=(n,unit)=>n===null?'Не определено':new Intl.NumberFormat('ru-RU',{maximumFractionDigits:6}).format(n)+' '+unit;
@@ -9,7 +9,7 @@ export function mountStockBoard(dialog,{store,orderStore,actor,openOrder}){
  const button=(p,s,key,fn)=>{const e=add(p,'button',s);e.type='button';e.className='kd-v2-action';e.dataset[key]='';e.onclick=fn;return e};
  const root=add(dialog,'div');root.className='sheet kd-v2-sales';root.dataset.stockBoard='';
  const head=add(root,'header');head.className='sheet-head';add(head,'h2','Склад и закупки');
- let state=null,demand=[],busy=false,epoch=0,identities=new Map(),materialId=TRAINING_MATERIALS[0].id,tab='demand';
+ let state=null,inputs=null,demand=[],busy=false,epoch=0,identities=new Map(),materialId=TRAINING_MATERIALS[0].id,tab='demand';
  const close=()=>{if(!busy)dialog.close()};
  button(head,'Закрыть','stockClose',close);dialog.addEventListener('cancel',e=>{e.preventDefault();close()});
  add(root,'p','DEV · предварительная потребность и отдельный учебный склад. Реальные остатки и движения не подтверждены.').className='kd-v2-note';
@@ -18,13 +18,13 @@ export function mountStockBoard(dialog,{store,orderStore,actor,openOrder}){
  const current=t=>dialog.isConnected&&t===epoch;
  async function load(){
   const t=++epoch;busy=true;body.replaceChildren();status.textContent='Загрузка…';
-  try{const [saved,orders]=await Promise.all([store.load(),orderStore.list()]);if(!current(t))return;state=saved;demand=preliminaryOrderDemand(orders,actor);identities=orderIdentityLabels(orders);busy=false;render();status.textContent=''}
+  try{const [saved,orders,savedInputs]=await Promise.all([store.load(),orderStore.list(),store.loadInputs()]);if(!current(t))return;state=saved;inputs=savedInputs;demand=preliminaryOrderDemand(orders,actor);identities=orderIdentityLabels(orders);busy=false;render();status.textContent=''}
   catch(e){if(current(t)){busy=false;status.textContent=e.message;button(body,'Повторить','stockRetry',load)}}
  }
- async function commit(fn){
+ async function commit(fn,target='legacy'){
   if(busy)return;busy=true;status.textContent='Сохранение…';
   const controls=[...body.querySelectorAll('button,input,select')],disabled=controls.map(e=>e.disabled);controls.forEach(e=>e.disabled=true);
-  try{const saved=await fn();if(!dialog.isConnected)return;state=saved;busy=false;render();status.textContent='Сохранено'}
+  try{const saved=await fn();if(!dialog.isConnected)return;if(target==='inputs')inputs=saved;else state=saved;busy=false;render();status.textContent='Сохранено'}
   catch(e){if(!dialog.isConnected)return;busy=false;status.textContent=e.message;controls.forEach((el,i)=>el.disabled=disabled[i]);if(!body.querySelector('[data-stock-retry]'))button(body,'Обновить данные','stockRetry',load)}
   finally{busy=false}
  }
@@ -32,12 +32,46 @@ export function mountStockBoard(dialog,{store,orderStore,actor,openOrder}){
   const l=add(p,'label');l.className='field';add(l,'span',label);const e=add(l,'select');e.dataset[key]='';
   for(const [id,name] of options)e.add(new Option(name,id));if(value!==undefined)e.value=value;return e;
  }
+ function renderSimple(){
+  add(body,'h3','Материалы и закупки');
+  add(body,'p','Учебная труба 40×25×2 · целые хлысты 6 м. Только пример ввода, не остаток предприятия.');
+  const events=inputs?.events||[],s=approximateMaterialBalance({materialId:'training-bar',events,demand:null},actor);
+  const c=add(body,'section');c.className='kd-v2-card';
+  add(c,'p','После сверки и закупок (без производственного расхода)');
+  add(c,'strong',quantity(s.estimatedBalance,'шт.')).dataset.simpleBalance='';
+  add(c,'p','Расход производства пока не подключён. Доступный остаток и дефицит не определены.').dataset.simpleWarning='';
+  add(c,'p','Всего внесено закупок: '+quantity(s.purchased,'шт.')).dataset.simplePurchased='';
+  const form=add(body,'section');form.className='kd-v2-card';
+  const action=select(form,'Действие','simpleAction',[['purchase','Внести закупку'],['count','Сверить количество']],'purchase');
+  const fields=add(form,'div');
+  function formFields(){
+   fields.replaceChildren();
+   const a=action.value,l=add(fields,'label');l.className='field';
+   add(l,'span',a==='purchase'?'Количество хлыстов в партии · шт.':'Количество при сверке · шт.');
+   const q=add(l,'input');q.type='text';q.inputMode='numeric';q.dataset.simpleQuantity='';
+   const note=add(fields,'label');note.className='field';
+   add(note,'span',a==='purchase'?'Уникальный номер учебной партии (латиница, цифры, дефис)':'Причина сверки');
+   const ref=add(note,'input');ref.dataset.simpleReference='';ref.maxLength=a==='purchase'?100:250;
+   button(fields,'Сохранить','simpleSubmit',()=>{
+    const n=q.value.trim();
+    if(!/^\d+$/.test(n)||!Number.isSafeInteger(Number(n))){status.textContent='Введите целое количество';return}
+    const e={id:crypto.randomUUID(),materialId:'training-bar',kind:a,quantity:Number(n),at:new Date().toISOString(),...(a==='count'?{reason:ref.value.trim()}:{sourceId:ref.value.trim()})};
+    commit(()=>store.saveInput({instanceId:inputs?.instanceId||null,expectedRevision:inputs?.revision||0,event:e}),'inputs');
+   }).classList.add('primary');
+  }
+  action.onchange=formFields;formFields();
+  const history=add(body,'details');history.dataset.simpleHistory='';add(history,'summary','История · '+events.length);
+  for(const e of [...events].reverse())add(history,'p',(e.kind==='count'?'Сверка':'Закупка')+' · '+e.quantity+' шт. · '+e.at.slice(0,10)+' · '+(e.reason||e.sourceId));
+ }
  function render(){
   body.replaceChildren();
   const tabs=add(body,'div');tabs.className='kd-v2-grid two';
-  for(const [key,label] of [['demand','Потребность'],['training','Учебный склад']]){
+  for(const [key,label] of [['demand','Потребность'],['simple','Материалы и закупки']]){
    const b=button(tabs,label,'stockTab',()=>{if(!busy){tab=key;status.textContent='';render()}});b.dataset.stockTab=key;b.setAttribute('aria-pressed',String(tab===key));if(tab===key)b.classList.add('primary');
   }
+  const advanced=add(body,'details');add(advanced,'summary','Дополнительный учебный сценарий');
+  const legacy=button(advanced,'Учебный склад','stockTab',()=>{if(!busy){tab='training';status.textContent='';render()}});legacy.dataset.stockTab='training';legacy.setAttribute('aria-pressed',String(tab==='training'));if(tab==='training')advanced.open=true;
+  if(tab==='simple'){renderSimple();return}
   if(tab==='demand'){
    add(body,'h3','Потребность по заказам');
    add(body,'p','Расход и закупочное количество — предварительные. Номенклатура не сопоставлена, резерв и закупка заблокированы.');

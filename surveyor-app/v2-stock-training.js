@@ -83,3 +83,44 @@ export function trainingStockSummary(raw){
   return {id:m.id,label:m.label,unit:m.unit,onHand:m.onHand,reserved,free,incoming,forecast:free===null?null:sum(free,incoming),trainingOnly:true};
  });
 }
+
+// Pure synthetic projection, independent of the legacy manual movement ledger.
+// Caller supplies unique, confirmed receipt/accepted consumption line references in a single agreed unit.
+// Missing baseline or unknown consumption never becomes zero. This does not authorize purchasing or real posting.
+export function approximateMaterialBalance({materialId,events,demand},actor){
+ if(actor?.role!=='owner'||typeof actor.id!=='string'||!actor.id)throw Error('Материалы недоступны');
+ const id=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(v);
+ const qty=v=>Number.isSafeInteger(v)&&v>=0;
+ const signed=v=>{if(!Number.isSafeInteger(v))throw Error('Количество вне допустимого диапазона');return v};
+ const at=v=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
+ if(!id(materialId)||!Array.isArray(events)||events.length>500||!(demand===null||qty(demand)))throw Error('Проверьте исходные данные');
+ const ids=new Set(),sources=new Set();let balance=null,lastCount=null,purchased=0,consumed=0,unknown=0,previous='';
+ for(const e of events){
+  if(!e||!id(e.id)||ids.has(e.id)||e.materialId!==materialId||!at(e.at)||e.at<previous||!['count','purchase','consumption'].includes(e.kind)||!(qty(e.quantity)||e.kind==='consumption'&&e.quantity===null))throw Error('Проверьте запись материалов');
+  ids.add(e.id);previous=e.at;
+  if(e.kind==='count'){
+   if(typeof e.reason!=='string'||!e.reason.trim()||e.reason.length>250)throw Error('Укажите основание сверки');
+   balance=e.quantity;lastCount=e.at;unknown=0;continue;
+  }
+  if(!id(e.sourceId)||sources.has(e.kind+':'+e.sourceId)||e.quantity===0)throw Error('Повтор или неверное основание');
+  sources.add(e.kind+':'+e.sourceId);
+  if(e.kind==='purchase'){purchased=signed(purchased+e.quantity);if(balance!==null)balance=signed(balance+e.quantity)}
+  else if(e.quantity===null){unknown++;balance=null}
+  else{consumed=signed(consumed+e.quantity);if(balance!==null)balance=signed(balance-e.quantity)}
+ }
+ return {materialId,estimatedBalance:balance,lastCount,purchased,knownConsumption:consumed,unknownSinceCount:unknown,demand,shortage:balance===null||balance<0||demand===null?null:Math.max(0,demand-balance),needsReconciliation:balance!==null&&balance<0,trainingOnly:true,canAffectRealStock:false,canPurchase:false};
+}
+
+// Separate input-only training journal. Production consumption is not connected.
+export function validateTrainingMaterialInputs(raw,actor){
+ if(raw?.version!==1||raw.kind!=='trainingMaterialsInputs'||raw.canAffectRealStock!==false||!Array.isArray(raw.events)||raw.revision!==raw.events.length||raw.events.length>500||raw.events.some(e=>!e||e.materialId!=='training-bar'||!['count','purchase'].includes(e.kind)||Object.keys(e).some(k=>!['id','materialId','kind','quantity','reason','sourceId','at'].includes(k))||e.kind==='count'&&e.sourceId!==undefined||e.kind==='purchase'&&e.reason!==undefined))throw Error('Учебные материалы повреждены');
+ approximateMaterialBalance({materialId:'training-bar',events:raw.events,demand:null},actor);
+ return {version:1,kind:'trainingMaterialsInputs',canAffectRealStock:false,revision:raw.events.length,events:raw.events.map(e=>({...e}))};
+}
+export function appendTrainingMaterialInput(raw,{expectedRevision,event},actor){
+ if(raw?.version!==1||raw.kind!=='trainingMaterialsInputs'||raw.canAffectRealStock!==false||!Array.isArray(raw.events)||raw.revision!==raw.events.length||expectedRevision!==raw.revision)throw Error('Материалы изменились. Обновите данные');
+ if(!event||!['count','purchase'].includes(event.kind)||Object.keys(event).some(k=>!['id','materialId','kind','quantity','reason','sourceId','at'].includes(k))||event.kind==='count'&&event.sourceId!==undefined||event.kind==='purchase'&&event.reason!==undefined)throw Error('Недопустимый учебный ввод');
+ const events=[...raw.events,{...event}];
+ validateTrainingMaterialInputs({...raw,events,revision:events.length},actor);
+ return {...raw,events,revision:events.length};
+}
