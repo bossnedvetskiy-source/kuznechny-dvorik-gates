@@ -3401,8 +3401,8 @@ test('owner settlement board registers a partial synthetic payment and preserves
  await expect(value('totalAccruedKop')).toHaveText(rub(3000));await expect(board.locator('[data-settlement-payee="training-master"]')).toContainText('Универсальный мастер');
  await context.setOffline(true);try{
   await board.locator('[data-settlement-amount]').fill('5000');await board.locator('[data-settlement-submit]').click();await expect(board.locator('[data-finance-status]')).toContainText('превышает остаток');
-  await board.locator('[data-settlement-amount]').fill('500');await board.locator('[data-settlement-submit]').click();await expect(board.locator('[data-finance-status]')).toHaveText('Сохранено');await expect(value('paidKop')).toHaveText(rub(500));await expect(value('totalRemainingKop')).toHaveText(rub(2500));await expect(board.locator('[data-settlement-history] summary')).toHaveText('История выплат · 1');
-  await board.locator('[data-settlement-refresh]').click();await expect(value('paidKop')).toHaveText(rub(500));await expect(board.locator('[data-settlement-history] summary')).toHaveText('История выплат · 1');
+  await board.locator('[data-settlement-amount]').fill('500');await board.locator('[data-settlement-submit]').click();await expect(board.locator('[data-finance-status]')).toHaveText('Сохранено');await expect(value('paidKop')).toHaveText(rub(500));await expect(value('totalRemainingKop')).toHaveText(rub(2500));await expect(board.locator('[data-settlement-history] > summary')).toHaveText('История выплат · 1');await expect(board.locator('[data-settlement-history] > [data-settlement-payment-group]')).toHaveCount(1);
+  await board.locator('[data-settlement-refresh]').click();await expect(value('paidKop')).toHaveText(rub(500));await expect(board.locator('[data-settlement-history] > summary')).toHaveText('История выплат · 1');await expect(board.locator('[data-settlement-history] > [data-settlement-payment-group]')).toHaveCount(1);
  }finally{await context.setOffline(false)}
 });
 
@@ -3443,8 +3443,8 @@ test('training role switch reads only own archive after reset and refresh offlin
  const metric=k=>personal.locator('[data-personal-metric="'+k+'"]');
  await context.setOffline(true);try{
   await role.selectOption('contractor');await expect(metric('totalAccruedKop')).toHaveText(rub(888));await expect(metric('paidKop')).toHaveText(rub(100));await expect(metric('totalRemainingKop')).toHaveText(rub(788));
-  await expect(personal.locator('[data-personal-accruals] summary')).toHaveText('Начисления · 1');await expect(personal.locator('[data-personal-payments] summary')).toHaveText('Выплаты · 1');
-  await role.selectOption('sheather');await expect(metric('totalAccruedKop')).toHaveText(rub(777));await expect(metric('paidKop')).toHaveText(rub(0));await expect(personal.locator('[data-personal-payments] summary')).toHaveText('Выплаты · 0');
+  await expect(personal.locator('[data-personal-accruals] summary')).toHaveText('Начисления · 1');await expect(personal.locator('[data-personal-payments] > summary')).toHaveText('Выплаты · 1');await expect(personal.locator('[data-personal-payments] > [data-personal-payment-group]')).toHaveCount(1);
+  await role.selectOption('sheather');await expect(metric('totalAccruedKop')).toHaveText(rub(777));await expect(metric('paidKop')).toHaveText(rub(0));await expect(personal.locator('[data-personal-payments] > summary')).toHaveText('Выплаты · 0');
   await role.selectOption('master');await expect(metric('totalAccruedKop')).toHaveText(rub(666));await expect(personal.locator('[data-personal-accruals] summary')).toHaveText('Начисления · 1');
   await personal.locator('[data-personal-refresh]').click();await expect(metric('totalRemainingKop')).toHaveText(rub(666));
   await role.selectOption('owner');await expect(personal).toHaveCount(0);
