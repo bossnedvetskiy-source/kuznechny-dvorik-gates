@@ -2,7 +2,7 @@ import {financeBusinessDate} from './v2-business-date.js';
 import {trainingOrderEconomics} from './v2-economics.js';
 import {trainingSheetLifecycle} from './v2-stock-training.js';
 import {restoreTrainingRoute} from './v2-production-training.js';
-import {newTrainingFinance,restoreTrainingFinance,changeTrainingFinance,newTrainingSettlement,restoreTrainingSettlement,postTrainingSettlementPayment,trainingSettlementStorageKey,newTrainingPayrollPlans,restoreTrainingPayrollPlans,changeTrainingPayrollPlan,trainingPayrollCalendar,newTrainingPayrollClosures,restoreTrainingPayrollClosures,closeTrainingPayrollMonth,postTrainingMonthlyPayment} from './v2-finance-training.js';
+import {newTrainingFinance,restoreTrainingFinance,changeTrainingFinance,newTrainingSettlement,restoreTrainingSettlement,postTrainingSettlementPayment,trainingSettlementStorageKey,newTrainingPayrollPlans,restoreTrainingPayrollPlans,changeTrainingPayrollPlan,trainingPayrollCalendar,newTrainingPayrollClosures,restoreTrainingPayrollClosures,closeTrainingPayrollMonth,postTrainingMonthlyPayment,composeTrainingPayrollAccount,changeTrainingPayrollAccount,trainingPayrollAccountMonth,trainingAdvanceCreditStorageKey} from './v2-finance-training.js';
 // Only isolated DEV owner sessions. No actual money, bank, order or accounting writes.
 export function createTrainingFinanceStore(db,actor,isActive){
  if(actor?.role!=='owner'||typeof actor.id!=='string'||!actor.id||typeof isActive!=='function')throw Error('Учебный финансовый журнал недоступен');
@@ -78,6 +78,57 @@ export function createTrainingFinanceStore(db,actor,isActive){
   });
  }
 
+
+ // Use the existing archive keys, not a second persisted payroll account.
+ // Until every reader exposes advance credits, the credit operation is preview-only.
+ function payrollAccountRead(month,asOf,preview=null){
+  return new Promise((resolve,reject)=>{
+   let tx,result,problem;
+   try{check();tx=db.transaction(['meta'],'readonly')}catch(e){reject(e);return}
+   const fail=e=>{problem=e;try{tx.abort()}catch{}};
+   tx.oncomplete=()=>{try{check();resolve(structuredClone(result))}catch(e){reject(e)}};
+   tx.onabort=()=>reject(problem||tx.error||Error('Чтение счёта прервано'));
+   tx.onerror=()=>{problem=problem||tx.error};
+   try{
+    const meta=tx.objectStore('meta'),a=meta.get(trainingSettlementStorageKey(actor.id)),b=meta.get('kd-v2-training-payroll-closures:'+actor.id),c=meta.get(trainingAdvanceCreditStorageKey(actor.id));let waiting=3;
+    const finish=()=>{try{
+     check();if(--waiting)return;
+     let account=composeTrainingPayrollAccount({settlement:a.result?.value,closures:b.result?.value,credits:c.result?.value},actor);
+     if(preview){
+      if(preview.event?.month!==month||financeBusinessDate(preview.event?.paidAt)!==asOf)throw Error('Проверьте дату аванса');
+      account=changeTrainingPayrollAccount(account,{expectedRevision:preview.expectedRevision,action:'advanceCredit',event:preview.event},actor);
+     }
+     result={...trainingPayrollAccountMonth(account,actor,month,asOf),previewOnly:Boolean(preview)};
+    }catch(e){fail(e)}};
+    a.onsuccess=finish;b.onsuccess=finish;c.onsuccess=finish;
+   }catch(e){fail(e)}
+  });
+ }
+ // Existing operation-payment entry point also checks the common account.
+ function payOperation(input){
+  return new Promise((resolve,reject)=>{
+   let tx,result,problem;
+   try{check();tx=db.transaction(['meta'],'readwrite')}catch(e){reject(e);return}
+   const fail=e=>{problem=e;try{tx.abort()}catch{}};
+   tx.oncomplete=()=>{try{check();resolve(structuredClone(result))}catch(e){reject(e)}};
+   tx.onabort=()=>reject(problem||tx.error||Error('Выплата прервана'));
+   tx.onerror=()=>{problem=problem||tx.error};
+   try{
+    const meta=tx.objectStore('meta'),key=trainingSettlementStorageKey(actor.id),a=meta.get(key),b=meta.get('kd-v2-training-payroll-closures:'+actor.id),c=meta.get(trainingAdvanceCreditStorageKey(actor.id));let waiting=3;
+    const finish=()=>{try{
+     check();if(--waiting)return;
+     const account=composeTrainingPayrollAccount({settlement:a.result?.value,closures:b.result?.value,credits:c.result?.value},actor);
+     if(input.expectedRevision!==account.settlement.revision)throw Error('Учебный реестр изменился. Обновите данные');
+     // Fail closed on nonempty credits until all legacy readers are switched.
+     if(account.credits.revision)throw Error('Необходима сверка авансов в едином счёте');
+     result=changeTrainingPayrollAccount(account,{expectedRevision:account.revision,action:'operationPayment',event:input.payment},actor).settlement;
+     const put=meta.put({key,value:result});put.onsuccess=()=>{try{check()}catch(e){fail(e)}};
+    }catch(e){fail(e)}};
+    a.onsuccess=finish;b.onsuccess=finish;c.onsuccess=finish;
+   }catch(e){fail(e)}
+  });
+ }
+
  // Plans and wage archive read consistently. Editing a target never posts a payment.
  function payroll(month,asOf,input=null){
   return new Promise((resolve,reject)=>{
@@ -91,20 +142,24 @@ export function createTrainingFinanceStore(db,actor,isActive){
    try{
     const meta=tx.objectStore('meta'),planKey='kd-v2-training-payroll-plans:'+actor.id;
     const closeKey='kd-v2-training-payroll-closures:'+actor.id;
-    const a=meta.get(planKey),b=meta.get(trainingSettlementStorageKey(actor.id)),c=meta.get(closeKey);let count=3;
+    const a=meta.get(planKey),b=meta.get(trainingSettlementStorageKey(actor.id)),c=meta.get(closeKey),d=meta.get(trainingAdvanceCreditStorageKey(actor.id));let count=4;
     const finish=()=>{
      if(--count)return;
      let plans=restoreTrainingPayrollPlans(a.result?.value??newTrainingPayrollPlans(),actor);
      let settlement=restoreTrainingSettlement(b.result?.value??newTrainingSettlement(),actor);
      let closures=restoreTrainingPayrollClosures(c.result?.value??newTrainingPayrollClosures(),actor);
+     const account=composeTrainingPayrollAccount({settlement,closures,credits:d.result?.value},actor);
+     if(account.credits.revision)throw Error('Необходима сверка авансов в едином счёте');
      if(input?.monthlyPayment){
       const e=input.event,[y,m]=month.split('-').map(Number),previous=m===1?String(y-1)+'-12':String(y)+'-'+String(m-1).padStart(2,'0');
       if(!e||e.month!==(e.kind==='final'?previous:month)||financeBusinessDate(e.paidAt)!==asOf||input.expectedPlanRevision!==plans.revision)throw Error('Данные изменились. Обновите календарь');
-      settlement=postTrainingMonthlyPayment(settlement,closures,input,actor);
+      if(input.expectedRevision!==settlement.revision||input.expectedClosureRevision!==closures.revision)throw Error('Данные изменились. Обновите календарь');
+      settlement=changeTrainingPayrollAccount(account,{expectedRevision:account.revision,action:'monthlyPayment',event:e},actor).settlement;
      }else if(input?.close){
       const target=input.event?.month,[y,m]=month.split('-').map(Number),previous=m===1?String(y-1)+'-12':String(y)+'-'+String(m-1).padStart(2,'0');
       if(target!==previous||financeBusinessDate(input.event?.at)!==asOf||input.expectedPlanRevision!==plans.revision)throw Error('Данные изменились. Обновите календарь');
-      closures=closeTrainingPayrollMonth(closures,settlement,input,actor);
+      if(input.expectedRevision!==closures.revision||input.expectedSettlementRevision!==settlement.revision)throw Error('Данные изменились. Обновите календарь');
+      closures=changeTrainingPayrollAccount(account,{expectedRevision:account.revision,action:'close',event:input.event},actor).closures;
      }else if(input){
       if(input.expectedSettlementRevision!==settlement.revision||input.event?.month!==month||financeBusinessDate(input.event?.at)!==asOf)throw Error('Данные изменились. Обновите календарь');
       plans=changeTrainingPayrollPlan(plans,input,actor);
@@ -112,7 +167,7 @@ export function createTrainingFinanceStore(db,actor,isActive){
      result=trainingPayrollCalendar({plans,settlement,month,asOf,closures},actor);
      if(input){const req=meta.put(input.monthlyPayment?{key:trainingSettlementStorageKey(actor.id),value:settlement}:input.close?{key:closeKey,value:closures}:{key:planKey,value:plans});req.onsuccess=guard(()=>{})}
     };
-    a.onsuccess=guard(finish);b.onsuccess=guard(finish);c.onsuccess=guard(finish);
+    a.onsuccess=guard(finish);b.onsuccess=guard(finish);c.onsuccess=guard(finish);d.onsuccess=guard(finish);
    }catch(e){fail(e)}
   });
  }
@@ -124,7 +179,9 @@ export function createTrainingFinanceStore(db,actor,isActive){
   loadEconomics:()=>economics(),
   saveEconomics:input=>economics(input),
   loadSettlement:()=>run('readonly',old=>old,true),
-  paySettlement:input=>run('readwrite',old=>postTrainingSettlementPayment(old,input,actor),true),
+  paySettlement:payOperation,
+  loadPayrollAccount:(month,asOf)=>payrollAccountRead(month,asOf),
+  previewPayrollCredit:(month,asOf,input)=>payrollAccountRead(month,asOf,input),
   load:()=>run('readonly',old=>old),
   create:now=>run('readwrite',old=>{if(old)throw Error('Учебный финансовый журнал уже существует');return {...newTrainingFinance(now),instanceId:crypto.randomUUID()}}),
   post:input=>run('readwrite',old=>{

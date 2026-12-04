@@ -3919,3 +3919,35 @@ test('unified payroll account rejects paying the same advance twice through eith
  expect(data.after).toMatchObject({knownAccruedKop:650000,paidForMonthKop:650000,approvedRemainingKop:0,unappliedAdvanceKop:0});
  expect(data.denied).toBe(4);expect(data.accruals).toBe(1);expect(data.credits).toBe(1);
 });
+
+
+test('payroll store reads one consistent account and does not persist preview advance credit',async({page})=>{
+ await login(page,'admin');
+ const data=await page.evaluate(async()=>{
+  const {createTrainingFinanceStore}=await import('./v2-finance-store.js');
+  const {newTrainingSettlement,mergeTrainingAccruals,trainingSettlementStorageKey,newTrainingAdvanceCredits,trainingAdvanceCreditStorageKey,recordTrainingAdvanceCredit,newTrainingPayrollClosures}=await import('./v2-finance-training.js');
+  const db=await new Promise((ok,err)=>{const r=indexedDB.open('kd-account-'+crypto.randomUUID(),1);r.onupgradeneeded=()=>r.result.createObjectStore('meta',{keyPath:'key'});r.onsuccess=()=>ok(r.result);r.onerror=()=>err(r.error)});
+  const actor={role:'owner',id:'owner-demo'},store=createTrainingFinanceStore(db,actor,()=>true),month='2026-11',day='2026-11-25',paidAt=day+'T10:00:00.000Z',payeeId='training-master';
+  const w={trainingOnly:true,instanceId:'route',operationId:'w',payeeId,targetId:'order',costGroup:'wages',costTarget:'product',acceptedAt:'2026-11-20T10:00:00.000Z',tariffRevision:'training',amountKop:650000};
+  const ledger=mergeTrainingAccruals(newTrainingSettlement(),[w],actor);
+  const put=async(key,value)=>new Promise((ok,err)=>{const tx=db.transaction('meta','readwrite');tx.objectStore('meta').put({key,value});tx.oncomplete=ok;tx.onerror=err});
+  await put(trainingSettlementStorageKey(actor.id),ledger);
+  const before=await store.loadPayrollAccount(month,day),e={id:'credit',month,payeeId,paidAt,amountKop:250000};
+  const preview=await store.previewPayrollCredit(month,day,{expectedRevision:before.revision,event:e});
+  const after=await store.loadPayrollAccount(month,day);
+  const manual={expectedRevision:ledger.revision,payment:{trainingOnly:true,id:'manual',instanceId:w.instanceId,operationId:w.operationId,payeeId,paidAt,amountKop:100000}};
+  await store.paySettlement(manual);
+  const paid=await store.loadPayrollAccount(month,day),current=await store.loadSettlement();
+  let denied=0;try{await store.previewPayrollCredit(month,day,{expectedRevision:before.revision,event:e})}catch{denied++}
+  const credits=recordTrainingAdvanceCredit(newTrainingAdvanceCredits(),current,newTrainingPayrollClosures(),{expectedRevision:0,expectedSettlementRevision:current.revision,expectedClosureRevision:0,event:e},actor);
+  await put(trainingAdvanceCreditStorageKey(actor.id),credits);
+  const loaded=await store.loadPayrollAccount(month,day);
+  try{await store.paySettlement({...manual,expectedRevision:current.revision,payment:{...manual.payment,id:'again'}})}catch{denied++}
+  try{await store.loadPayrollCalendar(month,day)}catch{denied++}
+  return {before,preview,after,paid,loaded,denied,unchanged:(await store.loadSettlement()).revision===current.revision};
+ });
+ expect(data.before.remainingKop).toBe(650000);expect(data.preview).toMatchObject({previewOnly:true,remainingKop:400000,paidForMonthKop:250000});
+ expect(data.after).toMatchObject({previewOnly:false,remainingKop:650000,paidForMonthKop:0});
+ expect(data.paid.remainingKop).toBe(550000);expect(data.loaded.remainingKop).toBe(300000);
+ expect(data.denied).toBe(3);expect(data.unchanged).toBe(true);
+});

@@ -523,3 +523,13 @@ export function changeTrainingPayrollAccount(raw,{expectedRevision,action,event}
  a.revision=a.settlement.revision+a.credits.revision+a.closures.revision;
  return restoreTrainingPayrollAccount(a,actor);
 }
+
+
+export function composeTrainingPayrollAccount({settlement,closures,credits},actor){
+ const s=restoreTrainingSettlement(settlement??newTrainingSettlement(),actor),c=restoreTrainingPayrollClosures(closures??newTrainingPayrollClosures(),actor),a=restoreTrainingAdvanceCredits(credits??newTrainingAdvanceCredits(),actor);
+ return restoreTrainingPayrollAccount({...newTrainingPayrollAccount(),settlement:s,closures:c,credits:a,revision:s.revision+c.revision+a.revision},actor);
+}
+export function trainingAdvanceCreditStorageKey(ownerId){
+ if(!id(ownerId))throw Error('Учебный счёт недоступен');
+ return 'kd-v2-training-advance-credits:'+ownerId;
+}
