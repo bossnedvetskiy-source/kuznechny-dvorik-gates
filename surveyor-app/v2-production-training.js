@@ -1,3 +1,4 @@
+import {wageScenario} from './v2-scenario-pricing.js';
 // Training workflow only. No import from an order, no issue/release function,
 // no commercial values, customer records, actual inventory or production events.
 export const TRAINING_ACTORS=Object.freeze({
@@ -84,6 +85,22 @@ export function trainingActionHistory(raw,actor){
  if(!actorOk(actor)||actor.role!=='owner')return [];
  const state=restoreTrainingRoute(raw),tasks=new Map(state.tasks.map(t=>[t.id,t]));
  return state.events.map((e,i)=>({sequence:i+1,taskTitle:tasks.get(e.taskId).title,taskRole:tasks.get(e.taskId).role,action:e.action,actorRole:e.actor.role,at:e.at,...(e.action==='assign'?{dueDate:e.dueDate}:{}),...(e.reason?{reason:e.reason}:{})})).reverse();
+}
+// Synthetic fixed training tariffs only. Never change this revision in place.
+const TRAINING_PAY_REVISION='training-pay-v1';
+const TRAINING_RATES=Object.freeze({welder:11100,painter:22200,installer:33300});
+// One replayed acceptance = one accrual, not a payment or a real payroll ledger.
+export function trainingWageSummary(raw,actor){
+ if(!actorOk(actor))throw Error('Учебные начисления недоступны');
+ const state=restoreTrainingRoute(raw),tasks=new Map(state.tasks.map(t=>[t.id,t]));
+ const entries=state.events.flatMap((e,i)=>{
+  if(e.action!=='accept')return [];
+  const task=tasks.get(e.taskId);
+  if(actor.role!=='owner'&&task.assignee!==actor.id)return [];
+  const amountKop=wageScenario([{unit:'job',quantity100:100,rateKop:TRAINING_RATES[task.role]}]).totalKop;
+  return [{id:task.id+':'+(i+1),taskId:task.id,taskTitle:task.title,employeeId:task.assignee,employeeRole:task.role,acceptedAt:e.at,tariffRevision:TRAINING_PAY_REVISION,amountKop,status:'accrued'}];
+ });
+ return {trainingOnly:true,tariffRevision:TRAINING_PAY_REVISION,entries,accruedKop:entries.reduce((sum,e)=>sum+e.amountKop,0),paidKop:null,canAffectRealPayroll:false};
 }
 // The current order API only returns drafts. Do not infer approved release even from
 // forged flags. A future authenticated server gate must be implemented separately.

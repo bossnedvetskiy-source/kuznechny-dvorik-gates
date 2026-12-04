@@ -2771,6 +2771,25 @@ test('training production history identifies the operation, actor, time and corr
  expect(result.history[3]).toMatchObject({taskTitle:'Покраска',action:'assign',dueDate:null});expect(result.history[4]).toMatchObject({taskTitle:'Изготовление',action:'assign',dueDate:'2026-12-01'});expect(result).toMatchObject({foreign:[],bad:true,unchanged:true,release:false});
 });
 
+test('training wages accrue once after acceptance, never after completion or return, and are scoped by worker',async({page})=>{
+ await login(page,'admin');
+ const result=await page.evaluate(async()=>{
+  const {TRAINING_ACTORS:a,newTrainingRoute,transitionTrainingRoute,trainingWageSummary,restoreTrainingRoute}=await import('./v2-production-training.js');
+  const now='2026-12-04T10:00:00.000Z';let s=newTrainingRoute('complete',a.owner,now),rejected=0;
+  const step=(actor,task,action,extra={})=>{s=transitionTrainingRoute(s,{actor,taskId:task.id,action,expectedRevision:s.revision,now,...extra})};
+  const [w,p,i]=s.tasks;for(const t of s.tasks)step(a.owner,t,'assign',{assignee:a[t.role].id,dueDate:null});
+  step(a.welder,w,'start');step(a.welder,w,'complete');const before=trainingWageSummary(s,a.welder);step(a.owner,w,'return',{reason:'Проверить шов'});const returned=trainingWageSummary(s,a.owner);
+  step(a.welder,w,'start');step(a.welder,w,'complete');step(a.owner,w,'accept');try{step(a.owner,w,'accept')}catch{rejected++}
+  const welder=trainingWageSummary(s,a.welder),painterBefore=trainingWageSummary(s,a.painter);step(a.painter,p,'start');step(a.painter,p,'complete');step(a.owner,p,'accept');step(a.installer,i,'start');step(a.installer,i,'complete');step(a.owner,i,'accept');
+  const owner=trainingWageSummary(s,a.owner),painter=trainingWageSummary(s,a.painter),installer=trainingWageSummary(s,a.installer),restored=trainingWageSummary(restoreTrainingRoute(s),a.owner);try{trainingWageSummary(s,{id:'unknown',role:'welder'})}catch{rejected++}
+  return {before,returned,welder,painterBefore,owner,painter,installer,restored,rejected,release:s.canReleaseProduction};
+ });
+ expect(result.before.entries).toEqual([]);expect(result.returned.entries).toEqual([]);expect(result.painterBefore.entries).toEqual([]);
+ expect(result.welder).toMatchObject({accruedKop:11100,paidKop:null,canAffectRealPayroll:false,entries:[{employeeRole:'welder',status:'accrued'}]});
+ expect(result.painter).toMatchObject({accruedKop:22200,entries:[{employeeRole:'painter'}]});expect(result.installer).toMatchObject({accruedKop:33300,entries:[{employeeRole:'installer'}]});
+ expect(result.owner.accruedKop).toBe(66600);expect(result.owner.entries).toHaveLength(3);expect(result.owner).toEqual(result.restored);expect(result.rejected).toBe(2);expect(result.release).toBe(false);
+});
+
 test('training store restores event history, serializes competing transitions and isolates owners',async({page})=>{
  await login(page,'admin');
  const result=await page.evaluate(async()=>{
@@ -2819,6 +2838,7 @@ test('owner training shop floor assigns, rejects, accepts and restores tasks off
   await action(w,'start').click();await action(w,'complete').click();await action(w,'accept').click();await expect(w).toHaveAttribute('data-production-state','accepted');
   await expect(action(p,'start')).toBeEnabled();await board.locator('[data-production-close]').click();await home.locator('[data-v2-action="factory"]').click();await expect(w).toHaveAttribute('data-production-state','accepted');await expect(action(p,'start')).toBeEnabled();
   await expect(board).toContainText('реальные задания заблокированы');
+  await expect(board.locator('[data-production-wage-entry]')).toHaveCount(1);await board.locator('[data-production-role]').selectOption('painter');await expect(board.locator('[data-production-wage-entry]')).toHaveCount(0);await board.locator('[data-production-role]').selectOption('welder');await expect(board.locator('[data-production-wages]')).toContainText('Моя зарплата · учебная');await expect(board.locator('[data-production-wage-entry]')).toHaveCount(1);await board.locator('[data-production-role]').selectOption('owner');
   await board.locator('[data-production-history] > summary').click();
   const history=board.locator('[data-production-history]');await expect(history).toContainText('Изготовление · Вернуть на доработку');await expect(history).toContainText('Причина: Учебная доработка');await expect(history).toContainText('Покраска · Назначить');await expect(history).toContainText('Мелеуз, UTC+5');
  }finally{await context.setOffline(false)}

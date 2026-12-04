@@ -1,5 +1,5 @@
 import {orderIdentityLabels} from './v2-order-draft.js';
-import {TRAINING_ACTORS,visibleTrainingTasks,blockedOrderQueue,trainingActionHistory} from './v2-production-training.js';
+import {TRAINING_ACTORS,visibleTrainingTasks,blockedOrderQueue,trainingActionHistory,trainingWageSummary} from './v2-production-training.js';
 const eventTime=new Intl.DateTimeFormat('ru-RU',{timeZone:'Asia/Yekaterinburg',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
 const roles={owner:'Руководитель',welder:'Сварщик',painter:'Маляр',installer:'Монтажник'};
 const states={waiting:'Ожидает назначения',assigned:'Назначено',working:'В работе',completed:'На приёмке',accepted:'Принято',blocked:'Остановлено'};
@@ -54,6 +54,14 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
   if(!state){add(body,'p','Учебных заданий пока нет.');return}
   add(body,'p',scenarios[state.scenario]);
   const tasks=visibleTrainingTasks(state,TRAINING_ACTORS[role]);
+  const pay=trainingWageSummary(state,TRAINING_ACTORS[role]),wages=add(body,'section');wages.className='kd-v2-card';wages.dataset.productionWages='';
+  const money=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n/100);
+  add(wages,'h3',role==='owner'?'Начисления сотрудников · учебные':'Моя зарплата · учебная');
+  add(wages,'small','Вымышленные расценки, не реальные зарплаты и не выплаты.');
+  add(wages,'strong',money(pay.accruedKop)).dataset.productionWageTotal='';
+  if(!pay.entries.length)add(wages,'p','Нет принятых операций для начисления.');
+  for(const entry of pay.entries){const line=add(wages,'p',entry.taskTitle+(role==='owner'?' · '+roles[entry.employeeRole]:'')+' · '+money(entry.amountKop)+' · '+eventTime.format(new Date(entry.acceptedAt)));line.dataset.productionWageEntry=entry.taskId}
+  add(wages,'p','Фактические выплаты: нет данных.');
   if(!tasks.length)add(body,'p','Нет назначенных вам учебных заданий.');
   if(role==='owner'){
    const counts=add(body,'div');counts.className='kd-v2-grid two';
