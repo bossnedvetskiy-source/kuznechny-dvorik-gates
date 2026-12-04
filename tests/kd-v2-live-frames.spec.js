@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 // Independent published-site smoke audit: exact approved source, no server writes.
 const base='https://bossnedvetskiy-source.github.io/kuznechny-dvorik-gates/kd-v2/';
-const expected='285aac3da32fdca553fb287b05292fb397e99ef9';
+const expected='481248580802ce92a6bd743783a8967261c7d40d';
 test.use({viewport:{width:390,height:844},serviceWorkers:'block'});
 test('published DEV: frame placement, validation, mobile action and local save/restore',async({page,request},testInfo)=>{
  test.setTimeout(120000);

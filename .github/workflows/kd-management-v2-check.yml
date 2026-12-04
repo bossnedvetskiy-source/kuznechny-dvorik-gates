@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   baseline:
-    if: github.ref == 'refs/heads/feature/kd-management-v2' && !contains(github.event.head_commit.message || '', '[live-role-audit]')
+    if: github.ref == 'refs/heads/feature/kd-management-v2' && !contains(github.event.head_commit.message || '', '[live-role-audit]') && !contains(github.event.head_commit.message || '', '[live-flow-audit]')
     # Playwright 1.55 does not support ubuntu26.04-x64.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -264,7 +264,7 @@ jobs:
   # Explicit published-site audit. Not a release regression and no deployment.
   live-role-audit:
     name: Published DEV role acceptance (diagnostic only)
-    if: github.ref == 'refs/heads/feature/kd-management-v2' && github.event_name == 'push' && contains(github.event.head_commit.message, '[live-role-audit]')
+    if: github.ref == 'refs/heads/feature/kd-management-v2' && github.event_name == 'push' && (contains(github.event.head_commit.message, '[live-role-audit]') || contains(github.event.head_commit.message, '[live-flow-audit]'))
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     permissions:
@@ -282,7 +282,11 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
       - run: npx playwright install --with-deps chromium
       - name: Run exact published marker and visible role paths
+        if: contains(github.event.head_commit.message, '[live-role-audit]')
         run: npx playwright test tests/kd-v2-live-crm.spec.js --workers=1 --retries=0
+      - name: Run final published order, geometry, procurement and offline paths
+        if: contains(github.event.head_commit.message, '[live-flow-audit]')
+        run: npx playwright test tests/kd-v2-live-frames.spec.js tests/kd-v2-live-numbering.spec.js tests/kd-v2-live-flow.spec.js --workers=1 --retries=0
       - name: Save synthetic acceptance screenshots and traces
         if: always()
         uses: actions/upload-artifact@v4

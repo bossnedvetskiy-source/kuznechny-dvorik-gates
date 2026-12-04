@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test';
 const base='https://bossnedvetskiy-source.github.io/kuznechny-dvorik-gates/kd-v2/';
-const expected='2995c30d569ed17e2ba828aa410791ef716037d5';
+const expected='481248580802ce92a6bd743783a8967261c7d40d';
 // A fresh synthetic browser context; no real accounts or external API writes.
 // Deliberately no service worker in this diagnostic to distinguish UI from old cached assets.
 test.use({viewport:{width:390,height:844},serviceWorkers:'block'});
