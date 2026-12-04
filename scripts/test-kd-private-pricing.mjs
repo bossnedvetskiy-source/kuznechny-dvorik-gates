@@ -210,3 +210,31 @@ assert.throws(()=>projectForgedCoreMaterials({...forgedCard,gate:{...forgedCard.
 assert.throws(()=>projectForgedCoreMaterials({...forgedCard,gate:{...forgedCard.gate,parts:[{code:'tube-40x25x2',label:'Профиль A',lengthMm:5998,count:1}]}}));
 assert.throws(()=>projectForgedCoreMaterials({...forgedCard,wicket:{...forgedCard.wicket,decor:[{code:'tube-40x25x2',label:'Элемент',count:1}]}}));
 console.log('Forged core: shared kerf-aware FFD, gate/wicket/set, series, no price or production release passed');
+
+
+// Exercise the exact catalogue identity using invented source data only.
+const {ART_GATE_CATALOG}=await import('../surveyor-app/v2-art-gates.js');
+const {projectForgedImportedArticle}=await import('./kd-private-pricing.mjs');
+const sourceRef={materialCandidates:[{candidateMaterialCode:'test-tube',unit:'metre',legacyQuantity:2.5,flags:['legacyGeometryNotApproved']},{candidateMaterialCode:'test-decor',unit:'piece',legacyQuantity:1.5,flags:['fractionalPieceCount']}],historicalCoreLineSubtotalRub:123456};
+const transfer={schema:'kd-forged-private-transfer-v2',status:'privateDraft',articles:ART_GATE_CATALOG.map(({article})=>({version:1,article,revision:'synthetic-import-17С',status:'needsVerification',geometryStatus:'legacyWorkbookReference',gateReference:sourceRef,wicketReference:sourceRef}))};
+transfer.articles[0]={...forgedCard,article:ART_GATE_CATALOG[0].article};
+for(const {article} of ART_GATE_CATALOG){
+ for(const product of ['set','gate','wicket']){
+  const p=projectForgedImportedArticle(transfer,{article,product,quantity:2});
+  assert.equal(p.article,article);assert.equal(p.canQuote,false);assert.equal(p.canReleaseProduction,false);
+  if(p.status==='legacyReference'){
+   assert.equal(p.cuts,null);assert.equal(p.forgeMm,null);
+   assert.equal(p.rows.length,1);assert.equal(p.rows[0].used,product==='set'?10:5);
+   assert.equal(p.rows[0].buy,null);assert.equal(p.rows[0].referenceOnly,true);
+   assert(p.unresolved.some(x=>x.reason==='invalidOrFractionalQuantity'));
+   assert(!JSON.stringify(p).includes('123456'));
+  }
+ }
+}
+assert.equal(projectForgedCoreMaterials({...forgedCard,article:'Арт.9-3'}).article,'Арт.9-3');
+assert.equal(projectForgedCoreMaterials({...forgedCard,article:'Арт.22-2'}).article,'Арт.22-2');
+assert.throws(()=>projectForgedImportedArticle({...transfer,articles:transfer.articles.slice(1)},{article:transfer.articles[1].article}));
+assert.throws(()=>projectForgedImportedArticle({...transfer,articles:[...transfer.articles,transfer.articles[0]]},{article:transfer.articles[0].article}));
+assert.throws(()=>projectForgedImportedArticle(transfer,{article:'Арт.999'}));
+assert.throws(()=>projectForgedImportedArticle(transfer,{article:transfer.articles[0].article,paint:true}));
+console.log('Full forged catalogue transfer: exact identity, 38 x 3 variants, incomplete reference locks passed');

@@ -1,6 +1,7 @@
 // Private-runtime preparation only. Not a deployed endpoint, not auth.
 // The caller is responsible for authorization, approved tariff storage and revision lookup.
 // This module contains no real rates and must not receive them in a browser.
+import {ART_GATE_CATALOG} from '../surveyor-app/v2-art-gates.js';
 import {packStock} from '../surveyor-app/simple-gate-engine.js';
 import {swingFramePlan} from '../surveyor-app/v2-swing-frame.js';
 import {makeSwingQuote} from '../surveyor-app/simple-gate-quote.js';
@@ -47,7 +48,7 @@ export function projectForgedCoreMaterials(card,request={}){
  const code=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,80}$/.test(v);
  const label=v=>typeof v==='string'&&v.trim().length>0&&v.length<=160;
  const positive=(v,max)=>Number.isSafeInteger(v)&&v>0&&v<=max;
- if(!card||card.version!==1||card.status!=='draft'||!code(card.revision)||!/^Арт\.[0-9]+[А-ЯA-Z]?$/u.test(card.article)||!['standardReference','approximateVerticals'].includes(card.geometryStatus))throw Error('Нет проверяемой версии карточки');
+ if(!card||card.version!==1||card.status!=='draft'||!code(card.revision)||!/^Арт\.[0-9]+(?:-[0-9]+|[А-ЯA-Z])?$/u.test(card.article)||!['standardReference','approximateVerticals'].includes(card.geometryStatus))throw Error('Нет проверяемой версии карточки');
  if(!['set','gate','wicket'].includes(product)||!positive(quantity,100)||Object.keys(request).some(k=>!['product','quantity'].includes(k)))throw Error('Проверьте изделие и количество; дополнительные операции пока не подключены');
  const dimensions=Object.fromEntries(['leafMm','wicketMm','heightMm'].map(k=>[k,card.dimensions?.[k]]));
  if(!Object.values(dimensions).every(v=>positive(v,6000)))throw Error('Проверьте размеры заготовок');
@@ -86,4 +87,40 @@ export function projectForgedCoreMaterials(card,request={}){
  }
  for(const [key,d] of decor)rows.push({key,label:d.label,unit:'шт.',used:d.count,buy:d.count,referenceOnly:false});
  return {version:1,kind:'artGate',status:'scenario',article:card.article,cardRevision:card.revision,geometryStatus:card.geometryStatus,product,quantity,dimensions,forgeMm,rows,cuts,canQuote:false,canIssue:false,canReleaseProduction:false};
+}
+
+
+// Private source index. Legacy quantities are references, never a quote or cut list.
+export function projectForgedImportedArticle(transfer,request={}){
+ const {article,product='set',quantity=1}=request;
+ if(!transfer||transfer.schema!=='kd-forged-private-transfer-v2'||transfer.status!=='privateDraft'||!Array.isArray(transfer.articles)||!['set','gate','wicket'].includes(product)||!Number.isSafeInteger(quantity)||quantity<1||quantity>100||Object.keys(request).some(k=>!['article','product','quantity'].includes(k)))throw Error('Проверьте источник и параметры');
+ const expected=new Set(ART_GATE_CATALOG.map(a=>a.article));
+ const index=new Map();
+ for(const card of transfer.articles){
+  if(!card||!expected.has(card.article)||index.has(card.article)||!['draft','needsVerification'].includes(card.status))throw Error('Несовпадение базы артикулов');
+  index.set(card.article,card);
+ }
+ if(index.size!==expected.size||!index.has(article))throw Error('Неполная база артикулов');
+ const card=index.get(article);
+ if(card.status==='draft')return projectForgedCoreMaterials(card,{product,quantity});
+ if(card.version!==1||card.geometryStatus!=='legacyWorkbookReference'||typeof card.revision!=='string'||!/^[a-zA-Z0-9_А-Я-]{1,100}$/u.test(card.revision))throw Error('Неизвестный источник исходной карточки');
+ const selected=product==='set'?['gate','wicket']:[product],groups=new Map(),unresolved=[];
+ for(const side of selected){
+  const ref=card[side+'Reference'];
+  if(!ref||!Array.isArray(ref.materialCandidates)||ref.materialCandidates.length>500)throw Error('Нет исходных данных изделия');
+  const seen=new Set();
+  for(const row of ref.materialCandidates){
+   if(!row||typeof row.candidateMaterialCode!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(row.candidateMaterialCode)||!['metre','piece'].includes(row.unit)||!Array.isArray(row.flags)||!row.flags.every(f=>typeof f==='string'&&/^[a-zA-Z]{1,80}$/.test(f)))throw Error('Некорректная исходная строка');
+   const key=row.candidateMaterialCode+'-'+row.unit;
+   if(seen.has(key))throw Error('Дублирование исходной строки');
+   seen.add(key);
+   const v=row.legacyQuantity;
+   if(!Number.isFinite(v)||v<0||row.unit==='piece'&&!Number.isSafeInteger(v)||v*quantity>100000000){unresolved.push({side,key,reason:'invalidOrFractionalQuantity'});continue}
+   if(v===0)continue;
+   const g=groups.get(key)??{key,label:row.candidateMaterialCode+' · исходная ведомость',unit:row.unit==='metre'?'м':'шт.',used:0,buy:null,referenceOnly:true};
+   g.used+=v*quantity;groups.set(key,g);
+   if(row.flags.length)unresolved.push({side,key,reason:'sourceRequiresVerification'});
+  }
+ }
+ return {version:1,kind:'artGate',status:'legacyReference',article,cardRevision:card.revision,geometryStatus:card.geometryStatus,product,quantity,rows:[...groups.values()],unresolved,forgeMm:null,cuts:null,canQuote:false,canIssue:false,canReleaseProduction:false};
 }
