@@ -165,6 +165,26 @@ function renderSwingDimensionSheet(root,modelSource){
     if(model.serialGeometry)note.textContent='Согласованная схема конструкции, размеры в мм. Допуски и полный раскрой ещё не проверены. НЕ ДЛЯ ПРОИЗВОДСТВА.';
     if(model.builtInPlacement)note.textContent=model.builtInPlacement.topology?'Калитка на всю высоту: верх и порог — трубы створки; три независимые зоны 20×20. Стойки и полотно 60×40×2; размеры и зазоры не рассчитаны. Не для производства.':'Предварительное положение калитки. Высота, порог, стойки и зазоры узла требуют подтверждения. Не для производства.';
     root.append(note);
+    if(model.builtInPlacement){
+      const p=model.builtInPlacement,block=document.createElement('section');block.dataset.builtInDimensions='';
+      const heading=document.createElement('p');heading.textContent='Створка '+p.leafIndex+' · горизонтальная привязка запрошенной зоны, мм';block.append(heading);
+      const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+      svg.setAttribute('viewBox','0 0 360 52');svg.setAttribute('role','img');svg.setAttribute('aria-label','Три горизонтальных отрезка запрошенной зоны, не размеры деталей');svg.style.cssText='display:block;width:100%;height:auto;background:white';
+      const add=(tag,attrs,txt)=>{const n=document.createElementNS(svg.namespaceURI,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));if(txt!==undefined)n.textContent=txt;svg.append(n)};
+      const scale=320/p.leafWidthMm,values=[p.leftMm,p.requestedWidthMm,p.rightMm];let x=20;
+      for(const [i,n] of values.entries()){
+        const w=n*scale;add('rect',{x,y:12,width:w,height:20,fill:i===1?'#e7c89e':'#f1f5f9',stroke:'#334155','stroke-width':1,'data-zone-segment':i,'data-mm':n});
+        if(w>=20)add('text',{x:x+w/2,y:26,'font-size':11,'text-anchor':'middle',fill:'#000'},String(i+1));
+        x+=w;
+      }
+      add('text',{x:180,y:46,'font-size':11,'text-anchor':'middle',fill:'#000'},'Створка: '+String(p.leafWidthMm)+' мм');block.append(svg);
+      const fmt=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1}).format(n);
+      for(const [i,label] of ['1. От левого края','2. Ширина зоны','3. До правого края'].entries()){
+        const row=document.createElement('div');row.className='kd-product-row';row.dataset.builtInDimension=String(i);
+        const span=document.createElement('span');span.textContent=label;const b=document.createElement('b');b.textContent=fmt(values[i])+' мм';row.append(span,b);block.append(row);
+      }
+      const msg=document.createElement('p');msg.className='kd-v2-note';msg.textContent='Запрошенная высота: '+fmt(p.requestedHeightMm)+' мм. '+(p.topology?'Вариант на всю высоту, не высота полотна.':'Вертикальное положение не определено.')+' Чистый проём и размеры деталей пока не утверждены.';block.append(msg);root.append(block);
+    }
     if(model.builtInPlacement?.topology)root.append(builtInTopologyFigure(model.builtInPlacement));
     const labels={gate:'Ворота',wicket:'Калитка',embeddedWicket:'Встроенная калитка'};
     const fmt=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1}).format(n);
@@ -258,7 +278,7 @@ function renderSwingDimensionSheet(root,modelSource){
       if(placement?.leafIndex===leaf.index){
         const a=x+placement.leftMm*scale,c=a+placement.requestedWidthMm*scale;
         node('rect',{x:a,y:y+4,width:c-a,height:h-8,fill:'#b4814222',stroke:'#986b35','stroke-dasharray':'4 3','data-built-in-zone':'','data-left-mm':placement.leftMm});
-        node('text',{x:(a+c)/2,y:y+h/2,'text-anchor':'middle','font-size':10,fill:'#334155'},'Зона калитки');
+        node('text',{x:(a+c)/2,y:y+h/2,'text-anchor':'middle','font-size':10,fill:'#334155'},'Зона по ширине');
       }
       const sg=model.serialGeometry,member=sg?.leaves[leaf.index-1];
       if(member){
@@ -342,7 +362,7 @@ export function mountSwingFrameEditor(root,{draft,onDraft,onBack,onReset,onQuote
     '<div class="kd-product-grid" data-swing-wicket>'+num('wicketWidthMm','Проём калитки, мм')+num('wicketHeightMm','Высота калитки, мм')+'</div><div class="kd-product-grid" data-built-in-controls hidden>'+
     '<label><span>Створка (вид спереди)</span><select data-swing-field="wicketSide"><option value="left">Левая</option><option value="right">Правая</option></select></label>'+
     '<label><span>Положение калитки</span><select data-swing-field="wicketPositionMode"><option value="center">По центру</option><option value="manual">Со смещением</option></select></label>'+
-    num('wicketOffsetMm','От наружного края со стороны петель, мм')+'</div><details data-swing-advanced><summary>Профиль и зазоры</summary><div class="kd-product-grid">'+
+    num('wicketOffsetMm','От наружного края со стороны петель, мм')+'</div><div data-built-in-full-height-choice hidden><p class="kd-v2-note" data-built-in-full-height-note></p><button type="button" class="kd-v2-action" data-built-in-full-height>Выбрать 60×40×2 · на всю высоту</button></div><details data-swing-advanced><summary>Профиль и зазоры</summary><div class="kd-product-grid">'+
     '<label><span>Основной профиль</span><select data-swing-field="profile"><option value="40x20x2">40×20×2</option><option value="40x25x2">40×25×2</option><option value="40x40x2">40×40×2</option><option value="60x40x2">60×40×2</option></select></label>'+
     '<label><span>Схема диагонали</span><select data-swing-field="diagonal"><option value="40x25x2">По Excel / основной профиль</option><option value="25x25x1.5">25×25×1,5 (предварительно)</option></select></label>'+
     '</div></details><details data-swing-live-details><summary>Размерный чертёж · 2D / 3D</summary><div data-swing-live-sheet></div></details></div>'+
@@ -387,6 +407,12 @@ export function mountSwingFrameEditor(root,{draft,onDraft,onBack,onReset,onQuote
     root.querySelector('[data-swing-wicket-type]').hidden=!complete||state.gapMode===SWING_RECEIVER_MODE;
     root.querySelector('[data-built-in-controls]').hidden=!serial||!built;
     root.querySelector('[data-swing-placement-notice]').hidden=!built||serial;
+    const fullChoice=root.querySelector('[data-built-in-full-height-choice]'),fullButton=root.querySelector('[data-built-in-full-height]');
+    const eligibleFull=serial&&built&&['sheet','single','chess'].includes(state.purpose);
+    fullChoice.hidden=!eligibleFull||Boolean(p.builtInPlacement?.topology);
+    fullButton.textContent=state.profile==='60x40x2'?'Калитка на всю высоту':'Выбрать 60×40×2 · на всю высоту';
+    fullButton.disabled=!int(state.gateHeightMm)||Number(state.gateHeightMm)<=80;
+    root.querySelector('[data-built-in-full-height-note]').textContent='Согласована принципиальная схема на всю высоту для 60×40×2 с рамкой 20×20×1,5. Точные зазоры и высота полотна пока не утверждены.';
     root.querySelector('[data-swing-field="wicketOffsetMm"]').closest('label').hidden=state.wicketPositionMode!=='manual';
     const widthLabel=root.querySelector('[data-swing-field="wicketWidthMm"]').closest('label').querySelector('span');
     widthLabel.textContent=serial&&built?'Запрошенная ширина калитки, м':'Проём калитки, м';
@@ -482,6 +508,14 @@ export function mountSwingFrameEditor(root,{draft,onDraft,onBack,onReset,onQuote
     }
 if(state.sheetSpec&&state.sheetSpec.material!==sheetMaterialFor('frames',state))delete state.sheetSpec;refreshSheetSpec();    onDraft?.({...state});show();
   });
+  root.querySelector('[data-built-in-full-height]').onclick=()=>{
+    if(state.gapMode!==SERIAL_SWING_CONSTRUCTION_VERSION||state.wicketType!=='builtIn'||!['sheet','single','chess'].includes(state.purpose)||!int(state.gateHeightMm)||Number(state.gateHeightMm)<=80)return;
+    // Explicit user action; retain all other draft fields.
+    clearDemo();state.profile='60x40x2';state.wicketHeightMm=state.gateHeightMm;
+    root.querySelector('[data-swing-field="profile"]').value=state.profile;
+    root.querySelector('[data-swing-field="wicketHeightMm"]').value=displayDimension('wicketHeightMm',state.wicketHeightMm,METRE_FIELDS);
+    refreshSheetSpec();onDraft?.({...state});show();
+  };
   root.querySelector('[data-swing-use-serial]').onclick=()=>{const control=root.querySelector('[data-swing-field="gapMode"]');control.value=SERIAL_SWING_CONSTRUCTION_VERSION;control.dispatchEvent(new Event('input',{bubbles:true}));root.querySelector('[data-swing-field="wicketSide"]').focus()};
   root.querySelector('[data-swing-back]').onclick=()=>onBack?.();
   root.querySelector('[data-swing-reset]').onclick=()=>{if(window.confirm('Сбросить параметры каркаса?'))onReset?.()};

@@ -4103,6 +4103,18 @@ test('dot F01 F02: legacy wicket explicitly leads to serial position and univers
  await h.locator('[data-swing-use-serial]').click();await expect(f('gapMode')).toHaveValue('serialConstructionV2');await expect(f('wicketSide')).toBeVisible();
  await f('wicketSide').selectOption('right');await f('wicketPositionMode').selectOption('manual');await f('wicketOffsetMm').fill('0.15');
  await expect(h.locator('[data-swing-sketch] [data-built-in-preview]')).toHaveCount(1);await expect(h.locator('[data-swing-live-leaf]')).toHaveCount(2);
+ await expect(h.locator('[data-built-in-full-height]')).toBeVisible();
+ await expect(f('profile')).toHaveValue('40x25x2');await expect(f('wicketHeightMm')).toHaveValue('1.73');
+ await h.locator('[data-built-in-full-height]').click();
+ await expect(f('profile')).toHaveValue('60x40x2');await expect(f('wicketHeightMm')).toHaveValue('1.93');await expect(f('wicketOffsetMm')).toHaveValue('0.15');await expect(f('wicketSide')).toHaveValue('right');
+ await expect(h.locator('[data-built-in-full-height]')).toBeHidden();
+ await h.locator('[data-swing-live-details]>summary').click();
+ const dim=h.locator('[data-built-in-dimensions]');await expect(dim).toBeVisible();
+ const chain=()=>dim.locator('[data-zone-segment]').evaluateAll(els=>els.map(e=>Number(e.dataset.mm)));
+ expect(await chain()).toEqual([680,1080,150]);
+ await expect(h.locator('[data-built-in-topology] [data-independent-middle]')).toHaveCount(3);
+ await f('wicketSide').selectOption('left');expect(await chain()).toEqual([150,1080,680]);
+ await f('wicketHeightMm').fill('1.6');await expect(h.locator('[data-built-in-topology]')).toHaveCount(0);await expect(dim).toContainText('Вертикальное положение не определено');
  await f('wicketType').selectOption('separate');await expect(f('purpose')).toBeVisible();await f('purpose').selectOption('universal');await expect(f('profile')).toHaveValue('40x20x2');await expect(f('includeReceivers')).not.toBeChecked();
 });
 test('dot F04: incomplete contact pair shows inline focused error and saves once when fixed',async({page})=>{
