@@ -187,3 +187,26 @@ assert.equal(allConnected.estimate.rows.find(x=>x.id==='sliding').quote.model,'s
 assert.equal(allConnected.estimate.totalRub,null);
 assert.equal(allConnected.estimate.canReleaseProduction,false);
 console.log('Sliding: 48 legacy parity scenarios, strict rate inputs and complete seven-category dispatcher passed');
+
+
+// Synthetic quantity fixture only. Real transfer cards and rates remain private.
+const {projectForgedCoreMaterials}=await import('./kd-private-pricing.mjs');
+const forgedCard={version:1,article:'Арт.999',revision:'synthetic-forged-v1',status:'draft',geometryStatus:'standardReference',dimensions:{leafMm:1500,wicketMm:900,heightMm:1700},
+ gate:{parts:[{code:'tube-40x25x2',label:'Профиль A',lengthMm:2998,count:1},{code:'tube-15x15x1_5',label:'Профиль B',lengthMm:700,count:2}],decor:[{code:'decor-test',label:'Элемент',count:2}],forgeMm:1400},
+ wicket:{parts:[{code:'tube-40x25x2',label:'Профиль A',lengthMm:2998,count:1},{code:'tube-15x15x1_5',label:'Профиль B',lengthMm:700,count:1}],decor:[{code:'decor-test',label:'Элемент',count:1}],forgeMm:700},
+ historicalModel:{wageRub:123456,secretMarker:'DO_NOT_EXPORT'}};
+const fg=projectForgedCoreMaterials(forgedCard),fo=projectForgedCoreMaterials(forgedCard,{product:'gate'}),fw=projectForgedCoreMaterials(forgedCard,{product:'wicket'});
+assert.equal(fg.cuts.find(c=>c.key==='tube-40x25x2').stockCount,2); // 2*(2998+3.5)>6000.
+assert.equal(fg.forgeMm,fo.forgeMm+fw.forgeMm);
+assert.equal(fg.rows.find(r=>r.key==='decor-test').buy,3);
+assert.equal(fg.rows.find(r=>r.key==='tube-15x15x1_5').buy,6);
+assert.equal(projectForgedCoreMaterials(forgedCard,{quantity:5}).forgeMm,10500);
+for(const c of fg.cuts){assert.equal(c.blankMm+c.kerfMm+c.remainderMm,c.stockCount*6000);assert(c.bins.every(b=>b.remainingMm>=0))}
+assert(!JSON.stringify(fg).includes('DO_NOT_EXPORT'));assert(!JSON.stringify(fg).includes('wageRub'));
+assert.equal(fg.canQuote,false);assert.equal(fg.canIssue,false);assert.equal(fg.canReleaseProduction,false);
+for(const patch of [{quantity:0},{quantity:101},{product:'unknown'},{paint:true}])assert.throws(()=>projectForgedCoreMaterials(forgedCard,patch));
+assert.throws(()=>projectForgedCoreMaterials({...forgedCard,status:'approved'}));
+assert.throws(()=>projectForgedCoreMaterials({...forgedCard,gate:{...forgedCard.gate,forgeMm:1401}}));
+assert.throws(()=>projectForgedCoreMaterials({...forgedCard,gate:{...forgedCard.gate,parts:[{code:'tube-40x25x2',label:'Профиль A',lengthMm:5998,count:1}]}}));
+assert.throws(()=>projectForgedCoreMaterials({...forgedCard,wicket:{...forgedCard.wicket,decor:[{code:'tube-40x25x2',label:'Элемент',count:1}]}}));
+console.log('Forged core: shared kerf-aware FFD, gate/wicket/set, series, no price or production release passed');
