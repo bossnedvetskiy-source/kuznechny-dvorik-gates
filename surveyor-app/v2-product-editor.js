@@ -1,3 +1,4 @@
+import {mountSheetSpecFields,sheetMaterialFor} from './v2-sheet-spec.js';
 import {formatMetres,parseMetres,dimensionInputAttrs,displayDimension,readDimension,measuredMetres,measuredSize} from './v2-dimension-units.js';
 const METRE_FIELDS=["widthMm","heightMm","builtInWidthMm","builtInOffsetMm","rollbackFreeMm"];
 // Stage 2 foundation: local customer quote only. No owner cost or wage data.
@@ -217,13 +218,14 @@ export function mountProductEditor(root,{onBack,onLegacy,draft,onDraft,onReset,l
     root.querySelector('[data-product-confirm]').disabled=q.total===null||saving;
     root.querySelector('[data-product-rows]').innerHTML=q.rows.map(([name,v])=>'<div class="kd-product-row"><span>'+esc(name)+'</span><b>'+money(v)+'</b></div>').join('');
   }
+ const refreshSheetSpec=mountSheetSpecFields(root,{kind:'sliding',state,onChange:()=>onDraft?.({...state})});
   root.addEventListener('input',e=>{
     const el=e.target,key=el.dataset.productField;if(!Object.hasOwn(SLIDING_DEFAULTS,key))return;
     const next=el.type==='checkbox'?el.checked:readDimension(key,el.value,METRE_FIELDS);
     if(key==='rollbackSide'&&next!==state.rollbackSide){state.rollbackFreeMm='';root.querySelector('[data-product-field="rollbackFreeMm"]').value=''}
     state[key]=next;
     if(key==='frame'&&state.frame==='jalousie')state.fill=false;
-    onDraft?.({...state});
+if(state.sheetSpec&&state.sheetSpec.material!==sheetMaterialFor('sliding',state))delete state.sheetSpec;refreshSheetSpec();    onDraft?.({...state});
     render();
   });
   const targets=root.querySelector('[data-product-targets]'),target=root.querySelector('[data-product-target]'),status=root.querySelector('[data-product-save-status]');

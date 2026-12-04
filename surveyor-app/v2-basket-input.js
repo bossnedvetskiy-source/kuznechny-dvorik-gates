@@ -27,7 +27,10 @@ export function normalizeBasketDraft(kind,input){
  if(kind==='artGates'){
   if(!plain(input)||typeof input.article!=='string')throw Error('Выберите артикул');
   const {article,installation,posts,...dimensions}=artGateRequest(input.article,fields(input.dimensions,ART_GATE_STANDARD),fields(input.options,{installation:false,posts:false}));
-  return {article,dimensions,options:{installation,posts}};
+  const out={article,dimensions,options:{installation,posts}};
+  if(input.fill!==undefined&&input.fill!=='unknown'){if(!['sheet','open','other'].includes(input.fill))throw Error('Уточните заполнение');out.fill=input.fill}
+  const spec=normalizeSheetSpec(input.sheetSpec,sheetMaterialFor(kind,out));if(spec)out.sheetSpec=spec;
+  return out;
  }
  if(kind==='pickets'){
   const sides={},corners={};
@@ -51,7 +54,9 @@ export function recoveryDraft(kind,source){
  if(!plain(source)||!PRODUCT_TYPES.some(p=>p.id===kind))throw Error('Некорректный черновик');
  if(kind==='artGates'){
   if(!ART_GATE_CATALOG.some(x=>x.article===source.article))throw Error('Выберите артикул');
-  return {article:source.article,dimensions:fields(source.dimensions,ART_GATE_STANDARD),options:fields(source.options,{installation:false,posts:false})};
+  const out={article:source.article,dimensions:fields(source.dimensions,ART_GATE_STANDARD),options:fields(source.options,{installation:false,posts:false})};
+  if(['sheet','open','other'].includes(source.fill))out.fill=source.fill;
+  const spec=normalizeSheetSpec(source.sheetSpec,sheetMaterialFor(kind,out),{recovery:true});if(spec)out.sheetSpec=spec;return out;
  }
  // Picket normalization only filters known sides/fields; no geometry is approved.
  if(kind==='pickets')return normalizeBasketDraft(kind,source);

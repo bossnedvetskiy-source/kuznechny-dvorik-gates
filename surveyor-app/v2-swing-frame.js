@@ -1,3 +1,4 @@
+import {mountSheetSpecFields,sheetMaterialFor} from './v2-sheet-spec.js';
 import {formatMetres,parseMetres,dimensionInputAttrs,displayDimension,readDimension} from './v2-dimension-units.js';
 const METRE_FIELDS=["gateWidthMm","gateHeightMm","wicketWidthMm","wicketHeightMm","wicketOffsetMm"];
 import {simpleGateGeometry,simpleGateFill,simpleGateExtras,SWING_RECEIVER_MODE,SERIAL_SWING_CONSTRUCTION_VERSION,serialSwingNominalGeometry,serialSwingCutRegister,serialSwingInnerCutPreview,serialBuiltInWicketPlacement,serialBuiltInKnownRegister,serialSwingConstruction,swingReceiverDimensions} from './simple-gate-engine.js';
@@ -458,6 +459,7 @@ export function mountSwingFrameEditor(root,{draft,onDraft,onBack,onReset,onQuote
     try{await onSave(p.quoteInput)}catch(error){demoResult.textContent=error.message}
     finally{demoBusy=false;demoSave.disabled=false;demoButton.disabled=state.gapMode===SWING_RECEIVER_MODE||state.gapMode===SERIAL_SWING_CONSTRUCTION_VERSION}
   };
+ const refreshSheetSpec=mountSheetSpecFields(root,{kind:'frames',state,onChange:()=>onDraft?.({...state})});
   root.addEventListener('input',e=>{
     const el=e.target,k=el.dataset.swingField;if(!Object.hasOwn(SWING_DEFAULTS,k))return;
     clearDemo();
@@ -476,7 +478,7 @@ export function mountSwingFrameEditor(root,{draft,onDraft,onBack,onReset,onQuote
       if((state.wicketType==='builtIn'&& !['none','builtIn'].includes(state.installation))||(state.wicketType!=='builtIn'&&state.installation==='builtIn')){state.installation='none';root.querySelector('[data-swing-field="installation"]').value='none'}
       if(state.wicketType==='builtIn'){state.wicketPosition='adjacent';root.querySelector('[data-swing-field="wicketPosition"]').value='adjacent'}
     }
-    onDraft?.({...state});show();
+if(state.sheetSpec&&state.sheetSpec.material!==sheetMaterialFor('frames',state))delete state.sheetSpec;refreshSheetSpec();    onDraft?.({...state});show();
   });
   root.querySelector('[data-swing-back]').onclick=()=>onBack?.();
   root.querySelector('[data-swing-reset]').onclick=()=>{if(window.confirm('Сбросить параметры каркаса?'))onReset?.()};

@@ -121,7 +121,8 @@ export function preliminarySheetProcurement(items){
      for(const k of sizes)if(counts[k]>0)add('roof-poly-'+k,'polycarbonate',{lengthMm:k*1000,widthMm:roof.fullWidthMm,quantity:counts[k],cutLengthMm:roof.arcMm},['Проверить наличие типоразмеров и раскрой']);
     }else throw Error('Уточнить кровлю');
    }else if(kind==='artGates'){
-    add('gate-fill',null,{},['Нет утверждённой спецификации артикула']);
+    if(d.fill==='sheet')add('gate-fill','profileSheet',{},['Нет утверждённой закупочной раскладки артикула']);
+    else if(d.fill!=='open')add('gate-fill',null,{},['Нет утверждённой спецификации артикула']);
    }else if(kind==='artFences'&&d.fill==='sheet'||kind==='frames'&&d.fill==='sheet'||kind==='sliding'&&d.fill===true&&d.frame==='prof'){
     add('gate-fence-fill','profileSheet',{},['Нет проверенной закупочной раскладки заполнения']);
    }

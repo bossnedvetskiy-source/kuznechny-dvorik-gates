@@ -1,6 +1,8 @@
 // Optional customer-selected draft specifications. No inferred supplier norms.
 export function sheetMaterialFor(kind,d){
  if(kind==='profileFence')return 'profileSheet';
+ if(kind==='frames'||kind==='artFences'||kind==='artGates')return d?.fill==='sheet'?'profileSheet':null;
+ if(kind==='sliding')return d?.fill===true&&d.frame==='prof'?'profileSheet':null;
  if(kind==='canopy')return d?.coverage==='Профнастил'?'profileSheet':d?.coverage==='Поликарбонат'?'polycarbonate':null;
  return null;
 }
@@ -31,7 +33,9 @@ export function normalizeSheetSpec(raw,material,{recovery=false}={}){
 // One small field group; keep separate from structural dimension controls.
 export function mountSheetSpecFields(root,{kind,state,onChange}){
  const section=document.createElement('section');section.className='kd-v2-card';section.dataset.sheetSpecFields='';
- const anchor=root.querySelector(kind==='canopy'?'[data-canopy-errors]':'[data-profile-errors]');
+ const selectors={canopy:'[data-canopy-errors]',profileFence:'[data-profile-errors]',frames:'[data-swing-errors]',sliding:'[data-product-errors]',artFences:'[data-art-fence-errors]',artGates:'[data-art-price]'};
+ const anchor=root.querySelector(selectors[kind]);
+ if(!anchor)throw Error('Раздел характеристик листов недоступен');
  anchor.before(section);
  const fields={color:'Цвет / код / образец',thicknessMm:'Толщина, мм',profile:'Профиль',coating:'Покрытие / сторонность',polyType:'Тип поликарбоната'};
  let active=null,inputs=new Map();

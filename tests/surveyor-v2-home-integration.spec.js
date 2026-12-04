@@ -3372,3 +3372,17 @@ test('optional sheet specification survives normalization and stays bound to its
  expect(r.rows.find(x=>x.itemId==='f')).toMatchObject({color:'Учебный RAL',thicknessMm:0.5,needsDetails:false,canPurchase:false});
  expect(r.rows.filter(x=>x.itemId==='r').every(x=>x.color==='Учебная бронза'&&x.polyType==='Сотовый'&&x.thicknessMm===8&&x.needsDetails===false&&!x.canPurchase)).toBe(true);
 });
+
+test('gate sheet choices are optional and never fabricate a purchase layout',async({page})=>{
+ await login(page,'admin');
+ const r=await page.evaluate(async()=>{
+  const {normalizeBasketDraft}=await import('./v2-basket-input.js'),{preliminarySheetProcurement}=await import('./v2-material-quantities.js'),{ART_GATE_CATALOG}=await import('./v2-art-gates.js');
+  const spec={material:'profileSheet',color:'Учебный цвет',thicknessMm:'0,5',profile:'Учебный',coating:'Двусторонний'},a=ART_GATE_CATALOG[0].article;
+  const art=normalizeBasketDraft('artGates',{article:a,fill:'sheet',sheetSpec:spec}),old=normalizeBasketDraft('artGates',{article:a}),open=normalizeBasketDraft('artGates',{article:a,fill:'open',sheetSpec:spec});
+  const fence=normalizeBasketDraft('artFences',{fill:'sheet',sheetSpec:spec}),frames=normalizeBasketDraft('frames',{fill:'none',sheetSpec:spec}),sliding=normalizeBasketDraft('sliding',{frame:'prof',fill:true,sheetSpec:spec});
+  return {art,old,open,fence,frames,sliding,rows:preliminarySheetProcurement([{id:'art',kind:'artGates',draft:art},{id:'open',kind:'artGates',draft:open},{id:'fence',kind:'artFences',draft:fence},{id:'sliding',kind:'sliding',draft:sliding}]).rows};
+ });
+ expect(r.old.fill).toBeUndefined();expect(r.open.sheetSpec).toBeUndefined();expect(r.frames.sheetSpec).toBeUndefined();
+ expect(r.art.sheetSpec).toMatchObject({color:'Учебный цвет',thicknessMm:0.5});expect(r.fence.sheetSpec).toEqual(r.art.sheetSpec);expect(r.sliding.sheetSpec).toEqual(r.art.sheetSpec);
+ expect(r.rows).toHaveLength(3);expect(r.rows.every(x=>x.material==='profileSheet'&&x.quantity===null&&x.color==='Учебный цвет'&&x.needsDetails&&!x.canPurchase)).toBe(true);
+});

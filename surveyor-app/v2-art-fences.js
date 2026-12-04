@@ -1,3 +1,4 @@
+import {mountSheetSpecFields,sheetMaterialFor} from './v2-sheet-spec.js';
 import {formatMetres,parseMetres,dimensionInputAttrs,displayDimension,readDimension,measuredMetres,measuredSize} from './v2-dimension-units.js';
 const METRE_FIELDS=["sectionWidthMm","heightMm"];
 // Forged fences are a separate product, not a gate-price or picket formula.
@@ -63,7 +64,8 @@ export function mountArtFenceEditor(root,{draft,onDraft,onBack,onReset,renderDim
   const out=root.querySelector('[data-art-fence-plan]');out.replaceChildren();
   for(const [label,value] of rows){const row=document.createElement('div'),name=document.createElement('span'),v=document.createElement('b');row.className='kd-product-row';name.textContent=label;v.textContent=String(value);row.append(name,v);out.append(row)}
  }
- root.addEventListener('input',e=>{const el=e.target,key=el.dataset.artFenceField;if(!Object.hasOwn(ART_FENCE_DEFAULTS,key))return;state[key]=el.type==='checkbox'?el.checked:readDimension(key,el.value,METRE_FIELDS);onDraft?.({...state});show()});
+ const refreshSheetSpec=mountSheetSpecFields(root,{kind:'artFences',state,onChange:()=>onDraft?.({...state})});
+ root.addEventListener('input',e=>{const el=e.target,key=el.dataset.artFenceField;if(!Object.hasOwn(ART_FENCE_DEFAULTS,key))return;state[key]=el.type==='checkbox'?el.checked:readDimension(key,el.value,METRE_FIELDS);if(state.sheetSpec&&state.sheetSpec.material!==sheetMaterialFor('artFences',state))delete state.sheetSpec;refreshSheetSpec();onDraft?.({...state});show()});
  root.querySelector('[data-art-fence-back]').onclick=()=>onBack?.();
  root.querySelector('[data-art-fence-reset]').onclick=()=>{if(window.confirm('Сбросить параметры секций?'))onReset?.()};
  show();
