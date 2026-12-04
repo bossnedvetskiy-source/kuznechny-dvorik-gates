@@ -164,11 +164,11 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
   if(s.unknownCount)add(body,'p','Неизвестных начислений: '+s.unknownCount+' · известный остаток '+money(s.knownRemainingKop));
   const names={'training-master':'Универсальный мастер','training-painter':'Маляр','training-sheather':'Зашивщик','training-contractor':'Монтажная организация','training-welder':'Сварщик'};
   renderPayrollMonth(body,settlement,names);
-  const titles={elements:'Элементы ковки',truss:'Фермы навеса',sliding:'Откатные ворота',swing:'Распашные ворота',painter:'Покраска',sheather:'Зашивка',contractor:'Монтаж'};
+  const titles={welder:'Изготовление',elements:'Элементы ковки',truss:'Фермы навеса',sliding:'Откатные ворота',swing:'Распашные ворота',painter:'Покраска',sheather:'Зашивка',contractor:'Монтаж'};
   const name=r=>names[r.payeeId]||r.payeeId;
-  const title=r=>{const m=/^training-(?:masterBatch|filledContractor)-([a-z]+):\d+$/.exec(r.operationId);return m&&titles[m[1]]||r.operationId};
+  const title=r=>{const m=/^training-(?:bare|painted|installed|complete|masterBatch|filledContractor)-([a-z]+):\d+$/.exec(r.operationId);return m&&titles[m[1]]||r.operationId};
   const label=r=>name(r)+' · '+title(r)+' · '+r.instanceId.slice(0,8);
-  if(!view.groups.length)add(body,'p','Нет принятых операций современных учебных маршрутов. Начисления появятся после приёмки в цехе.');
+  if(!view.groups.length)add(body,'p','Нет начислений в учебном архиве. Они появятся после приёмки в цехе.');
   for(const g of view.groups){
    const c=add(body,'section');c.className='kd-v2-card';c.dataset.settlementPayee=g.payeeId;add(c,'h4',name(g));add(c,'small',g.costGroup==='installation'?'Услуги подрядчика':'Зарплата');
    for(const [k,l] of [['totalAccruedKop','Начислено'],['paidKop','Выплачено'],['totalRemainingKop','Осталось']])add(c,'p',l+': '+money(g[k])).dataset.settlementPayeeMetric=k;

@@ -2,6 +2,7 @@ import {financeBusinessDate} from './v2-business-date.js';
 import {trainingOrderEconomics} from './v2-economics.js';
 import {trainingSheetLifecycle} from './v2-stock-training.js';
 import {restoreTrainingRoute} from './v2-production-training.js';
+import {createTrainingStore} from './v2-production-store.js';
 import {newTrainingFinance,restoreTrainingFinance,changeTrainingFinance,newTrainingSettlement,restoreTrainingSettlement,postTrainingSettlementPayment,trainingSettlementStorageKey,newTrainingPayrollPlans,restoreTrainingPayrollPlans,changeTrainingPayrollPlan,trainingPayrollCalendar,newTrainingPayrollClosures,restoreTrainingPayrollClosures,closeTrainingPayrollMonth,postTrainingMonthlyPayment,composeTrainingPayrollAccount,changeTrainingPayrollAccount,trainingPayrollAccountMonth,trainingAdvanceCreditStorageKey,trainingPayrollAccountCalendar} from './v2-finance-training.js';
 // Only isolated DEV owner sessions. No actual money, bank, order or accounting writes.
 export function createTrainingFinanceStore(db,actor,isActive){
@@ -174,19 +175,21 @@ export function createTrainingFinanceStore(db,actor,isActive){
    }catch(e){fail(e)}
   });
  }
+ // Reconcile recoverable accepted events before displaying a financial view.
+ const withReconciledRoute=async fn=>{await createTrainingStore(db,actor,isActive).load();return fn()};
  return {
-  loadPayrollCalendar:(month,asOf)=>payroll(month,asOf),
+  loadPayrollCalendar:(month,asOf)=>withReconciledRoute(()=>payroll(month,asOf)),
   savePayrollAdvance:(month,asOf,input)=>payroll(month,asOf,input),
   recordPayrollCredit:(month,asOf,input)=>payroll(month,asOf,{...input,advanceCredit:true}),
   closePayrollMonth:(month,asOf,input)=>payroll(month,asOf,{...input,close:true}),
   payPayrollMonth:(month,asOf,input)=>payroll(month,asOf,{...input,monthlyPayment:true}),
   loadEconomics:()=>economics(),
   saveEconomics:input=>economics(input),
-  loadSettlement:()=>run('readonly',old=>old,true),
+  loadSettlement:()=>withReconciledRoute(()=>run('readonly',old=>old,true)),
   paySettlement:payOperation,
-  loadPayrollAccount:(month,asOf)=>payrollAccountRead(month,asOf),
-  loadSettlementAccount:()=>payrollAccountRead(null,null),
-  loadPeriodSources:()=>new Promise((resolve,reject)=>{
+  loadPayrollAccount:(month,asOf)=>withReconciledRoute(()=>payrollAccountRead(month,asOf)),
+  loadSettlementAccount:()=>withReconciledRoute(()=>payrollAccountRead(null,null)),
+  loadPeriodSources:()=>withReconciledRoute(()=>new Promise((resolve,reject)=>{
    let tx,result,problem;
    try{check();tx=db.transaction(['meta'],'readonly')}catch(e){reject(e);return}
    const fail=e=>{problem=e;try{tx.abort()}catch{}};
@@ -209,7 +212,7 @@ export function createTrainingFinanceStore(db,actor,isActive){
      result={journal:journal?restoreTrainingFinance(journal):null,account,undatedSheetCosts};
     }catch(e){fail(e)}}});
    }catch(e){fail(e)}
-  }),
+  })),
   previewPayrollCredit:(month,asOf,input)=>payrollAccountRead(month,asOf,input),
   load:()=>run('readonly',old=>old),
   create:now=>run('readwrite',old=>{if(old)throw Error('Учебный финансовый журнал уже существует');return {...newTrainingFinance(now),instanceId:crypto.randomUUID()}}),

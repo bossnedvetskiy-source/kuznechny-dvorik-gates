@@ -4099,3 +4099,42 @@ test('dot F06: no WebGL shows an actionable fallback instead of scene instructio
  await page.addInitScript(()=>{const original=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(type,...args){if(String(type).toLowerCase().includes('webgl'))return null;return original.call(this,type,...args)}});
  await login(page,'zamer');await page.locator('#v2HomeScreen [data-v2-action="threeD"]').click();const root=page.locator('#kd3dRoot');await expect(root).toHaveAttribute('data-webgl-unavailable','true',{timeout:20000});await expect(root.locator('[data-tap-hint]')).toBeHidden();await expect(root.locator('[data-webgl-fallback]')).toBeVisible();await root.locator('[data-webgl-fallback]').click();await expect(root.locator('[data-parts]')).toBeVisible();await expect(root.locator('[data-error]')).toBeHidden();
 });
+
+
+test('dot F07: bare welding accrual reaches finance once, including recovery of current old route',async({page,context})=>{
+ await login(page,'admin');
+ const result=await page.evaluate(async()=>{
+  const {createTrainingStore}=await import('./v2-production-store.js'),{createTrainingFinanceStore}=await import('./v2-finance-store.js'),{TRAINING_ACTORS:a,newTrainingRoute,transitionTrainingRoute}=await import('./v2-production-training.js'),{mountFinanceDeliveryBoard}=await import('./v2-finance-ui.js');
+  const db=await new Promise((ok,err)=>{const r=indexedDB.open('kd-f07-'+crypto.randomUUID(),1);r.onupgradeneeded=()=>r.result.createObjectStore('meta',{keyPath:'key'});r.onsuccess=()=>ok(r.result);r.onerror=()=>err(r.error)});
+  const actor={role:'owner',id:'owner-demo'},now=new Date().toISOString(),p=createTrainingStore(db,actor,()=>true),f=createTrainingFinanceStore(db,actor,()=>true);
+  let route=await p.create('bare',now);
+  const step=async(action,who,extra={})=>{route=await p.transition({instanceId:route.instanceId,expectedRevision:route.revision,taskId:route.tasks[0].id,actor:who,action,now,...extra})};
+  await step('assign',a.owner,{assignee:a.welder.id,dueDate:null});await step('start',a.welder);await step('complete',a.welder);
+  const before=await f.loadSettlement();await step('accept',a.owner);
+  const first=await f.loadSettlement(),own=await p.loadPersonalSettlement(a.welder),foreign=await p.loadPersonalSettlement(a.painter);
+  await p.reset(route.instanceId,route.revision,'bare',now);
+  // Reproduce a still-present route accepted under the previous version, which did not archive it.
+  let old=newTrainingRoute('bare',a.owner,now);
+  for(const action of ['assign','start','complete','accept'])old=transitionTrainingRoute(old,{actor:a.owner,taskId:old.tasks[0].id,action,expectedRevision:old.revision,now,...(action==='assign'?{assignee:a.welder.id,dueDate:null}:{})});
+  await new Promise((ok,err)=>{const tx=db.transaction('meta','readwrite');tx.oncomplete=ok;tx.onabort=()=>err(tx.error);tx.objectStore('meta').put({key:'kd-v2-training-production:'+actor.id,value:{...old,instanceId:'f07-old-route'}})});
+  const recovered=await f.loadSettlement(),again=await f.loadSettlement(),other=await createTrainingFinanceStore(db,{role:'owner',id:'other-owner'},()=>true).loadSettlement();
+  const dialog=document.createElement('dialog');document.body.append(dialog);mountFinanceDeliveryBoard(dialog,{store:f,orderStore:{list:async()=>[]},actor,initialTab:'settlement'});dialog.showModal();
+  return {before,first,own,foreign,recovered,again,other};
+ });
+ expect(result.before.revision).toBe(0);
+ expect(result.first.accruals).toHaveLength(1);
+ expect(result.first.accruals[0]).toMatchObject({payeeId:'training-welder',amountKop:11100,costGroup:'wages',tariffRevision:'training-pay-v1'});
+ expect(result.own).toMatchObject({totalAccruedKop:11100,totalRemainingKop:11100});
+ expect(result.foreign.rows).toHaveLength(0);expect(result.other.revision).toBe(0);
+ expect(result.recovered.accruals).toHaveLength(2);expect(result.again).toEqual(result.recovered);
+ const board=page.locator('[data-finance-board]'),rub=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n);
+ const group=board.locator('[data-settlement-payee="training-welder"]');
+ await expect(group.locator('[data-settlement-payee-metric="totalAccruedKop"]')).toContainText(rub(222));
+ await expect(board.locator('[data-payroll-payee="training-welder"] [data-payroll-month-metric="employeeAccrued"]')).toHaveText(rub(222));
+ await expect(board.locator('[data-settlement-related] option')).toHaveCount(2);
+ await context.setOffline(true);try{
+  await board.locator('[data-settlement-refresh]').click();
+  await expect(board.locator('[data-settlement-related] option')).toHaveCount(2);
+  await expect(group.locator('[data-settlement-payee-metric="totalAccruedKop"]')).toContainText(rub(222));
+ }finally{await context.setOffline(false)}
+});
