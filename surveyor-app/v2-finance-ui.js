@@ -216,7 +216,35 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
   if(!economics){add(body,'p','Данные недоступны');return}
   const v=economics,p=v.projection;
   if(v.status==='missingSources')add(body,'p','Сначала создайте учебную закупку листов и маршрут «Распашные ворота с заполнением и подрядчиком».');
-  if(v.status==='stale')add(body,'p','Связанный маршрут или комплектация изменились. Старая карточка сохранена; новая привязка требует сверки.').dataset.economicsLinkStale='';
+  const sourceCard=(parent,source,link)=>{
+   add(parent,'p',source?source.orderNumber+' · '+source.address:'УЧ-001 · Учебный объект 1');
+   add(parent,'p','Комплектация: версия '+(source?.configurationRevision??link.configurationRevision));
+   add(parent,'p','Маршрут: '+(source?.routeInstanceId??link.routeInstanceId));
+   add(parent,'p','Закупка: '+(source?.sheetInstanceId??link.sheetInstanceId));
+   if(source?.spec)add(parent,'p',source.spec.color+' · '+source.spec.lengthMm/1000+' × '+source.spec.widthMm/1000+' м · '+source.spec.quantity+' шт.');
+   if(source)add(parent,'p','Партии: '+(source.batchIds.join(', ')||'нет'));
+  };
+  const oldCard=(parent,record)=>{
+   const d=add(parent,'details');d.dataset.economicsPreviousLink='';add(d,'summary','Прежняя связь · ревизия '+record.revision+' (только просмотр)');
+   sourceCard(d,record.source,record.link);
+   add(d,'p',record.sheetUse?'Ранее подтверждённое использование: '+record.sheetUse.usedQuantity+' шт.; партии: '+record.sheetUse.batchIds.join(', '):'Использование листов не подтверждалось.');
+   for(const [k,l] of [['revenue','Выручка'],['otherMaterials','Прочие материалы'],['processing','Обработка'],['overhead','Накладные'],['delivery','Доставка'],['other','Прочее']])add(d,'p',l+': '+money(record.actualInputs[k]??null));
+   add(d,'small','Архив исходных данных; не включается в текущую себестоимость. Итог прежней версии не пересчитывается по новым источникам.');
+  };
+  if(v.status==='stale'){
+   add(body,'p','Связанный маршрут или комплектация изменились. Старая карточка сохранена; новая привязка требует сверки.').dataset.economicsLinkStale='';
+   if(v.previousLink)oldCard(body,v.previousLink);
+   if(v.source){
+    const c=add(body,'section');c.className='kd-v2-card';add(c,'h4','Текущие источники');sourceCard(c,v.source);
+    add(c,'p','Новая привязка заменит только учебную карточку экономики. Старые суммы и подтверждение использования листов не переносятся.');
+    if(v.canRelink)button(c,'Пересверить и связать заново','linkedEconomicsRelink',()=>{
+     if(!confirm('Подтверждаете, что текущий маршрут и закупка относятся к одной новой версии учебной карточки УЧ-001? Прежняя связь останется в истории, фактические данные будут пустыми.'))return;
+     commit(()=>store.saveEconomics({action:'relink',expected:v.versions,confirmRelink:true}),'economics');
+    }).classList.add('primary');
+    else add(c,'p','Сначала сверка текущей комплектации на складе.');
+   }else add(body,'p','Для новой привязки нужны учебная закупка и маршрут с подрядчиком.');
+  }
+  if(v.history?.length){const h=add(body,'details');h.dataset.economicsLinkHistory='';add(h,'summary','История связей · '+v.history.length);for(const previous of v.history.slice().reverse())oldCard(h,previous);}
   if(v.status==='unlinked')add(body,'p','Источники готовы. Явно подтвердите связь, только если они относятся к одному учебному заказу.');
   if(p){
    const c=add(body,'section');c.className='kd-v2-card';c.dataset.linkedEconomics='';

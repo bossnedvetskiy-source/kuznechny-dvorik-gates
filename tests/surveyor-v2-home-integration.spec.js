@@ -3593,6 +3593,28 @@ test('owner linked economics reads existing training sources and refreshes offli
   });
   expect(result).toEqual({rejected:true,cost:2269300,other:'missingSources',stale:'stale'});
   await board.locator('[data-linked-economics-refresh]').click();await expect(board.locator('[data-economics-link-stale]')).toBeVisible();await expect(metric('cost')).toHaveCount(0);
+  await expect(board.locator('[data-economics-previous-link]')).toHaveCount(1);
+  const old=await page.evaluate(async()=>{
+   const t=window.trainingEconomicsTest,v=await t.finance.loadEconomics(),ledger=await t.finance.loadSettlement(),sheets=await t.stock.loadSheetTraining();
+   let denied=0;for(const input of [{action:'relink',expected:v.versions,confirmRelink:false},{action:'relink',expected:{...v.versions,routeRevision:-1},confirmRelink:true},{action:'relink',expected:v.versions,confirmRelink:true,confirmUse:true}])try{await t.finance.saveEconomics(input)}catch{denied++}
+   return {denied,ledgerRevision:ledger.revision,sheetRevision:sheets.revision,previous:v.previousLink};
+  });
+  expect(old.denied).toBe(3);expect(old.previous.actualInputs.revenue).toBe(5600000);expect(old.previous.sheetUse.batchIds).toEqual(['batch']);
+  page.once('dialog',d=>d.dismiss());await board.locator('[data-linked-economics-relink]').click();await expect(board.locator('[data-economics-link-stale]')).toBeVisible();
+  page.once('dialog',d=>d.accept());await board.locator('[data-linked-economics-relink]').click();
+  await expect(board.locator('[data-economics-link-history] > summary')).toHaveText('История связей · 1');
+  await expect(metric('cost')).toHaveText('Не определено');await expect(metric('result')).toHaveText('Не определено');
+  await board.locator('[data-linked-economics-refresh]').click();await expect(board.locator('[data-economics-link-history] > summary')).toHaveText('История связей · 1');
+  const next=await page.evaluate(async()=>{
+   const t=window.trainingEconomicsTest,v=await t.finance.loadEconomics(),ledger=await t.finance.loadSettlement(),sheets=await t.stock.loadSheetTraining();
+   let denied=false;try{await t.finance.saveEconomics({action:'relink',expected:v.versions,confirmRelink:true})}catch{denied=true}
+   return {v,denied,ledgerRevision:ledger.revision,sheetRevision:sheets.revision};
+  });
+  expect(next.denied).toBe(true);expect(next.v.status).toBe('linked');expect(next.v.history).toHaveLength(1);
+  expect(next.v.history[0].link).toEqual(old.previous.link);expect(next.v.history[0].actualInputs).toEqual(old.previous.actualInputs);expect(next.v.history[0].sheetUse).toEqual(old.previous.sheetUse);
+  expect(next.v.history[0].link.routeInstanceId).not.toBe(next.v.source.routeInstanceId);
+  expect(Object.values(next.v.actualInputs).every(x=>x===null)).toBe(true);expect(next.v.confirmedUse).toBe(false);expect(next.v.projection.usedSheetCostKop).toBeNull();expect(next.v.projection.knownWagesKop).toBe(0);
+  expect(next.ledgerRevision).toBe(old.ledgerRevision);expect(next.sheetRevision).toBe(old.sheetRevision);
  }finally{await context.setOffline(false)}
 });
 
