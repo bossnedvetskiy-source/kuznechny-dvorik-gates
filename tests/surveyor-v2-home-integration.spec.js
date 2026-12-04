@@ -2965,14 +2965,14 @@ test('owner stock shows order demand without movements and saves isolated stock 
  const order=page.locator('[data-order-board]');await expect(order).toContainText('Производство: заблокировано');await order.locator('[data-order-close]').click();await home.locator('[data-v2-action="workspace"]').click();
  const open=()=>home.locator('.kd-v2-tile[data-v2-action="stock"]').click();await open();const board=page.locator('[data-stock-board]');
  const demand=board.locator('[data-stock-demand-order]');await expect(demand).toHaveCount(1);await demand.locator('summary').click();await expect(demand.locator('[data-stock-demand-row]').first()).toBeVisible();await expect(demand).toContainText('Чистый расход');
- await board.locator('details').filter({has:board.locator('[data-stock-tab="training"]')}).first().locator('summary').click();await board.locator('[data-stock-tab="training"]').click();await board.locator('[data-stock-create]').click();
+ await board.locator('details').filter({has:page.locator('[data-stock-tab="training"]')}).first().locator('summary').click();await board.locator('[data-stock-tab="training"]').click();await board.locator('[data-stock-create]').click();
  const metric=k=>board.locator('[data-stock-metric="'+k+'"]');await expect(metric('onHand')).toHaveText('Не определено');
  const move=async(a,q,reason)=>{await board.locator('[data-stock-action]').selectOption(a);await board.locator('[data-stock-quantity]').fill(String(q));if(reason)await board.locator('[data-stock-reason]').fill(reason);await board.locator('[data-stock-submit]').click();await expect(board.locator('[data-stock-status]')).toHaveText('Сохранено')};
  await move('count',10,'Учебная инвентаризация');await expect(metric('onHand')).toHaveText('10 шт.');
  await context.setOffline(true);try{
   await move('plan',5);await expect(metric('incoming')).toHaveText('5 шт.');await expect(metric('onHand')).toHaveText('10 шт.');
   await move('reserve',4);await expect(metric('free')).toHaveText('6 шт.');await move('issue',3);await expect(metric('onHand')).toHaveText('7 шт.');await expect(metric('reserved')).toHaveText('1 шт.');
-  await board.locator('[data-stock-close]').click();await open();await board.locator('details').filter({has:board.locator('[data-stock-tab="training"]')}).first().locator('summary').click();await board.locator('[data-stock-tab="training"]').click();await expect(metric('onHand')).toHaveText('7 шт.');await expect(metric('reserved')).toHaveText('1 шт.');await expect(board.locator('[data-stock-history] summary')).toHaveText('Журнал движений · 4');
+  await board.locator('[data-stock-close]').click();await open();await board.locator('details').filter({has:page.locator('[data-stock-tab="training"]')}).first().locator('summary').click();await board.locator('[data-stock-tab="training"]').click();await expect(metric('onHand')).toHaveText('7 шт.');await expect(metric('reserved')).toHaveText('1 шт.');await expect(board.locator('[data-stock-history] summary')).toHaveText('Журнал движений · 4');
  }finally{await context.setOffline(false)}
 });
 
@@ -3235,7 +3235,7 @@ test('approximate materials balance never treats draft demand or unknown consump
 
 test('simple material inputs are isolated, persistent offline and reject duplicate receipts',async({page,context})=>{
  await login(page,'admin');
- const home=page.locator('#v2HomeScreen');await home.locator('[data-v2-action="workspace"]').click();
+ const home=page.locator('#v2HomeScreen');await expect(home.locator('[data-v2-action="stock"]')).toBeVisible();
  const open=()=>home.locator('.kd-v2-tile[data-v2-action="stock"]').click();await open();
  const board=page.locator('[data-stock-board]');const simple=()=>board.locator('[data-stock-tab="simple"]').click();await simple();
  await expect(board.locator('[data-simple-balance]')).toHaveText('Не определено');
@@ -3253,6 +3253,6 @@ test('simple material inputs are isolated, persistent offline and reject duplica
   await expect(board.locator('[data-simple-history] summary')).toHaveText('История · 3');
   await expect(board.locator('[data-simple-warning]')).toContainText('не определены');
  }finally{await context.setOffline(false)}
- await board.locator('details').filter({has:board.locator('[data-stock-tab="training"]')}).first().locator('summary').click();
+ await board.locator('details').filter({has:page.locator('[data-stock-tab="training"]')}).first().locator('summary').click();
  await board.locator('[data-stock-tab="training"]').click();await expect(board.locator('[data-stock-create]')).toBeVisible();
 });
