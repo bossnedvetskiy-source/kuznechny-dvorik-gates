@@ -52,8 +52,12 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
     if(s.unknownCount)add(content,'p','Есть начисления с неизвестной суммой: '+s.unknownCount);
     const history=add(content,'details');history.dataset.personalAccruals='';add(history,'summary','Начисления · '+s.rows.length);
     for(const r of s.rows){const row=add(history,'p',title(r)+' · '+eventTime.format(new Date(r.acceptedAt))+' · '+money(r.amountKop)+' · остаток '+money(r.remainingKop));row.dataset.personalAccrual=r.operationId}
-    const paid=add(content,'details');paid.dataset.personalPayments='';add(paid,'summary','Выплаты · '+s.payments.length);
-    for(const p of s.payments.slice().reverse())add(paid,'p',title(p)+' · '+eventTime.format(new Date(p.paidAt))+' · '+money(p.amountKop));
+    const paid=add(content,'details');paid.dataset.personalPayments='';const paymentEntries=s.paymentHistory??s.payments.map(p=>({...p,kind:'operation',allocations:[p]}));add(paid,'summary','Выплаты · '+paymentEntries.length);
+    for(const p of paymentEntries.slice().reverse()){
+     const d=add(paid,'details');d.dataset.personalPaymentGroup=p.id;
+     add(d,'summary',(p.kind==='advance'?'Аванс':p.kind==='final'?'Окончательный расчёт':'Выплата по наряду')+(p.month?' · '+p.month:'')+' · '+eventTime.format(new Date(p.paidAt))+' · '+money(p.amountKop));
+     for(const a of p.allocations)add(d,'p',title(a)+' · '+money(a.amountKop));
+    }
    }catch(e){if(currentView()){content.replaceChildren();add(content,'p','Не удалось получить историю. Обновите данные.')}} 
   }
 

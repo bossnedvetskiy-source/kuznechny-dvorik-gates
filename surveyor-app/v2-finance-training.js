@@ -172,7 +172,7 @@ export function trainingSettlementPayees(raw,actor){
   if(r.amountKop===null)g.unknownCount++;else{g.knownAccruedKop+=r.amountKop;g.knownRemainingKop+=r.remainingKop}
  }
  const groups=[...byPayee.values()].map(g=>({...g,totalAccruedKop:g.unknownCount?null:g.knownAccruedKop,totalRemainingKop:g.unknownCount?null:g.knownRemainingKop}));
- return {trainingOnly:true,canAffectRealFinance:false,revision:ledger.revision,groups,summary,payments:ledger.payments};
+ return {trainingOnly:true,canAffectRealFinance:false,revision:ledger.revision,groups,summary,payments:ledger.payments,paymentHistory:trainingPaymentHistory(ledger,actor)};
 }
 
 // Preview for the owner's training role switch, not authentication or a real employee API.
@@ -187,7 +187,7 @@ export function trainingPersonalSettlement(raw,owner,trainingActor){
  const s=trainingAccrualSettlement({accruals,payments},owner);
  const personalFields=['instanceId','operationId','acceptedAt','amountKop','paidKop','remainingKop'];
  const personalPaymentFields=['id','instanceId','operationId','paidAt','amountKop'];
- return {trainingOnly:true,canAffectRealFinance:false,rows:s.rows.map(r=>pickFields(r,personalFields)),payments:payments.map(p=>pickFields(p,personalPaymentFields)),totalAccruedKop:s.totalAccruedKop,paidKop:s.paidKop,totalRemainingKop:s.totalRemainingKop,unknownCount:s.unknownCount};
+ return {trainingOnly:true,canAffectRealFinance:false,rows:s.rows.map(r=>pickFields(r,personalFields)),payments:payments.map(p=>pickFields(p,personalPaymentFields)),paymentHistory:trainingPaymentHistory({...newTrainingSettlement(),accruals,payments,revision:accruals.length+payments.length},owner).map(({payeeId,costGroup,...entry})=>entry),totalAccruedKop:s.totalAccruedKop,paidKop:s.paidKop,totalRemainingKop:s.totalRemainingKop,unknownCount:s.unknownCount};
 }
 
 
@@ -408,4 +408,19 @@ export function postTrainingMonthlyPayment(raw,closures,{expectedRevision,expect
  }
  if(left!==0)throw Error('Не удалось распределить выплату');
  return next;
+}
+
+
+// Collapse allocation rows into the single payment the owner registered.
+export function trainingPaymentHistory(raw,actor){
+ const ledger=restoreTrainingSettlement(raw,actor),accruals=new Map(ledger.accruals.map(a=>[settlementKey(a),a])),groups=new Map();
+ for(const p of ledger.payments){
+  const a=accruals.get(settlementKey(p)),month=financeBusinessDate(a.acceptedAt).slice(0,7);
+  const match=/^monthly:([a-zA-Z0-9_-]{1,100}):(advance|final):(\d+)$/.exec(p.id);
+  const key=match?'monthly:'+match[1]:'single:'+p.id,kind=match?match[2]:'operation';
+  const g=groups.get(key)??{id:key,payeeId:p.payeeId,costGroup:a.costGroup,month,kind,paidAt:p.paidAt,amountKop:0,allocations:[]};
+  if(g.payeeId!==p.payeeId||g.month!==month||g.kind!==kind||g.paidAt!==p.paidAt||g.costGroup!==a.costGroup||match&&(a.costGroup!=='wages'||Number(match[3])!==g.allocations.length))throw Error('Нарушена целостность группы выплат');
+  g.amountKop=sum(g.amountKop,p.amountKop);g.allocations.push({id:p.id,instanceId:p.instanceId,operationId:p.operationId,amountKop:p.amountKop});groups.set(key,g);
+ }
+ return [...groups.values()].sort((a,b)=>a.paidAt.localeCompare(b.paidAt)||a.id.localeCompare(b.id));
 }

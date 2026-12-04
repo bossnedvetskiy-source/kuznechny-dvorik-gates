@@ -153,8 +153,13 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
     commit(()=>store.paySettlement({expectedRevision:view.revision,payment}),'settlement');
    }catch(e){status.textContent=e.message}}).classList.add('primary');
   }
-  const history=add(body,'details');history.dataset.settlementHistory='';add(history,'summary','История выплат · '+view.payments.length);
-  for(const p of view.payments.slice().reverse())add(history,'p',p.paidAt.slice(0,10)+' · '+label(p)+' · '+money(p.amountKop));
+  const history=add(body,'details');history.dataset.settlementHistory='';add(history,'summary','История выплат · '+view.paymentHistory.length);
+  for(const p of view.paymentHistory.slice().reverse()){
+   const c=add(history,'details');c.dataset.settlementPaymentGroup=p.id;
+   const kind=p.kind==='advance'?'Аванс':p.kind==='final'?'Окончательный расчёт':'Выплата по наряду';
+   add(c,'summary',financeBusinessDate(p.paidAt)+' · '+name(p)+' · '+kind+' · '+p.month+' · '+money(p.amountKop));
+   for(const a of p.allocations)add(c,'p',title(a)+' · '+a.instanceId.slice(0,8)+' · '+money(a.amountKop));
+  }
   button(body,'Обновить начисления','settlementRefresh',()=>{if(!dirty||confirm('Обновить без сохранения?'))loadSettlement()});
  }
 

@@ -3839,3 +3839,26 @@ test('monthly training payment allocates across own accepted jobs atomically wit
  expect(data.closed.payees.find(p=>p.payeeId==='training-master')).toMatchObject({approvedAccruedKop:650000,approvedRemainingKop:0});
  expect(data.count).toBe(4);expect(data.denied).toBe(7);expect(data.payments).toEqual([['training-master','first',200000],['training-master','second',50000],['training-master','second',400000]]);
 });
+
+
+test('grouped monthly payment history shows one cash operation and only own allocations',async({page})=>{
+ await login(page,'admin');
+ const data=await page.evaluate(async()=>{
+  const {newTrainingSettlement,mergeTrainingAccruals,postTrainingMonthlyPayment,newTrainingPayrollClosures,postTrainingSettlementPayment,trainingSettlementPayees,trainingPersonalSettlement}=await import('./v2-finance-training.js');
+  const actor={role:'owner',id:'owner-demo'},payeeId='training-master',month='2026-11';
+  const a=(operationId,payeeId,amountKop)=>({trainingOnly:true,instanceId:'route',operationId,payeeId,targetId:'order',costGroup:'wages',costTarget:'product',acceptedAt:'2026-11-20T10:00:00.000Z',tariffRevision:'training',amountKop});
+  const first=a('first',payeeId,200000),second=a('second',payeeId,450000),painter=a('paint','training-painter',100000);
+  let ledger=mergeTrainingAccruals(newTrainingSettlement(),[first,second,painter],actor);
+  const paidAt='2026-11-25T10:00:00.000Z';
+  ledger=postTrainingMonthlyPayment(ledger,newTrainingPayrollClosures(),{expectedRevision:ledger.revision,expectedClosureRevision:0,event:{id:'advance-1',month,payeeId,kind:'advance',paidAt,amountKop:250000}},actor);
+  ledger=postTrainingSettlementPayment(ledger,{expectedRevision:ledger.revision,payment:{trainingOnly:true,id:'legacy',instanceId:painter.instanceId,operationId:painter.operationId,payeeId:painter.payeeId,paidAt,amountKop:10000}},actor);
+  const owner=trainingSettlementPayees(ledger,actor),own=trainingPersonalSettlement(ledger,actor,{role:'master',id:payeeId});
+  return {owner,own};
+ });
+ expect(data.owner.payments).toHaveLength(3);expect(data.owner.paymentHistory).toHaveLength(2);
+ expect(data.owner.summary.paidKop).toBe(260000);
+ expect(data.own.paymentHistory).toHaveLength(1);
+ expect(data.own.paymentHistory[0]).toMatchObject({kind:'advance',month:'2026-11',amountKop:250000});
+ expect(data.own.paymentHistory[0].allocations).toHaveLength(2);
+ expect(data.own.paidKop).toBe(250000);expect(JSON.stringify(data.own)).not.toContain('training-painter');
+});
