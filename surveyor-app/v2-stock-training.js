@@ -134,26 +134,41 @@ export function trainingSheetLifecycle(raw,actor){
   'training-profile':[{material:'profileSheet',color:'Учебный RAL 7024',lengthMm:2000,widthMm:1150,quantity:12},{material:'profileSheet',color:'Учебный RAL 7024',lengthMm:2000,widthMm:1150,quantity:14},{material:'profileSheet',color:'Учебный RAL 6005',lengthMm:2000,widthMm:1150,quantity:14}],
   'training-poly':[{material:'polycarbonate',color:'Учебный прозрачный',lengthMm:6000,widthMm:2100,quantity:4},{material:'polycarbonate',color:'Учебный прозрачный',lengthMm:6000,widthMm:2100,quantity:3}]
  };
- const rows=Object.entries(specs).map(([id,versions],i)=>({id,orderNumber:'УЧ-00'+(i+1),address:'Учебный объект '+(i+1),configurationRevision:1,reviewedRevision:null,ordered:0,received:0,spec:{...versions[0]},purchasedSpec:null}));
- const ids=new Set(),allowed=['id','lineId','action','configurationRevision','quantity'];
+ const rows=Object.entries(specs).map(([id,versions],i)=>({id,orderNumber:'УЧ-00'+(i+1),address:'Учебный объект '+(i+1),configurationRevision:1,reviewedRevision:null,ordered:0,received:0,spec:{...versions[0]},purchasedSpec:null,estimateUnitKop:null,estimateRevision:null,batches:[]}));
+ const ids=new Set(),allowed=['id','lineId','action','configurationRevision','quantity','unitKop','totalKop','batchId','reason'];
  const positive=n=>Number.isSafeInteger(n)&&n>0;
+ const money=n=>Number.isSafeInteger(n)&&n>=0;
+ const checked=n=>{if(!money(n))throw Error('Сумма вне допустимого диапазона');return n};
  const compatible=(a,b)=>a.material===b.material&&a.color===b.color&&a.lengthMm===b.lengthMm&&a.widthMm===b.widthMm;
+ const total=(batches,k)=>batches.some(b=>b[k]===null)?null:batches.reduce((n,b)=>checked(n+b[k]),0);
  for(const e of raw.events){
   if(!e||Object.keys(e).some(k=>!allowed.includes(k))||typeof e.id!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(e.id)||ids.has(e.id)||!positive(e.configurationRevision))throw Error('Недопустимое или повторное движение');
   const row=rows.find(r=>r.id===e.lineId);
   if(!row)throw Error('Только фиксированные учебные позиции');
-  const q=e.quantity;
+  const q=e.quantity,pricing=['estimate','actualCost'].includes(e.action);
+  if(!pricing&&['unitKop','totalKop','batchId','reason'].some(k=>e[k]!==undefined))throw Error('Лишние параметры движения');
+  if(pricing&&q!==undefined)throw Error('Количество закупки не изменяется ценой');
   if(e.action==='revise'){
    if(q!==undefined||e.configurationRevision!==row.configurationRevision+1||!specs[row.id][e.configurationRevision-1])throw Error('Недоступная версия комплектации');
-   row.configurationRevision=e.configurationRevision;row.spec={...specs[row.id][row.configurationRevision-1]};
+   row.configurationRevision=e.configurationRevision;row.spec={...specs[row.id][row.configurationRevision-1]};row.estimateUnitKop=null;row.estimateRevision=null;
   }else{
    if(e.configurationRevision!==row.configurationRevision)throw Error('Комплектация изменилась');
-   if(e.action==='review'){
+   if(e.action==='estimate'){
+    if(!money(e.unitKop)||['totalKop','batchId','reason'].some(k=>e[k]!==undefined)||row.estimateRevision===row.configurationRevision||row.batches.some(b=>b.configurationRevision===row.configurationRevision))throw Error('Расчётная цена зафиксирована или недопустима');
+    checked(e.unitKop*row.spec.quantity);row.estimateUnitKop=e.unitKop;row.estimateRevision=row.configurationRevision;
+   }else if(e.action==='actualCost'){
+    const batch=row.batches.find(b=>b.id===e.batchId);
+    if(!batch||!money(e.totalKop)||e.unitKop!==undefined||typeof e.reason!=='string'||!e.reason.trim()||e.reason.length>250)throw Error('Укажите сумму и основание фактической цены заказанной партии');
+    batch.actualTotalKop=e.totalKop;batch.costHistory.push({eventId:e.id,totalKop:e.totalKop,reason:e.reason.trim()});
+    total(row.batches,'actualTotalKop');
+   }else if(e.action==='review'){
     if(q!==undefined||row.reviewedRevision===row.configurationRevision||row.ordered>row.spec.quantity||row.purchasedSpec&&!compatible(row.purchasedSpec,row.spec))throw Error('Требуется ручная сверка прежней закупки');
     row.reviewedRevision=row.configurationRevision;
    }else if(e.action==='order'){
     if(row.reviewedRevision!==row.configurationRevision||!positive(q)||q>row.spec.quantity-row.ordered)throw Error('Сначала сверка комплектации; количество превышает потребность');
     row.ordered+=q;row.purchasedSpec={...row.spec};
+    row.batches.push({id:e.id,configurationRevision:row.configurationRevision,quantity:q,spec:{...row.spec},estimatedUnitKop:row.estimateUnitKop,estimatedTotalKop:row.estimateUnitKop===null?null:checked(q*row.estimateUnitKop),actualTotalKop:null,costHistory:[]});
+    total(row.batches,'estimatedTotalKop');
    }else if(e.action==='receive'){
     if(!positive(q)||q>row.ordered-row.received)throw Error('Приход превышает заказанное количество');
     row.received+=q;
@@ -161,7 +176,13 @@ export function trainingSheetLifecycle(raw,actor){
   }
   ids.add(e.id);
  }
- return {version:1,kind:'trainingSheetLifecycle',trainingOnly:true,canPurchase:false,revision:raw.revision,events:raw.events.map(e=>({...e})),rows:rows.map(r=>({...r,remainingToReceive:r.ordered-r.received,remainingToOrder:r.reviewedRevision===r.configurationRevision?r.spec.quantity-r.ordered:null,status:r.reviewedRevision!==r.configurationRevision?(r.reviewedRevision===null&&r.configurationRevision===1?'draft':'needsReview'):r.received===r.spec.quantity?'received':r.received>0?'partiallyReceived':r.ordered>0?'ordered':'ready'}))};
+ return {version:1,kind:'trainingSheetLifecycle',trainingOnly:true,canPurchase:false,revision:raw.revision,events:raw.events.map(e=>({...e})),rows:rows.map(r=>{
+  const plannedOrderedKop=r.ordered?total(r.batches,'estimatedTotalKop'):null,actualOrderedKop=r.ordered?total(r.batches,'actualTotalKop'):null;
+  const knownActualKop=r.batches.reduce((n,b)=>checked(n+(b.actualTotalKop??0)),0);
+  const knownPlannedKop=r.batches.reduce((n,b)=>checked(n+(b.estimatedTotalKop??0)),0);
+  const unreconciled=r.reviewedRevision!==r.configurationRevision;
+  return {...r,estimatedCurrentNeedKop:r.estimateUnitKop===null?null:checked(r.spec.quantity*r.estimateUnitKop),plannedOrderedKop,actualOrderedKop,knownActualKop,knownPlannedKop,unknownActualBatches:r.batches.filter(b=>b.actualTotalKop===null).length,varianceOrderedKop:plannedOrderedKop===null||actualOrderedKop===null?null:actualOrderedKop-plannedOrderedKop,canPostActualCost:false,remainingToReceive:r.ordered-r.received,remainingToOrder:unreconciled?null:r.spec.quantity-r.ordered,status:unreconciled?(r.reviewedRevision===null&&r.configurationRevision===1?'draft':'needsReview'):r.received===r.spec.quantity?'received':r.received>0?'partiallyReceived':r.ordered>0?'ordered':'ready'};
+ })};
 }
 export function appendTrainingSheetLifecycle(raw,{expectedRevision,event},actor){
  const old=trainingSheetLifecycle(raw,actor);
