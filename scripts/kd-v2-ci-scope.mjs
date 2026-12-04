@@ -14,8 +14,10 @@ function assert(ok,msg){if(!ok)throw Error(msg)}
 assert(all.length>0&&Object.values(groups).every(g=>g.length>0),'Empty regression scope');
 const union=Object.values(groups).flat().sort();
 assert(JSON.stringify(union)===JSON.stringify(all),'Browser file scope differs');
+// Playwright positional file filters are regular expressions, not literal paths.
+function fileFilter(file){return '(?:^|[/\\\\])'+file.split('/').map(part=>part.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&')).join('[/\\\\]')+'$'}
 function invoke(files,extra,capture=false){
- const r=spawnSync('npx',['--no-install','playwright','test',...files,...extra],{encoding:'utf8',stdio:capture?['ignore','pipe','inherit']:'inherit',maxBuffer:32*1024*1024});
+ const r=spawnSync('npx',['--no-install','playwright','test',...files.map(fileFilter),...extra],{encoding:'utf8',stdio:capture?['ignore','pipe','inherit']:'inherit',maxBuffer:32*1024*1024});
  if(r.error)throw r.error;
  if(r.status!==0)throw Error('Playwright exited '+(r.status??r.signal));
  return r.stdout;
@@ -23,12 +25,15 @@ function invoke(files,extra,capture=false){
 function identities(files){
  const report=JSON.parse(invoke(files,['--list','--reporter=json'],true));
  assert(!(report.errors?.length),'Playwright listing has errors');
- const keys=[];
+ const keys=[],allowed=new Set(files);
  function visit(s,parents=[]){
   const path=[...parents,s.title];
   for(const spec of s.specs??[]){
    for(const test of spec.tests??[]){
-    keys.push(JSON.stringify([spec.file,spec.line,spec.column,path,spec.title,test.projectName??'',test.repeatEachIndex??0]));
+    const file=spec.file.replace(/\\/g,'/');
+    const relative=file.startsWith('tests/')?file:'tests/'+file;
+    assert(allowed.has(relative),'Unexpected file in listing: '+relative);
+    keys.push(JSON.stringify([relative,spec.line,spec.column,path,spec.title,test.projectName??'',test.repeatEachIndex??0]));
    }
   }
   for(const child of s.suites??[])visit(child,path);
@@ -47,7 +52,14 @@ if(cmd==='verify'){
   console.log(name+': '+files.length+' files, '+keys.length+' tests');
  }
  actual.sort();
- assert(JSON.stringify(expected)===JSON.stringify(actual),'Distributed Playwright scope differs from complete scope');
+ const expectedSet=new Set(expected),seen=new Set(),duplicates=[];
+ for(const k of actual){if(seen.has(k))duplicates.push(k);seen.add(k)}
+ const missing=expected.filter(k=>!seen.has(k)),unexpected=actual.filter(k=>!expectedSet.has(k));
+ console.log('Full listing: '+expected.length+' tests; distributed: '+actual.length);
+ if(missing.length||unexpected.length||duplicates.length){
+  for(const [label,keys] of [['Missing',missing],['Unexpected',unexpected],['Duplicate',duplicates]])for(const key of keys.slice(0,20))console.error(label+': '+key);
+ }
+ assert(!missing.length&&!unexpected.length&&!duplicates.length&&JSON.stringify(expected)===JSON.stringify(actual),'Distributed Playwright scope differs from complete scope');
  console.log('Exact test identity coverage: '+actual.length+'/'+expected.length+' (no overlap or omissions)');
 }else if(cmd==='run'){
  assert(Object.hasOwn(groups,group),'Unknown browser test group');
