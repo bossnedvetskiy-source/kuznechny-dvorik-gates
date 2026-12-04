@@ -3943,11 +3943,37 @@ test('payroll store reads one consistent account and does not persist preview ad
   await put(trainingAdvanceCreditStorageKey(actor.id),credits);
   const loaded=await store.loadPayrollAccount(month,day);
   try{await store.paySettlement({...manual,expectedRevision:current.revision,payment:{...manual.payment,id:'again'}})}catch{denied++}
-  try{await store.loadPayrollCalendar(month,day)}catch{denied++}
-  return {before,preview,after,paid,loaded,denied,unchanged:(await store.loadSettlement()).revision===current.revision};
+  const calendar=await store.loadPayrollCalendar(month,day);
+  return {before,preview,after,paid,loaded,denied,calendar,unchanged:(await store.loadSettlement()).revision===current.revision};
  });
  expect(data.before.remainingKop).toBe(650000);expect(data.preview).toMatchObject({previewOnly:true,remainingKop:400000,paidForMonthKop:250000});
  expect(data.after).toMatchObject({previewOnly:false,remainingKop:650000,paidForMonthKop:0});
  expect(data.paid.remainingKop).toBe(550000);expect(data.loaded.remainingKop).toBe(300000);
- expect(data.denied).toBe(3);expect(data.unchanged).toBe(true);
+ expect(data.denied).toBe(2);expect(data.unchanged).toBe(true);
+ expect(data.calendar.entries[1].payees[0].remainingAcceptedKop).toBe(300000);
+});
+
+
+test('account projections reconcile credits across owner calendar and personal history without changing costs',async({page})=>{
+ await login(page,'admin');
+ const data=await page.evaluate(async()=>{
+  const {newTrainingPayrollAccount,changeTrainingPayrollAccount,trainingPayrollAccountSettlement,trainingPayrollAccountCalendar,trainingPersonalAccountSettlement,trainingPersonalAccountMonth,newTrainingPayrollPlans}=await import('./v2-finance-training.js');
+  const actor={role:'owner',id:'owner-demo'},payeeId='training-master',month='2026-11',day='2026-11-25',paidAt=day+'T10:00:00.000Z',plans=newTrainingPayrollPlans();
+  let account=newTrainingPayrollAccount();
+  const apply=(action,event)=>{account=changeTrainingPayrollAccount(account,{expectedRevision:account.revision,action,event},actor)};
+  apply('advanceCredit',{id:'credit',month,payeeId,paidAt,amountKop:250000});
+  const empty=trainingPersonalAccountMonth(account,plans,actor,{role:'master',id:payeeId},month,day);
+  const a=(operationId,payeeId,amountKop,acceptedAt)=>({trainingOnly:true,instanceId:'route',operationId,payeeId,targetId:'order',costGroup:'wages',costTarget:'product',acceptedAt,tariffRevision:'training',amountKop});
+  apply('accrue',[a('w1',payeeId,200000,'2026-11-20T10:00:00.000Z'),a('w2',payeeId,450000,'2026-11-21T10:00:00.000Z'),a('p','training-painter',100000,'2026-11-20T10:00:00.000Z'),a('old',payeeId,50000,'2026-10-20T10:00:00.000Z')]);
+  const owner=trainingPayrollAccountSettlement(account,actor),calendar=trainingPayrollAccountCalendar(account,plans,actor,month,day),own=trainingPersonalAccountSettlement(account,actor,{role:'master',id:payeeId}),personal=trainingPersonalAccountMonth(account,plans,actor,{role:'master',id:payeeId},month,day);
+  return {empty,owner,calendar,own,personal,ledgerPayments:account.settlement.payments.length};
+ });
+ expect(data.empty).toMatchObject({totalAccruedKop:0,paidForMonthKop:250000,unappliedAdvanceKop:250000,remainingKop:0});
+ expect(data.owner.summary).toMatchObject({totalAccruedKop:800000,paidKop:250000,totalRemainingKop:550000});
+ expect(data.owner.paymentHistory).toHaveLength(1);
+ expect(data.own).toMatchObject({totalAccruedKop:700000,paidKop:250000,totalRemainingKop:450000});
+ expect(data.personal).toMatchObject({totalAccruedKop:650000,paidForMonthKop:250000,remainingKop:400000,cashPaidInMonthKop:250000});
+ expect(data.personal.rows.map(r=>r.remainingKop)).toEqual([0,400000]);
+ expect(data.calendar.entries[1].payees.find(p=>p.payeeId==='training-master')).toMatchObject({remainingAcceptedKop:400000,advanceCreditKop:250000});
+ expect(JSON.stringify(data.own)).not.toContain('training-painter');expect(data.ledgerPayments).toBe(0);
 });

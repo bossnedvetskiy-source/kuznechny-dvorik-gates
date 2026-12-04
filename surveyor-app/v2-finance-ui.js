@@ -1,4 +1,4 @@
-import {draftFinanceQueue,trainingFinanceSummary,financeBusinessDate,trainingSettlementPayees,draftFinanceOverview,draftFinanceByPeriod,trainingPayrollMonth} from './v2-finance-training.js';
+import {draftFinanceQueue,trainingFinanceSummary,financeBusinessDate,trainingSettlementPayees,draftFinanceOverview,draftFinanceByPeriod,trainingPayrollMonth,trainingPayrollAccountSettlement,trainingPayrollAccountOwnerMonth} from './v2-finance-training.js';
 import {draftFulfillmentQueue,FULFILLMENT_MODES,orderIdentityLabels} from './v2-order-draft.js';
 const money=n=>n===null?'Не определено':new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n/100);
 const actions={receipt:'Поступление',expense:'Расход',refund:'Возврат клиенту',expenseReturn:'Возврат расхода'};
@@ -11,7 +11,7 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
  const button=(p,s,key,fn)=>{const e=add(p,'button',s);e.type='button';e.className='kd-v2-action';e.dataset[key]='';e.onclick=fn;return e};
  const root=add(dialog,'div');root.className='sheet kd-v2-sales';root.dataset.financeBoard='';
  const head=add(root,'header');head.className='sheet-head';add(head,'h2','Доставка и финансы');
- let tab=initialTab,orders=[],state=null,settlement=null,economics=null,payrollCalendar=null,busy=false,dirty=false,epoch=0;const changedRows=new Set();
+ let tab=initialTab,orders=[],state=null,settlement=null,settlementAccount=null,economics=null,payrollCalendar=null,busy=false,dirty=false,epoch=0;const changedRows=new Set();
  const close=()=>{if(!busy&&(!dirty||confirm('Закрыть без сохранения?')))dialog.close()};
  button(head,'Закрыть','financeClose',close);dialog.addEventListener('cancel',e=>{e.preventDefault();close()});
  add(root,'p','DEV · планы предварительные. Фактическая выдача и реальные деньги не подтверждаются.').className='kd-v2-note';
@@ -27,15 +27,15 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
  async function commit(fn,kind){
   if(busy)return;busy=true;status.textContent='Сохранение…';
   const controls=[...body.querySelectorAll('input,select,button')],disabled=controls.map(x=>x.disabled);controls.forEach(x=>x.disabled=true);
-  try{const result=await fn();if(!dialog.isConnected)return;if(kind==='order')orders=orders.map(o=>o.id===result.id?result:o);else if(kind==='settlement')settlement=result;else if(kind==='economics')economics=result;else if(kind==='payroll')payrollCalendar=result;else state=result;dirty=false;busy=false;render();status.textContent='Сохранено'}
+  try{const result=await fn();if(!dialog.isConnected)return;if(kind==='order')orders=orders.map(o=>o.id===result.id?result:o);else if(kind==='settlement'){settlement=result;if(typeof store.loadSettlementAccount==='function'){settlementAccount=await store.loadSettlementAccount();settlement=settlementAccount.settlement}}else if(kind==='economics')economics=result;else if(kind==='payroll')payrollCalendar=result;else state=result;dirty=false;busy=false;render();status.textContent='Сохранено'}
   catch(e){if(dialog.isConnected){busy=false;status.textContent=e.message;controls.forEach((x,i)=>x.disabled=disabled[i]);if(!body.querySelector('[data-finance-retry]'))button(body,'Обновить данные','financeRetry',()=>{if(!dirty||confirm('Обновить без сохранения?'))load()})}}
   finally{busy=false}
  }
  function field(p,label,key,type,value=''){const l=add(p,'label');l.className='field';add(l,'span',label);const e=add(l,'input');e.type=type;e.value=value;e.dataset[key]='';e.oninput=()=>{dirty=true};return e}
  function select(p,label,key,opts,value){const l=add(p,'label');l.className='field';add(l,'span',label);const e=add(l,'select');e.dataset[key]='';for(const [k,v] of opts)e.add(new Option(v,k));if(value!==undefined)e.value=value;e.onchange=()=>{dirty=true};return e}
  async function loadSettlement(){
-  const t=++epoch;busy=true;dirty=false;settlement=null;body.replaceChildren();status.textContent='Загрузка начислений…';
-  try{const saved=await store.loadSettlement();if(!dialog.isConnected||t!==epoch)return;settlement=saved;busy=false;render();status.textContent=''}
+  const t=++epoch;busy=true;dirty=false;settlement=null;settlementAccount=null;body.replaceChildren();status.textContent='Загрузка начислений…';
+  try{const account=typeof store.loadSettlementAccount==='function'?await store.loadSettlementAccount():null,saved=account?account.settlement:await store.loadSettlement();if(!dialog.isConnected||t!==epoch)return;settlementAccount=account;settlement=saved;busy=false;render();status.textContent=''}
   catch(e){if(dialog.isConnected&&t===epoch){busy=false;status.textContent=e.message;button(body,'Повторить','financeRetry',load)}}
  }
 
@@ -94,7 +94,7 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
   const output=add(c,'div');
   function display(){
    try{
-    const v=trainingPayrollMonth(ledger,actor,m.value,day);payrollMonth=m.value;output.replaceChildren();
+    const v=settlementAccount?trainingPayrollAccountOwnerMonth(settlementAccount,actor,m.value,day):trainingPayrollMonth(ledger,actor,m.value,day);payrollMonth=m.value;output.replaceChildren();
     add(output,'p','Аванс: '+v.advanceDate).dataset.payrollAdvanceDate='';
     add(output,'p','Окончательный расчёт: '+v.finalDate).dataset.payrollFinalDate='';
     add(output,'small','Суммы будущих выплат не назначены. Выплаты за расчётный месяц учитываются по состоянию на '+day+'. Подрядчик — отдельно.');
@@ -114,11 +114,12 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
   add(body,'h3','Расчёты с исполнителями');
   add(body,'p','Учебные начисления и выплаты. Не зарплатная ведомость, не банковский перевод. Суммы не входят повторно в денежный журнал.');
   if(!settlement){add(body,'p','Реестр недоступен');return}
-  const view=trainingSettlementPayees(settlement,actor),s=view.summary;
+  const view=settlementAccount?trainingPayrollAccountSettlement(settlementAccount,actor):trainingSettlementPayees(settlement,actor),s=view.summary;
   const counts=add(body,'div');counts.className='kd-v2-grid two';
   for(const [k,label] of [['totalAccruedKop','Начислено'],['paidKop','Учебно выплачено'],['totalRemainingKop','К выплате']]){
    const c=add(counts,'div');c.className='kd-v2-card';add(c,'small',label);add(c,'strong',money(s[k])).dataset.settlementMetric=k;
   }
+  if(view.hasAdvanceCredits)add(body,'p','Учтены денежные авансы. Регистрация новых выплат временно заблокирована до завершения проверки. Незачтённый аванс: '+money(s.unappliedAdvanceKop));
   if(s.unknownCount)add(body,'p','Неизвестных начислений: '+s.unknownCount+' · известный остаток '+money(s.knownRemainingKop));
   const names={'training-master':'Универсальный мастер','training-painter':'Маляр','training-sheather':'Зашивщик','training-contractor':'Монтажная организация','training-welder':'Сварщик'};
   renderPayrollMonth(body,settlement,names);
@@ -138,7 +139,7 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
    }
   }
   const eligible=s.rows.filter(r=>r.remainingKop!==null&&r.remainingKop>0);
-  if(eligible.length){
+  if(eligible.length&&!view.hasAdvanceCredits){
    const form=add(body,'section');form.className='kd-v2-card';add(form,'h4','Зарегистрировать учебную выплату');
    const related=select(form,'Принятый наряд','settlementRelated',eligible.map((r,i)=>[String(i),label(r)+' · '+money(r.remainingKop)]),'0');
    const value=field(form,'Сумма, ₽','settlementAmount','text');value.inputMode='decimal';
@@ -156,7 +157,7 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
   const history=add(body,'details');history.dataset.settlementHistory='';add(history,'summary','История выплат · '+view.paymentHistory.length);
   for(const p of view.paymentHistory.slice().reverse()){
    const c=add(history,'details');c.dataset.settlementPaymentGroup=p.id;
-   const kind=p.kind==='advance'?'Аванс':p.kind==='final'?'Окончательный расчёт':'Выплата по наряду';
+   const kind=p.kind==='advance'||p.kind==='advanceCredit'?'Аванс':p.kind==='final'?'Окончательный расчёт':'Выплата по наряду';
    add(c,'summary',financeBusinessDate(p.paidAt)+' · '+name(p)+' · '+kind+' · '+p.month+' · '+money(p.amountKop));
    for(const a of p.allocations)add(c,'p',title(a)+' · '+a.instanceId.slice(0,8)+' · '+money(a.amountKop));
   }
@@ -226,6 +227,7 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
   add(body,'p','10-го — расчёт за предыдущий месяц, 25-го — аванс за текущий. Это план, не платёжная ведомость. Подрядчик учитывается отдельно.').className='kd-v2-note';
   if(!payrollCalendar){add(body,'p','Календарь недоступен');return}
   const v=payrollCalendar,day=today(),names={'training-master':'Универсальный мастер','training-welder':'Сварщик','training-painter':'Маляр','training-sheather':'Зашивщик','training-installer':'Монтажник (старый учебный маршрут)'};
+  if(v.hasAdvanceCredits)add(body,'p','Учтены денежные авансы. Изменение выплат пока заблокировано до завершения проверки.');
   const month=field(body,'Календарный месяц','payrollCalendarMonth','month',v.month);month.oninput=null;
   button(body,'Показать месяц','payrollCalendarApply',()=>{if(!busy&&(!dirty||confirm('Перейти без сохранения?')))loadPayrollCalendar(month.value)});
   const metric=(p,k,label,value)=>{const row=add(p,'div');row.className='kd-product-row';add(row,'span',label);add(row,'b',money(value)).dataset.payrollCalendarMetric=k};
@@ -239,7 +241,7 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
     const closeStatus=entry.closureStatus??'open';
     add(c,'p',closeStatus==='closed'?'Месяц закрыт':closeStatus==='requiresReview'?'Требуется повторная сверка: состав начислений изменился.':'Месяц не закрыт').dataset.payrollClosureStatus=closeStatus;
     if(entry.closedAt)add(c,'small','Закрытие: '+financeBusinessDate(entry.closedAt));
-    if(closeStatus==='open'&&entry.workMonth<day.slice(0,7)&&entry.knownRemainingAcceptedKop!==null&&entry.unknownRemainingCount===0&&typeof store.closePayrollMonth==='function'){
+    if(!v.hasAdvanceCredits&&closeStatus==='open'&&entry.workMonth<day.slice(0,7)&&entry.knownRemainingAcceptedKop!==null&&entry.unknownRemainingCount===0&&typeof store.closePayrollMonth==='function'){
      const details=add(c,'details');add(details,'summary','Закрыть расчётный месяц');
      add(details,'small','Сверьте все принятые работы и ранее зарегистрированные выплаты. Закрытие фиксирует начисления и не переводит деньги.');
      const reason=field(details,'Основание сверки','payrollCloseReason','text');reason.maxLength=250;
@@ -264,10 +266,12 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
     if(entry.kind==='advance')metric(row,'target','План аванса',p.advanceTargetKop);
     else{metric(row,'remainingAccepted','Остаток принятых работ',p.remainingAcceptedKop);if(entry.closureStatus==='closed')metric(row,'approvedEmployee','Утверждённый остаток',p.finalApprovedKop)}
     metric(row,'paidForMonth','Уже выплачено за расчётный месяц',p.paidForMonthKop);
+    if(p.advanceCreditKop)metric(row,'cashAdvance','Выданный денежный аванс',p.advanceCreditKop);
+    if(p.unappliedAdvanceKop>0)metric(row,'unappliedAdvance','Незачтённый аванс',p.unappliedAdvanceKop);
     if(p.unknownAccrualCount)add(row,'small','Неизвестных начислений: '+p.unknownAccrualCount);
     const available=entry.kind==='final'?p.finalApprovedKop:p.remainingAcceptedKop;
     const permitted=entry.kind==='final'?entry.closureStatus==='closed':entry.workMonth===day.slice(0,7)&&entry.closureStatus==='open';
-    if(permitted&&available>0&&typeof store.payPayrollMonth==='function'){
+    if(!v.hasAdvanceCredits&&permitted&&available>0&&typeof store.payPayrollMonth==='function'){
      const d=add(row,'details');d.dataset.payrollMonthlyPayment='';add(d,'summary','Зарегистрировать учебную выплату');
      const value=field(d,'Выплачено, ₽','payrollMonthlyAmount','text');value.inputMode='decimal';
      add(d,'small','Распределение по принятым работам от ранних к поздним. Не банковский перевод.');
@@ -284,6 +288,7 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
    }
   }
   if(v.month<day.slice(0,7)){add(body,'p','Планы авансов за прошедшие месяцы доступны только для просмотра.');button(body,'Обновить календарь','payrollCalendarRefresh',()=>{if(!dirty||confirm('Обновить без сохранения?'))loadPayrollCalendar(v.month)});return}
+  if(v.hasAdvanceCredits){button(body,'Обновить календарь','payrollCalendarRefresh',()=>loadPayrollCalendar(v.month));return}
   const advance=v.entries.find(e=>e.kind==='advance');
   const form=add(body,'section');form.className='kd-v2-card';form.dataset.payrollAdvanceForm='';
   add(form,'h4','Назначить или изменить аванс');

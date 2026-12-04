@@ -533,3 +533,67 @@ export function trainingAdvanceCreditStorageKey(ownerId){
  if(!id(ownerId))throw Error('Учебный счёт недоступен');
  return 'kd-v2-training-advance-credits:'+ownerId;
 }
+
+
+// Read projections: virtual credit allocation never creates another cash event.
+function applyAdvanceToRows(rows,events){
+ const remaining=new Map(),key=(payeeId,month)=>JSON.stringify([payeeId,month]);
+ for(const e of events){const k=key(e.payeeId,e.month);remaining.set(k,sum(remaining.get(k)??0,e.amountKop))}
+ const out=rows.map(r=>({...r,advanceAppliedKop:0})),sorted=[...out].sort((a,b)=>a.acceptedAt.localeCompare(b.acceptedAt)||settlementKey(a).localeCompare(settlementKey(b)));
+ for(const r of sorted){
+  if(r.costGroup!=='wages'||r.remainingKop===null)continue;
+  const k=key(r.payeeId,financeBusinessDate(r.acceptedAt).slice(0,7)),n=Math.min(r.remainingKop,remaining.get(k)??0);
+  r.remainingKop-=n;r.advanceAppliedKop=n;remaining.set(k,(remaining.get(k)??0)-n);
+ }
+ return out;
+}
+export function trainingPayrollAccountSettlement(raw,actor){
+ const account=restoreTrainingPayrollAccount(raw,actor),base=trainingSettlementPayees(account.settlement,actor),events=account.credits.events;
+ if(!events.length)return {...base,accountRevision:account.revision,hasAdvanceCredits:false};
+ const adjusted=applyAdvanceToRows(base.summary.rows,events),groups=new Map();
+ for(const g of base.groups)groups.set(JSON.stringify([g.payeeId,g.costGroup]),{...g,rows:adjusted.filter(r=>r.payeeId===g.payeeId&&r.costGroup===g.costGroup),advanceCreditKop:0,unappliedAdvanceKop:0});
+ for(const e of events){
+  const k=JSON.stringify([e.payeeId,'wages']),g=groups.get(k)??{payeeId:e.payeeId,costGroup:'wages',rows:[],knownAccruedKop:0,paidKop:0,knownRemainingKop:0,unknownCount:0,advanceCreditKop:0,unappliedAdvanceKop:0};
+  g.advanceCreditKop=sum(g.advanceCreditKop,e.amountKop);g.paidKop=sum(g.paidKop,e.amountKop);groups.set(k,g);
+ }
+ for(const g of groups.values()){
+  g.knownRemainingKop=g.rows.filter(r=>r.remainingKop!==null).reduce((n,r)=>sum(n,r.remainingKop),0);
+  const applied=g.rows.reduce((n,r)=>sum(n,r.advanceAppliedKop),0);
+  g.unappliedAdvanceKop=g.unknownCount&&g.advanceCreditKop?null:g.advanceCreditKop-applied;
+  g.totalAccruedKop=g.unknownCount?null:g.knownAccruedKop;g.totalRemainingKop=g.unknownCount?null:g.knownRemainingKop;
+ }
+ const list=[...groups.values()],creditCash=events.reduce((n,e)=>sum(n,e.amountKop),0),knownRemainingKop=list.reduce((n,g)=>sum(n,g.knownRemainingKop),0);
+ const paymentHistory=[...base.paymentHistory,...events.map(e=>({id:'credit:'+e.id,payeeId:e.payeeId,costGroup:'wages',month:e.month,kind:'advanceCredit',paidAt:e.paidAt,amountKop:e.amountKop,allocations:[]}))].sort((a,b)=>a.paidAt.localeCompare(b.paidAt)||a.id.localeCompare(b.id));
+ return {...base,accountRevision:account.revision,hasAdvanceCredits:true,groups:list,paymentHistory,summary:{...base.summary,rows:adjusted,paidKop:sum(base.summary.paidKop,creditCash),knownRemainingKop,totalRemainingKop:base.summary.unknownCount?null:knownRemainingKop,unappliedAdvanceKop:list.some(g=>g.unappliedAdvanceKop===null)?null:list.reduce((n,g)=>sum(n,g.unappliedAdvanceKop),0)}};
+}
+export function trainingPayrollAccountOwnerMonth(raw,actor,month,asOf){
+ const a=restoreTrainingPayrollAccount(raw,actor),base=trainingPayrollMonth(a.settlement,actor,month,asOf),v=trainingPayrollAccountMonth(a,actor,month,asOf);
+ return {...base,...v,unknownCount:v.payees.reduce((n,g)=>sum(n,g.unknownCount),0),monthClosed:v.closureStatus==='closed'};
+}
+export function trainingPayrollAccountCalendar(raw,plans,actor,month,asOf){
+ const a=restoreTrainingPayrollAccount(raw,actor),base=trainingPayrollCalendar({plans,settlement:a.settlement,closures:a.closures,month,asOf},actor);
+ if(!a.credits.revision)return {...base,accountRevision:a.revision,creditRevision:0,hasAdvanceCredits:false};
+ return {...base,accountRevision:a.revision,creditRevision:a.credits.revision,hasAdvanceCredits:true,entries:base.entries.map(entry=>{
+  const v=trainingPayrollAccountMonth(a,actor,entry.workMonth,asOf),payees=new Map(entry.payees.map(p=>[p.payeeId,{...p}]));
+  for(const g of v.payees){
+   const p=payees.get(g.payeeId)??{payeeId:g.payeeId,advanceTargetKop:null,planRevisionId:null};
+   payees.set(g.payeeId,{...p,knownAccruedKop:g.knownAccruedKop,totalAccruedKop:g.totalAccruedKop,paidForMonthKop:g.paidForMonthKop,remainingAcceptedKop:g.remainingKop,advanceCreditKop:g.advanceCreditKop,unappliedAdvanceKop:g.unappliedAdvanceKop,unknownAccrualCount:g.unknownCount,finalApprovedKop:entry.kind==='final'&&v.closureStatus==='closed'?g.approvedRemainingKop:null});
+  }
+  const rows=[...payees.values()],known=rows.filter(p=>p.remainingAcceptedKop!==null);
+  return {...entry,payees:rows,knownRemainingAcceptedKop:known.length?known.reduce((n,p)=>sum(n,p.remainingAcceptedKop),0):null,unknownRemainingCount:rows.length-known.length,approvedDueKop:entry.kind==='final'&&v.closureStatus==='closed'?v.approvedRemainingKop:null,unappliedAdvanceKop:v.unappliedAdvanceKop};
+ })};
+}
+export function trainingPersonalAccountSettlement(raw,owner,trainingActor){
+ const a=restoreTrainingPayrollAccount(raw,owner),base=trainingPersonalSettlement(a.settlement,owner,trainingActor);
+ if(!a.credits.events.some(e=>e.payeeId===trainingActor.id)||trainingActor.role==='contractor')return base;
+ const view=trainingPayrollAccountSettlement(a,owner),g=view.groups.find(g=>g.payeeId===trainingActor.id&&g.costGroup==='wages');
+ return {...base,rows:g.rows.map(r=>pickFields(r,['instanceId','operationId','acceptedAt','amountKop','paidKop','remainingKop','advanceAppliedKop'])),paidKop:g.paidKop,totalAccruedKop:g.totalAccruedKop,totalRemainingKop:g.totalRemainingKop,unappliedAdvanceKop:g.unappliedAdvanceKop,paymentHistory:view.paymentHistory.filter(p=>p.payeeId===trainingActor.id&&p.costGroup==='wages').map(({payeeId,costGroup,...p})=>p)};
+}
+export function trainingPersonalAccountMonth(raw,plans,owner,trainingActor,month,asOf){
+ const a=restoreTrainingPayrollAccount(raw,owner),base=trainingPersonalPayrollMonth(a.settlement,owner,trainingActor,month,asOf,a.closures,plans);
+ const events=a.credits.events.filter(e=>e.payeeId===trainingActor.id&&e.month===month&&financeBusinessDate(e.paidAt)<=asOf);
+ if(!events.length)return base;
+ const v=trainingPayrollAccountMonth(a,owner,month,asOf),g=v.payees.find(p=>p.payeeId===trainingActor.id),cash=events.reduce((n,e)=>sum(n,e.amountKop),0);
+ const rows=applyAdvanceToRows(base.rows.map(r=>({...r,payeeId:trainingActor.id,costGroup:'wages'})),events).map(({payeeId,costGroup,...r})=>r);
+ return {...base,rows,totalAccruedKop:g.totalAccruedKop,knownAccruedKop:g.knownAccruedKop,paidForMonthKop:g.paidForMonthKop,remainingKop:g.remainingKop,unappliedAdvanceKop:g.unappliedAdvanceKop,advanceCreditKop:g.advanceCreditKop,finalPlanKop:g.approvedRemainingKop,cashPaidInMonthKop:base.cashPaidInMonthKop===null?null:sum(base.cashPaidInMonthKop,cash)};
+}

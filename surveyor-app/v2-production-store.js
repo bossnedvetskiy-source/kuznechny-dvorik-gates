@@ -1,5 +1,5 @@
 import {newTrainingRoute,restoreTrainingRoute,transitionTrainingRoute,TRAINING_ACTORS,trainingRouteAccrualSnapshots} from './v2-production-training.js';
-import {newTrainingSettlement,mergeTrainingAccruals,trainingSettlementStorageKey,trainingPersonalSettlement,trainingPersonalPayrollMonth,newTrainingPayrollClosures,newTrainingPayrollPlans} from './v2-finance-training.js';
+import {newTrainingSettlement,mergeTrainingAccruals,trainingSettlementStorageKey,trainingPersonalSettlement,trainingPersonalPayrollMonth,newTrainingPayrollClosures,newTrainingPayrollPlans,composeTrainingPayrollAccount,trainingAdvanceCreditStorageKey,trainingPersonalAccountSettlement,trainingPersonalAccountMonth} from './v2-finance-training.js';
 // Training session per authenticated local owner. Never touches orders, jobs,
 // real stock, real wages or the legacy productionJobs field. Modern accepted snapshots are archived in the isolated training settlement.
 export function createTrainingStore(db,owner,isActive){
@@ -48,15 +48,15 @@ export function createTrainingStore(db,owner,isActive){
    tx.onabort=()=>reject(problem||tx.error||Error('Чтение начислений прервано'));
    tx.onerror=()=>{problem=problem||tx.error};
    try{
-    const meta=tx.objectStore('meta'),req=meta.get(trainingSettlementStorageKey(owner.id)),close=meta.get('kd-v2-training-payroll-closures:'+owner.id),plan=meta.get('kd-v2-training-payroll-plans:'+owner.id);let count=3;
-    const finish=()=>{try{check();if(--count)return;result=project(req.result?.value??newTrainingSettlement(),close.result?.value??newTrainingPayrollClosures(),plan.result?.value??newTrainingPayrollPlans())}catch(e){problem=e;try{tx.abort()}catch{}}};
-    req.onsuccess=finish;close.onsuccess=finish;plan.onsuccess=finish;
+    const meta=tx.objectStore('meta'),req=meta.get(trainingSettlementStorageKey(owner.id)),close=meta.get('kd-v2-training-payroll-closures:'+owner.id),plan=meta.get('kd-v2-training-payroll-plans:'+owner.id),credit=meta.get(trainingAdvanceCreditStorageKey(owner.id));let count=4;
+    const finish=()=>{try{check();if(--count)return;result=project(composeTrainingPayrollAccount({settlement:req.result?.value,closures:close.result?.value,credits:credit.result?.value},owner),plan.result?.value??newTrainingPayrollPlans())}catch(e){problem=e;try{tx.abort()}catch{}}};
+    req.onsuccess=finish;close.onsuccess=finish;plan.onsuccess=finish;credit.onsuccess=finish;
    }catch(e){problem=e;try{tx.abort()}catch{reject(e)}}
   });
  }
  return {
-  loadPersonalSettlement:trainingActor=>readPersonal(raw=>trainingPersonalSettlement(raw,owner,trainingActor)),
-  loadPersonalPayrollMonth:(trainingActor,month,asOf)=>readPersonal((raw,closures,plans)=>trainingPersonalPayrollMonth(raw,owner,trainingActor,month,asOf,closures,plans)),
+  loadPersonalSettlement:trainingActor=>readPersonal(raw=>trainingPersonalAccountSettlement(raw,owner,trainingActor)),
+  loadPersonalPayrollMonth:(trainingActor,month,asOf)=>readPersonal((raw,plans)=>trainingPersonalAccountMonth(raw,plans,owner,trainingActor,month,asOf)),
   load:()=>run('readonly',old=>old),
   create:(scenario,now)=>run('readwrite',old=>{if(old)throw Error('Учебный маршрут уже существует');return {...newTrainingRoute(scenario,TRAINING_ACTORS.owner,now),instanceId:crypto.randomUUID()}}),
   transition:input=>run('readwrite',old=>{if(!old||old.instanceId!==input.instanceId)throw Error('Маршрут изменился. Обновите данные');return {...transitionTrainingRoute(old,input),instanceId:old.instanceId}},true),

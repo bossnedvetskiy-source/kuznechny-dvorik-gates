@@ -48,6 +48,7 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
    try{
     const s=await store.loadPersonalSettlement(TRAINING_ACTORS[selected]);if(!currentView())return;content.replaceChildren();
     for(const [k,l] of [['totalAccruedKop','Начислено'],['paidKop','Выплачено'],['totalRemainingKop','Осталось получить']]){const row=add(content,'p',l+': ');add(row,'b',money(s[k])).dataset.personalMetric=k}
+    if(s.unappliedAdvanceKop>0)add(content,'p','Незачтённый аванс: '+money(s.unappliedAdvanceKop));
     if(!s.rows.length)add(content,'p','Нет начислений в архиве.');
     if(s.unknownCount)add(content,'p','Есть начисления с неизвестной суммой: '+s.unknownCount);
     const history=add(content,'details');history.dataset.personalAccruals='';add(history,'summary','Начисления · '+s.rows.length);
@@ -55,7 +56,7 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
     const paid=add(content,'details');paid.dataset.personalPayments='';const paymentEntries=s.paymentHistory??s.payments.map(p=>({...p,kind:'operation',allocations:[p]}));add(paid,'summary','Выплаты · '+paymentEntries.length);
     for(const p of paymentEntries.slice().reverse()){
      const d=add(paid,'details');d.dataset.personalPaymentGroup=p.id;
-     add(d,'summary',(p.kind==='advance'?'Аванс':p.kind==='final'?'Окончательный расчёт':'Выплата по наряду')+(p.month?' · '+p.month:'')+' · '+eventTime.format(new Date(p.paidAt))+' · '+money(p.amountKop));
+     add(d,'summary',(p.kind==='advance'||p.kind==='advanceCredit'?'Аванс':p.kind==='final'?'Окончательный расчёт':'Выплата по наряду')+(p.month?' · '+p.month:'')+' · '+eventTime.format(new Date(p.paidAt))+' · '+money(p.amountKop));
      for(const a of p.allocations)add(d,'p',title(a)+' · '+money(a.amountKop));
     }
    }catch(e){if(currentView()){content.replaceChildren();add(content,'p','Не удалось получить историю. Обновите данные.')}} 
@@ -77,6 +78,8 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
      for(const [k,l] of [['totalAccruedKop','Начислено'],['paidForMonthKop','Выплачено за этот месяц'],['remainingKop','Остаток по принятым работам'],['cashPaidInMonthKop','Получено в календарном месяце']]){
       const row=add(output,'p',l+': ');add(row,'b',money(s[k])).dataset.personalPayrollMetric=k;
      }
+     if(s.advanceCreditKop){const row=add(output,'p','Выданный денежный аванс: ');add(row,'b',money(s.advanceCreditKop)).dataset.personalPayrollMetric='advanceCreditKop'}
+     if(s.unappliedAdvanceKop>0){const row=add(output,'p','Незачтённый аванс: ');add(row,'b',money(s.unappliedAdvanceKop)).dataset.personalPayrollMetric='unappliedAdvanceKop'}
      const closure=s.closureStatus??'open';
      add(output,'p',closure==='closed'?'Месяц закрыт':closure==='requiresReview'?'Требуется сверка начислений':'Месяц не закрыт').dataset.personalPayrollClosure=closure;
      for(const [k,l] of [['advancePlanKop','План аванса'],['approvedAccruedKop','Утверждено начислений'],['finalPlanKop','Утверждённый остаток']]){const row=add(output,'p',l+': ');add(row,'b',money(s[k]??null)).dataset.personalPayrollMetric=k}
