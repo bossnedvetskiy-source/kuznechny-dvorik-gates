@@ -3977,3 +3977,35 @@ test('account projections reconcile credits across owner calendar and personal h
  expect(data.calendar.entries[1].payees.find(p=>p.payeeId==='training-master')).toMatchObject({remainingAcceptedKop:400000,advanceCreditKop:250000});
  expect(JSON.stringify(data.own)).not.toContain('training-painter');expect(data.ledgerPayments).toBe(0);
 });
+
+
+test('owner records one advance before work offline and both payment paths honor the reconciled balance',async({page,context})=>{
+ await login(page,'admin');
+ const data=await page.evaluate(async()=>{
+  const {createTrainingFinanceStore}=await import('./v2-finance-store.js'),{createTrainingStore}=await import('./v2-production-store.js');
+  const {newTrainingSettlement,mergeTrainingAccruals,trainingSettlementStorageKey}=await import('./v2-finance-training.js');
+  const db=await new Promise((ok,err)=>{const r=indexedDB.open('kd-credit-write-'+crypto.randomUUID(),1);r.onupgradeneeded=()=>r.result.createObjectStore('meta',{keyPath:'key'});r.onsuccess=()=>ok(r.result);r.onerror=()=>err(r.error)});
+  const actor={role:'owner',id:'owner-demo'},store=createTrainingFinanceStore(db,actor,()=>true),production=createTrainingStore(db,actor,()=>true),month='2026-11',day='2026-11-05',payeeId='training-master',e={id:'credit',month,payeeId,paidAt:day+'T10:00:00.000Z',amountKop:250000};
+  const initial=await store.loadPayrollCalendar(month,day);
+  const input={expectedAccountRevision:initial.accountRevision,expectedPlanRevision:initial.planRevision,event:e};
+  await store.recordPayrollCredit(month,day,input);
+  const early=await production.loadPersonalPayrollMonth({role:'master',id:payeeId},month,day);
+  let denied=0;try{await store.recordPayrollCredit(month,day,input)}catch{denied++}
+  const a={trainingOnly:true,instanceId:'route',operationId:'w',payeeId,targetId:'order',costGroup:'wages',costTarget:'product',acceptedAt:'2026-11-20T10:00:00.000Z',tariffRevision:'training',amountKop:650000};
+  const ledger=mergeTrainingAccruals(newTrainingSettlement(),[a],actor);
+  await new Promise((ok,err)=>{const tx=db.transaction('meta','readwrite');tx.objectStore('meta').put({key:trainingSettlementStorageKey(actor.id),value:ledger});tx.oncomplete=ok;tx.onerror=err});
+  const v=await store.loadPayrollCalendar(month,'2026-11-25');
+  const payment={trainingOnly:true,id:'manual',instanceId:a.instanceId,operationId:a.operationId,payeeId,paidAt:'2026-11-25T10:00:00.000Z',amountKop:400001};
+  try{await store.paySettlement({expectedRevision:v.settlementRevision,expectedAccountRevision:v.accountRevision,payment})}catch{denied++}
+  try{await store.paySettlement({expectedRevision:v.settlementRevision,payment:{...payment,amountKop:1}})}catch{denied++}
+  const dec=await store.loadPayrollCalendar('2026-12','2026-12-01');
+  const closed=await store.closePayrollMonth('2026-12','2026-12-01',{expectedAccountRevision:dec.accountRevision,expectedPlanRevision:dec.planRevision,expectedRevision:dec.closureRevision,expectedSettlementRevision:dec.settlementRevision,event:{id:'close',month,at:'2026-12-01T10:00:00.000Z',reason:'Сверка',confirmed:true}});
+  const final=await store.payPayrollMonth('2026-12','2026-12-10',{expectedAccountRevision:closed.accountRevision,expectedPlanRevision:closed.planRevision,expectedRevision:closed.settlementRevision,expectedClosureRevision:closed.closureRevision,event:{id:'final',month,payeeId,kind:'final',paidAt:'2026-12-10T10:00:00.000Z',amountKop:400000}});
+  const own=await production.loadPersonalPayrollMonth({role:'master',id:payeeId},month,'2026-12-10'),history=await production.loadPersonalSettlement({role:'master',id:payeeId}),raw=await store.loadSettlement();
+  return {early,denied,closed,final,own,history,count:raw.accruals.length,allocated:raw.payments.reduce((n,p)=>n+p.amountKop,0)};
+ });
+ expect(data.early).toMatchObject({totalAccruedKop:0,paidForMonthKop:250000,unappliedAdvanceKop:250000});
+ expect(data.denied).toBe(3);expect(data.closed.entries[0].approvedDueKop).toBe(400000);expect(data.final.entries[0].approvedDueKop).toBe(0);
+ expect(data.own).toMatchObject({totalAccruedKop:650000,paidForMonthKop:650000,remainingKop:0,finalPlanKop:0});
+ expect(data.history.paymentHistory).toHaveLength(2);expect(data.history.paidKop).toBe(650000);expect(data.count).toBe(1);expect(data.allocated).toBe(400000);
+});

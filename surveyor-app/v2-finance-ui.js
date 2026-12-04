@@ -119,7 +119,7 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
   for(const [k,label] of [['totalAccruedKop','Начислено'],['paidKop','Учебно выплачено'],['totalRemainingKop','К выплате']]){
    const c=add(counts,'div');c.className='kd-v2-card';add(c,'small',label);add(c,'strong',money(s[k])).dataset.settlementMetric=k;
   }
-  if(view.hasAdvanceCredits)add(body,'p','Учтены денежные авансы. Регистрация новых выплат временно заблокирована до завершения проверки. Незачтённый аванс: '+money(s.unappliedAdvanceKop));
+  if(view.hasAdvanceCredits)add(body,'p','Учтены денежные авансы. Незачтённый аванс: '+money(s.unappliedAdvanceKop));
   if(s.unknownCount)add(body,'p','Неизвестных начислений: '+s.unknownCount+' · известный остаток '+money(s.knownRemainingKop));
   const names={'training-master':'Универсальный мастер','training-painter':'Маляр','training-sheather':'Зашивщик','training-contractor':'Монтажная организация','training-welder':'Сварщик'};
   renderPayrollMonth(body,settlement,names);
@@ -139,7 +139,7 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
    }
   }
   const eligible=s.rows.filter(r=>r.remainingKop!==null&&r.remainingKop>0);
-  if(eligible.length&&!view.hasAdvanceCredits){
+  if(eligible.length){
    const form=add(body,'section');form.className='kd-v2-card';add(form,'h4','Зарегистрировать учебную выплату');
    const related=select(form,'Принятый наряд','settlementRelated',eligible.map((r,i)=>[String(i),label(r)+' · '+money(r.remainingKop)]),'0');
    const value=field(form,'Сумма, ₽','settlementAmount','text');value.inputMode='decimal';
@@ -151,7 +151,7 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
    button(form,'Сохранить учебную выплату','settlementSubmit',()=>{try{
     const r=selected(),n=amount(value.value);if(!r||n>r.remainingKop)throw Error('Выплата превышает остаток');
     const payment={trainingOnly:true,id:crypto.randomUUID(),instanceId:r.instanceId,operationId:r.operationId,payeeId:r.payeeId,paidAt:new Date().toISOString(),amountKop:n};
-    commit(()=>store.paySettlement({expectedRevision:view.revision,payment}),'settlement');
+    commit(()=>store.paySettlement({expectedRevision:view.revision,expectedAccountRevision:view.accountRevision,payment}),'settlement');
    }catch(e){status.textContent=e.message}}).classList.add('primary');
   }
   const history=add(body,'details');history.dataset.settlementHistory='';add(history,'summary','История выплат · '+view.paymentHistory.length);
@@ -227,7 +227,7 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
   add(body,'p','10-го — расчёт за предыдущий месяц, 25-го — аванс за текущий. Это план, не платёжная ведомость. Подрядчик учитывается отдельно.').className='kd-v2-note';
   if(!payrollCalendar){add(body,'p','Календарь недоступен');return}
   const v=payrollCalendar,day=today(),names={'training-master':'Универсальный мастер','training-welder':'Сварщик','training-painter':'Маляр','training-sheather':'Зашивщик','training-installer':'Монтажник (старый учебный маршрут)'};
-  if(v.hasAdvanceCredits)add(body,'p','Учтены денежные авансы. Изменение выплат пока заблокировано до завершения проверки.');
+  if(v.hasAdvanceCredits)add(body,'p','В остатках учтены выданные денежные авансы.');
   const month=field(body,'Календарный месяц','payrollCalendarMonth','month',v.month);month.oninput=null;
   button(body,'Показать месяц','payrollCalendarApply',()=>{if(!busy&&(!dirty||confirm('Перейти без сохранения?')))loadPayrollCalendar(month.value)});
   const metric=(p,k,label,value)=>{const row=add(p,'div');row.className='kd-product-row';add(row,'span',label);add(row,'b',money(value)).dataset.payrollCalendarMetric=k};
@@ -241,7 +241,7 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
     const closeStatus=entry.closureStatus??'open';
     add(c,'p',closeStatus==='closed'?'Месяц закрыт':closeStatus==='requiresReview'?'Требуется повторная сверка: состав начислений изменился.':'Месяц не закрыт').dataset.payrollClosureStatus=closeStatus;
     if(entry.closedAt)add(c,'small','Закрытие: '+financeBusinessDate(entry.closedAt));
-    if(!v.hasAdvanceCredits&&closeStatus==='open'&&entry.workMonth<day.slice(0,7)&&entry.knownRemainingAcceptedKop!==null&&entry.unknownRemainingCount===0&&typeof store.closePayrollMonth==='function'){
+    if(closeStatus==='open'&&(entry.unappliedAdvanceKop??0)===0&&entry.workMonth<day.slice(0,7)&&entry.knownRemainingAcceptedKop!==null&&entry.unknownRemainingCount===0&&typeof store.closePayrollMonth==='function'){
      const details=add(c,'details');add(details,'summary','Закрыть расчётный месяц');
      add(details,'small','Сверьте все принятые работы и ранее зарегистрированные выплаты. Закрытие фиксирует начисления и не переводит деньги.');
      const reason=field(details,'Основание сверки','payrollCloseReason','text');reason.maxLength=250;
@@ -251,7 +251,7 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
        if(!confirmed.checked||!reason.value.trim())throw Error('Подтвердите сверку и укажите основание');
        const at=new Date().toISOString(),asOf=financeBusinessDate(at);
        if(!confirm('Зафиксировать учебные начисления за '+entry.workMonth+'?'))return;
-       commit(()=>store.closePayrollMonth(v.month,asOf,{expectedRevision:v.closureRevision,expectedPlanRevision:v.planRevision,expectedSettlementRevision:v.settlementRevision,event:{id:crypto.randomUUID(),month:entry.workMonth,at,reason:reason.value,confirmed:true}}),'payroll');
+       commit(()=>store.closePayrollMonth(v.month,asOf,{expectedAccountRevision:v.accountRevision,expectedRevision:v.closureRevision,expectedPlanRevision:v.planRevision,expectedSettlementRevision:v.settlementRevision,event:{id:crypto.randomUUID(),month:entry.workMonth,at,reason:reason.value,confirmed:true}}),'payroll');
       }catch(e){status.textContent=e.message}
      }).classList.add('primary');
     }
@@ -271,7 +271,7 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
     if(p.unknownAccrualCount)add(row,'small','Неизвестных начислений: '+p.unknownAccrualCount);
     const available=entry.kind==='final'?p.finalApprovedKop:p.remainingAcceptedKop;
     const permitted=entry.kind==='final'?entry.closureStatus==='closed':entry.workMonth===day.slice(0,7)&&entry.closureStatus==='open';
-    if(!v.hasAdvanceCredits&&permitted&&available>0&&typeof store.payPayrollMonth==='function'){
+    if(permitted&&available>0&&typeof store.payPayrollMonth==='function'){
      const d=add(row,'details');d.dataset.payrollMonthlyPayment='';add(d,'summary','Зарегистрировать учебную выплату');
      const value=field(d,'Выплачено, ₽','payrollMonthlyAmount','text');value.inputMode='decimal';
      add(d,'small','Распределение по принятым работам от ранних к поздним. Не банковский перевод.');
@@ -281,14 +281,13 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
        const n=amount(value.value);if(n>available)throw Error('Выплата превышает остаток');
        if(!confirm('Зарегистрировать учебную выплату '+money(n)+' сотруднику '+(names[p.payeeId]??p.payeeId)+' за '+entry.workMonth+'?'))return;
        const paidAt=new Date().toISOString();
-       commit(()=>store.payPayrollMonth(v.month,financeBusinessDate(paidAt),{expectedRevision:v.settlementRevision,expectedClosureRevision:v.closureRevision,expectedPlanRevision:v.planRevision,event:{id:crypto.randomUUID(),month:entry.workMonth,payeeId:p.payeeId,kind:entry.kind,paidAt,amountKop:n}}),'payroll');
+       commit(()=>store.payPayrollMonth(v.month,financeBusinessDate(paidAt),{expectedAccountRevision:v.accountRevision,expectedRevision:v.settlementRevision,expectedClosureRevision:v.closureRevision,expectedPlanRevision:v.planRevision,event:{id:crypto.randomUUID(),month:entry.workMonth,payeeId:p.payeeId,kind:entry.kind,paidAt,amountKop:n}}),'payroll');
       }catch(e){status.textContent=e.message}
      }).classList.add('primary');
     }
    }
   }
   if(v.month<day.slice(0,7)){add(body,'p','Планы авансов за прошедшие месяцы доступны только для просмотра.');button(body,'Обновить календарь','payrollCalendarRefresh',()=>{if(!dirty||confirm('Обновить без сохранения?'))loadPayrollCalendar(v.month)});return}
-  if(v.hasAdvanceCredits){button(body,'Обновить календарь','payrollCalendarRefresh',()=>loadPayrollCalendar(v.month));return}
   const advance=v.entries.find(e=>e.kind==='advance');
   const form=add(body,'section');form.className='kd-v2-card';form.dataset.payrollAdvanceForm='';
   add(form,'h4','Назначить или изменить аванс');
@@ -303,9 +302,22 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
     const s=target.value.trim().replace(',','.'),n=s===''?null:amountOrZero(s);
     if(!reason.value.trim())throw Error('Укажите основание');
     const at=new Date().toISOString(),asOf=financeBusinessDate(at);
-    commit(()=>store.savePayrollAdvance(v.month,asOf,{expectedRevision:v.planRevision,expectedSettlementRevision:v.settlementRevision,event:{id:crypto.randomUUID(),month:v.month,payeeId:payee.value,amountKop:n,reason:reason.value,at}}),'payroll');
+    commit(()=>store.savePayrollAdvance(v.month,asOf,{expectedAccountRevision:v.accountRevision,expectedRevision:v.planRevision,expectedSettlementRevision:v.settlementRevision,event:{id:crypto.randomUUID(),month:v.month,payeeId:payee.value,amountKop:n,reason:reason.value,at}}),'payroll');
    }catch(e){status.textContent=e.message}
   }).classList.add('primary');
+  if(v.month===day.slice(0,7)&&advance.closureStatus==='open'&&typeof store.recordPayrollCredit==='function'){
+   const d=add(body,'details');d.className='kd-v2-card';d.dataset.payrollCreditForm='';add(d,'summary','Выданный аванс (в том числе до начислений)');
+   const recipient=select(d,'Сотрудник','payrollCreditPayee',Object.entries(names),calendarPayee);
+   const cash=field(d,'Выдано, ₽','payrollCreditAmount','text');cash.inputMode='decimal';
+   add(d,'small','Записывает одну учебную денежную выплату. Не создаёт начисление. Незачтённый остаток не переносится автоматически.');
+   button(d,'Зарегистрировать аванс','payrollCreditSubmit',()=>{
+    try{
+     const n=amount(cash.value),paidAt=new Date().toISOString();
+     if(!confirm('Подтвердить учебный аванс '+money(n)+' сотруднику '+names[recipient.value]+' за '+v.month+'?'))return;
+     commit(()=>store.recordPayrollCredit(v.month,financeBusinessDate(paidAt),{expectedAccountRevision:v.accountRevision,expectedPlanRevision:v.planRevision,event:{id:crypto.randomUUID(),month:v.month,payeeId:recipient.value,paidAt,amountKop:n}}),'payroll');
+    }catch(e){status.textContent=e.message}
+   }).classList.add('primary');
+  }
   function amountOrZero(s){if(/^0+(?:\.0{1,2})?$/.test(s))return 0;return amount(s)}
   button(body,'Обновить календарь','payrollCalendarRefresh',()=>{if(!dirty||confirm('Обновить без сохранения?'))loadPayrollCalendar(v.month)});
  }

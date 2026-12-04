@@ -119,8 +119,7 @@ export function createTrainingFinanceStore(db,actor,isActive){
      check();if(--waiting)return;
      const account=composeTrainingPayrollAccount({settlement:a.result?.value,closures:b.result?.value,credits:c.result?.value},actor);
      if(input.expectedRevision!==account.settlement.revision)throw Error('Учебный реестр изменился. Обновите данные');
-     // Fail closed on nonempty credits until all legacy readers are switched.
-     if(account.credits.revision)throw Error('Необходима сверка авансов в едином счёте');
+     if((account.credits.revision||input.expectedAccountRevision!==undefined)&&input.expectedAccountRevision!==account.revision)throw Error('Счёт изменился. Обновите данные');
      result=changeTrainingPayrollAccount(account,{expectedRevision:account.revision,action:'operationPayment',event:input.payment},actor).settlement;
      const put=meta.put({key,value:result});put.onsuccess=()=>{try{check()}catch(e){fail(e)}};
     }catch(e){fail(e)}};
@@ -148,9 +147,13 @@ export function createTrainingFinanceStore(db,actor,isActive){
      let plans=restoreTrainingPayrollPlans(a.result?.value??newTrainingPayrollPlans(),actor);
      let settlement=restoreTrainingSettlement(b.result?.value??newTrainingSettlement(),actor);
      let closures=restoreTrainingPayrollClosures(c.result?.value??newTrainingPayrollClosures(),actor);
-     const account=composeTrainingPayrollAccount({settlement,closures,credits:d.result?.value},actor);
-     if(input&&account.credits.revision)throw Error('Необходима сверка авансов в едином счёте');
-     if(input?.monthlyPayment){
+     let account=composeTrainingPayrollAccount({settlement,closures,credits:d.result?.value},actor);
+     if(input&&(account.credits.revision||input.expectedAccountRevision!==undefined)&&input.expectedAccountRevision!==account.revision)throw Error('Счёт изменился. Обновите данные');
+     if(input?.advanceCredit){
+      const e=input.event;
+      if(e?.month!==month||financeBusinessDate(e?.paidAt)!==asOf||month!==asOf.slice(0,7)||input.expectedPlanRevision!==plans.revision||input.expectedAccountRevision!==account.revision)throw Error('Данные изменились. Обновите календарь');
+      account=changeTrainingPayrollAccount(account,{expectedRevision:account.revision,action:'advanceCredit',event:e},actor);
+     }else if(input?.monthlyPayment){
       const e=input.event,[y,m]=month.split('-').map(Number),previous=m===1?String(y-1)+'-12':String(y)+'-'+String(m-1).padStart(2,'0');
       if(!e||e.month!==(e.kind==='final'?previous:month)||financeBusinessDate(e.paidAt)!==asOf||input.expectedPlanRevision!==plans.revision)throw Error('Данные изменились. Обновите календарь');
       if(input.expectedRevision!==settlement.revision||input.expectedClosureRevision!==closures.revision)throw Error('Данные изменились. Обновите календарь');
@@ -164,8 +167,8 @@ export function createTrainingFinanceStore(db,actor,isActive){
       if(input.expectedSettlementRevision!==settlement.revision||input.event?.month!==month||financeBusinessDate(input.event?.at)!==asOf)throw Error('Данные изменились. Обновите календарь');
       plans=changeTrainingPayrollPlan(plans,input,actor);
      }
-     result=trainingPayrollAccountCalendar(composeTrainingPayrollAccount({settlement,closures,credits:d.result?.value},actor),plans,actor,month,asOf);
-     if(input){const req=meta.put(input.monthlyPayment?{key:trainingSettlementStorageKey(actor.id),value:settlement}:input.close?{key:closeKey,value:closures}:{key:planKey,value:plans});req.onsuccess=guard(()=>{})}
+     result=trainingPayrollAccountCalendar(composeTrainingPayrollAccount({settlement,closures,credits:account.credits},actor),plans,actor,month,asOf);
+     if(input){const req=meta.put(input.advanceCredit?{key:trainingAdvanceCreditStorageKey(actor.id),value:account.credits}:input.monthlyPayment?{key:trainingSettlementStorageKey(actor.id),value:settlement}:input.close?{key:closeKey,value:closures}:{key:planKey,value:plans});req.onsuccess=guard(()=>{})}
     };
     a.onsuccess=guard(finish);b.onsuccess=guard(finish);c.onsuccess=guard(finish);d.onsuccess=guard(finish);
    }catch(e){fail(e)}
@@ -174,6 +177,7 @@ export function createTrainingFinanceStore(db,actor,isActive){
  return {
   loadPayrollCalendar:(month,asOf)=>payroll(month,asOf),
   savePayrollAdvance:(month,asOf,input)=>payroll(month,asOf,input),
+  recordPayrollCredit:(month,asOf,input)=>payroll(month,asOf,{...input,advanceCredit:true}),
   closePayrollMonth:(month,asOf,input)=>payroll(month,asOf,{...input,close:true}),
   payPayrollMonth:(month,asOf,input)=>payroll(month,asOf,{...input,monthlyPayment:true}),
   loadEconomics:()=>economics(),

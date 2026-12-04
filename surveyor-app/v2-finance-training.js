@@ -500,6 +500,7 @@ export function changeTrainingPayrollAccount(raw,{expectedRevision,action,event}
  if(action==='accrue'){
   a.settlement=mergeTrainingAccruals(a.settlement,event,actor);
  }else if(action==='advanceCredit'){
+  if(!event||a.settlement.payments.some(p=>p.payeeId===event.payeeId&&p.paidAt>event.paidAt))throw Error('Сначала сверните более поздние выплаты');
   a.credits=recordTrainingAdvanceCredit(a.credits,a.settlement,a.closures,{expectedRevision:a.credits.revision,expectedSettlementRevision:a.settlement.revision,expectedClosureRevision:a.closures.revision,event},actor);
  }else if(action==='close'){
   a.closures=closeTrainingPayrollMonth(a.closures,a.settlement,{expectedRevision:a.closures.revision,expectedSettlementRevision:a.settlement.revision,event},actor);
@@ -516,6 +517,10 @@ export function changeTrainingPayrollAccount(raw,{expectedRevision,action,event}
   if(action==='monthlyPayment'||source.costGroup==='wages'){
    const v=trainingAdvanceCreditOverview({credits:a.credits,settlement:a.settlement,month,asOf:day},actor),p=v.payees.find(p=>p.payeeId===event.payeeId);
    if(p?.remainingKop==null||event.amountKop>p.remainingKop)throw Error('Выплата превышает остаток с учётом аванса');
+   if(action==='operationPayment'&&a.credits.revision){
+    const row=trainingPayrollAccountSettlement(a,actor).summary.rows.find(r=>settlementKey(r)===settlementKey(event));
+    if(row?.remainingKop==null||event.amountKop>row.remainingKop)throw Error('Выплата превышает остаток наряда с учётом аванса');
+   }
    if(action==='operationPayment'&&trainingPayrollClosureStatus(a.closures,a.settlement,month,day,actor).status==='requiresReview')throw Error('Месяц требует сверки');
   }
   a.settlement=action==='monthlyPayment'?postTrainingMonthlyPayment(a.settlement,a.closures,{expectedRevision:a.settlement.revision,expectedClosureRevision:a.closures.revision,event},actor):postTrainingSettlementPayment(a.settlement,{expectedRevision:a.settlement.revision,payment:event},actor);
