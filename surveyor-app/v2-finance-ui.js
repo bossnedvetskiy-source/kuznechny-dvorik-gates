@@ -1,4 +1,4 @@
-import {draftFinanceQueue,trainingFinanceSummary,financeBusinessDate,trainingSettlementPayees,draftFinanceOverview,draftFinanceByPeriod,trainingPayrollMonth,trainingPayrollAccountSettlement,trainingPayrollAccountOwnerMonth} from './v2-finance-training.js';
+import {draftFinanceQueue,trainingFinanceSummary,financeBusinessDate,trainingSettlementPayees,draftFinanceOverview,draftFinanceByPeriod,trainingPayrollMonth,trainingPayrollAccountSettlement,trainingPayrollAccountOwnerMonth,trainingFinancePeriodSources} from './v2-finance-training.js';
 import {draftFulfillmentQueue,FULFILLMENT_MODES,orderIdentityLabels} from './v2-order-draft.js';
 const money=n=>n===null?'Не определено':new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n/100);
 const actions={receipt:'Поступление',expense:'Расход',refund:'Возврат клиенту',expenseReturn:'Возврат расхода'};
@@ -46,7 +46,7 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
   const current=planPeriod??{from:day.slice(0,7)+'-01',to:monthEnd(day.slice(0,7))};
   const mode=select(c,'Период','financePeriodMode',[['month','Месяц'],['quarter','Квартал'],['year','Год'],['custom','Произвольный период']],current.mode??'month');
   mode.onchange=()=>{showFields()};
-  const fields=add(c,'div'),result=add(c,'div');
+  const fields=add(c,'div'),result=add(c,'div');let periodRequest=0;
   function monthEnd(m){const [y,n]=m.split('-').map(Number);return m+'-'+String(new Date(Date.UTC(y,n,0)).getUTCDate()).padStart(2,'0')}
   function cleanField(p,label,key,type,value){const i=field(p,label,key,type,value);i.oninput=null;return i}
   function showFields(){
@@ -84,6 +84,47 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
    for(const m of v.months){const row=add(result,'div');row.className='kd-product-row';row.dataset.financePeriodMonthRow=m.month;add(row,'span',m.month);add(row,'b',money(m.knownPlanKop));if(m.unknownAmountCount)add(row,'small','Без суммы: '+m.unknownAmountCount)}
    if(!v.months.length)add(result,'p','Нет датированных планов в выбранном периоде.');
    status.textContent='';
+   if(typeof store.loadPeriodSources==='function'){
+    const token=++periodRequest,section=add(result,'section');section.dataset.financePeriodSources='';
+    add(section,'h4','Фактические данные · учебные источники');add(section,'small','Реальная выручка, полная себестоимость и прибыль не определены. Независимые учебные источники не суммируются.');
+    const content=add(section,'div');add(content,'p','Загрузка…');
+    const load=async()=>{
+     try{
+      const data=await store.loadPeriodSources();if(!section.isConnected||token!==periodRequest)return;
+      const p=trainingFinancePeriodSources(data,actor,{from:v.from,to:v.to},day);content.replaceChildren();
+      const metric=(parent,key,label,n)=>{const row=add(parent,'div');row.className='kd-product-row';add(row,'span',label);add(row,'b',money(n)).dataset.periodSourceMetric=key};
+      if(!p.actualThrough)add(content,'p','Будущий период: только планы, фактические данные ещё отсутствуют.');
+      else{
+       add(content,'small','Данные по состоянию на '+p.actualThrough);
+       add(content,'h4','Учебный денежный журнал');
+       metric(content,'receipts','Поступления за вычетом возвратов',p.cashJournal?.netReceiptsKop??null);
+       metric(content,'expenses','Расходы за вычетом возвратов',p.cashJournal?.netExpensesKop??null);
+       metric(content,'materials','Материалы (денежные расходы)',p.cashJournal?.netMaterialExpensesKop??null);
+       add(content,'h4','Учебный архив исполнителей');
+       metric(content,'wagesAccrued','Зарплата начислена',p.payroll.wagesAccruedKop);
+       metric(content,'wagesPaid','Зарплата выплачена',p.payroll.wagesPaidKop);
+       metric(content,'installationAccrued','Монтаж подрядчика начислен',p.payroll.installationAccruedKop);
+       metric(content,'installationPaid','Монтаж подрядчика оплачен',p.payroll.installationPaidKop);
+       if(p.payroll.unknownWages||p.payroll.unknownInstallation)add(content,'small','Начисления без расценки: '+(p.payroll.unknownWages+p.payroll.unknownInstallation));
+       if(p.months.length>1){
+        const d=add(content,'details');add(d,'summary','Разбивка фактических учебных записей по месяцам');
+        for(const m of p.months){
+         const row=add(d,'section');row.dataset.periodSourceMonth=m.month;add(row,'b',m.month);
+         metric(row,'receipts','Поступления журнала',m.cashJournal?.netReceiptsKop??null);metric(row,'expenses','Расходы журнала',m.cashJournal?.netExpensesKop??null);
+         metric(row,'wagesAccrued','Зарплата начислена',m.payroll.wagesAccruedKop);metric(row,'wagesPaid','Зарплата выплачена',m.payroll.wagesPaidKop);
+         metric(row,'installationAccrued','Монтаж начислен',m.payroll.installationAccruedKop);metric(row,'installationPaid','Монтаж оплачен',m.payroll.installationPaidKop);
+        }
+       }
+      }
+      const d=add(content,'details');add(d,'summary','Закупки листовых материалов — вне периода');
+      metric(d,'undatedSheetCosts','Известная стоимость заказанных партий',data.undatedSheetCosts?.knownKop??null);
+      if(data.undatedSheetCosts?.unknownBatches)add(d,'small','Партий без цены: '+data.undatedSheetCosts.unknownBatches);
+      add(d,'small','В учебных закупках нет дат расходов. Суммы не включены в выбранный период и не подтверждают оплату.');
+      metric(content,'profit','Чистая прибыль предприятия',null);
+     }catch(e){if(section.isConnected&&token===periodRequest){content.replaceChildren();add(content,'p','Источники недоступны: '+e.message);button(content,'Повторить','periodSourcesRetry',load)}}
+    };
+    load();
+   }
   }
   showFields();display(draftFinanceByPeriod(queue,actor,day,current));
  }

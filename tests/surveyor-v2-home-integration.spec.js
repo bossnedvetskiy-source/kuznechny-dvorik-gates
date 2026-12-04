@@ -4009,3 +4009,31 @@ test('owner records one advance before work offline and both payment paths honor
  expect(data.own).toMatchObject({totalAccruedKop:650000,paidForMonthKop:650000,remainingKop:0,finalPlanKop:0});
  expect(data.history.paymentHistory).toHaveLength(2);expect(data.history.paidKop).toBe(650000);expect(data.count).toBe(1);expect(data.allocated).toBe(400000);
 });
+
+
+test('period analytics separates dated cash, accepted work, paid advances and undated purchases',async({page})=>{
+ await login(page,'admin');
+ const data=await page.evaluate(async()=>{
+  const {newTrainingFinance,changeTrainingFinance,newTrainingPayrollAccount,changeTrainingPayrollAccount,trainingFinancePeriodSources}=await import('./v2-finance-training.js');
+  const actor={role:'owner',id:'owner-demo'},payeeId='training-master',month='2026-11';
+  let journal=newTrainingFinance('2026-11-01T10:00:00.000Z'),account=newTrainingPayrollAccount();
+  const post=event=>{journal=changeTrainingFinance(journal,{expectedRevision:journal.revision,event},actor)};
+  post({id:'r',action:'receipt',amountKop:100000,at:'2026-11-20T10:00:00.000Z',occurredDate:'2026-11-20',method:'bank',installmentId:'advance'});
+  post({id:'e',action:'expense',amountKop:30000,at:'2026-11-21T10:00:00.000Z',occurredDate:'2026-11-21',method:'bank',category:'materials'});
+  post({id:'return',action:'expenseReturn',amountKop:10000,at:'2026-12-01T10:00:00.000Z',occurredDate:'2026-12-01',method:'bank',reference:'e',reason:'Возврат'});
+  const apply=(action,event)=>{account=changeTrainingPayrollAccount(account,{expectedRevision:account.revision,action,event},actor)};
+  apply('advanceCredit',{id:'credit',month,payeeId,paidAt:'2026-11-05T10:00:00.000Z',amountKop:25000});
+  const a=(operationId,payeeId,costGroup,amountKop)=>({trainingOnly:true,instanceId:'route',operationId,payeeId,targetId:'order',costGroup,costTarget:'product',acceptedAt:'2026-11-20T10:00:00.000Z',tariffRevision:amountKop===null?null:'training',amountKop});
+  const w=a('w',payeeId,'wages',65000);
+  apply('accrue',[w,a('c','training-contractor','installation',10000),a('u','training-painter','wages',null)]);
+  apply('operationPayment',{trainingOnly:true,id:'salary',instanceId:w.instanceId,operationId:w.operationId,payeeId,paidAt:'2026-12-02T10:00:00.000Z',amountKop:40000});
+  const report=(from,to,asOf='2026-12-04')=>trainingFinancePeriodSources({journal,account},actor,{from,to},asOf);
+  // Unknown painter amount must not prevent known master payment or be shown as zero.
+  return {nov:report('2026-11-01','2026-11-30'),dec:report('2026-12-01','2026-12-31'),year:report('2026-01-01','2026-12-31'),future:report('2027-01-01','2027-12-31')};
+ });
+ expect(data.nov.cashJournal).toMatchObject({netReceiptsKop:100000,netExpensesKop:30000,netMaterialExpensesKop:30000,cashFlowKop:70000});
+ expect(data.nov.payroll).toMatchObject({knownWagesAccruedKop:65000,wagesAccruedKop:null,wagesPaidKop:25000,installationAccruedKop:10000,unknownWages:1});
+ expect(data.dec.cashJournal.netMaterialExpensesKop).toBe(-10000);expect(data.dec.payroll.wagesPaidKop).toBe(40000);
+ expect(data.year.payroll.wagesPaidKop).toBe(65000);expect(data.year.months.map(m=>m.month)).toEqual(['2026-11','2026-12']);expect(data.year.profitKop).toBeNull();
+ expect(data.future.cashJournal).toBeNull();expect(data.future.payroll).toBeNull();expect(data.future.actualThrough).toBeNull();
+});

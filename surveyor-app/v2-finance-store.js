@@ -186,6 +186,30 @@ export function createTrainingFinanceStore(db,actor,isActive){
   paySettlement:payOperation,
   loadPayrollAccount:(month,asOf)=>payrollAccountRead(month,asOf),
   loadSettlementAccount:()=>payrollAccountRead(null,null),
+  loadPeriodSources:()=>new Promise((resolve,reject)=>{
+   let tx,result,problem;
+   try{check();tx=db.transaction(['meta'],'readonly')}catch(e){reject(e);return}
+   const fail=e=>{problem=e;try{tx.abort()}catch{}};
+   tx.oncomplete=()=>{try{check();resolve(structuredClone(result))}catch(e){reject(e)}};
+   tx.onabort=()=>reject(problem||tx.error||Error('Чтение финансовых источников прервано'));
+   tx.onerror=()=>{problem=problem||tx.error};
+   try{
+    const meta=tx.objectStore('meta'),keys=[key,trainingSettlementStorageKey(actor.id),'kd-v2-training-payroll-closures:'+actor.id,trainingAdvanceCreditStorageKey(actor.id),'kd-v2-training-sheet-lifecycle:'+actor.id],records=[];let waiting=keys.length;
+    keys.forEach((k,i)=>{const req=meta.get(k);req.onsuccess=()=>{try{
+     check();records[i]=req.result?.value??null;if(--waiting)return;
+     const [journal,settlement,closures,credits,sheets]=records,account=composeTrainingPayrollAccount({settlement,closures,credits},actor);
+     const sheetRows=sheets?trainingSheetLifecycle(sheets,actor).rows:null;
+     let undatedSheetCosts=null;
+     if(sheetRows){
+      let knownKop=0,unknownBatches=0,batches=0;
+      for(const row of sheetRows){knownKop+=row.knownActualKop;unknownBatches+=row.unknownActualBatches;batches+=row.batches.length}
+      if(!Number.isSafeInteger(knownKop))throw Error('Сумма вне диапазона');
+      undatedSheetCosts={knownKop:batches>unknownBatches?knownKop:null,unknownBatches,batches};
+     }
+     result={journal:journal?restoreTrainingFinance(journal):null,account,undatedSheetCosts};
+    }catch(e){fail(e)}}});
+   }catch(e){fail(e)}
+  }),
   previewPayrollCredit:(month,asOf,input)=>payrollAccountRead(month,asOf,input),
   load:()=>run('readonly',old=>old),
   create:now=>run('readwrite',old=>{if(old)throw Error('Учебный финансовый журнал уже существует');return {...newTrainingFinance(now),instanceId:crypto.randomUUID()}}),

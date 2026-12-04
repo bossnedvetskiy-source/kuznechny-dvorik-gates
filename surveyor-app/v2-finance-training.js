@@ -602,3 +602,31 @@ export function trainingPersonalAccountMonth(raw,plans,owner,trainingActor,month
  const rows=applyAdvanceToRows(base.rows.map(r=>({...r,payeeId:trainingActor.id,costGroup:'wages'})),events).map(({payeeId,costGroup,...r})=>r);
  return {...base,rows,totalAccruedKop:g.totalAccruedKop,knownAccruedKop:g.knownAccruedKop,paidForMonthKop:g.paidForMonthKop,remainingKop:g.remainingKop,unappliedAdvanceKop:g.unappliedAdvanceKop,advanceCreditKop:g.advanceCreditKop,finalPlanKop:g.approvedRemainingKop,cashPaidInMonthKop:base.cashPaidInMonthKop===null?null:sum(base.cashPaidInMonthKop,cash)};
 }
+
+
+// Period report, read-only. Independent synthetic scenarios must never be added together.
+export function trainingFinancePeriodSources({journal,account},actor,period,asOf){
+ payrollOwner(actor);
+ const {from,to}=financePeriod(period);
+ if(!date(asOf))throw Error('Проверьте дату отчёта');
+ const a=restoreTrainingPayrollAccount(account,actor),cash=journal===null?null:restoreTrainingFinance(journal),months=new Map();
+ const within=d=>d>=from&&d<=to&&d<=asOf;
+ const empty=()=>({receiptsKop:0,refundsKop:0,cashExpensesKop:0,expenseReturnsKop:0,materialExpensesKop:0,wagesAccruedKop:0,wagesPaidKop:0,installationAccruedKop:0,installationPaidKop:0,unknownWages:0,unknownInstallation:0});
+ const total=empty(),get=d=>{const month=d.slice(0,7);if(!months.has(month))months.set(month,empty());return months.get(month)};
+ const add=(d,k,n)=>{if(!within(d))return;const m=get(d);total[k]=sum(total[k],n);m[k]=sum(m[k],n)};
+ if(cash)for(const e of cash.events){
+  const k={receipt:'receiptsKop',refund:'refundsKop',expense:'cashExpensesKop',expenseReturn:'expenseReturnsKop'}[e.action];
+  add(e.occurredDate,k,e.amountKop);
+  if(e.category==='materials')add(e.occurredDate,'materialExpensesKop',e.action==='expenseReturn'?-e.amountKop:e.amountKop);
+ }
+ for(const e of a.settlement.accruals){
+  const d=financeBusinessDate(e.acceptedAt),w=e.costGroup==='wages';
+  if(e.amountKop===null)add(d,w?'unknownWages':'unknownInstallation',1);
+  else add(d,w?'wagesAccruedKop':'installationAccruedKop',e.amountKop);
+ }
+ for(const e of trainingPayrollAccountSettlement(a,actor).paymentHistory)add(financeBusinessDate(e.paidAt),e.costGroup==='wages'?'wagesPaidKop':'installationPaidKop',e.amountKop);
+ const futureOnly=from>asOf;
+ const format=m=>({cashJournal:cash&&!futureOnly?{netReceiptsKop:sum(m.receiptsKop,-m.refundsKop),netExpensesKop:sum(m.cashExpensesKop,-m.expenseReturnsKop),netMaterialExpensesKop:m.materialExpensesKop,cashFlowKop:sum(sum(m.receiptsKop,-m.refundsKop),-sum(m.cashExpensesKop,-m.expenseReturnsKop))}:null,
+  payroll:futureOnly?null:{knownWagesAccruedKop:m.wagesAccruedKop,wagesAccruedKop:m.unknownWages?null:m.wagesAccruedKop,wagesPaidKop:m.wagesPaidKop,knownInstallationAccruedKop:m.installationAccruedKop,installationAccruedKop:m.unknownInstallation?null:m.installationAccruedKop,installationPaidKop:m.installationPaidKop,unknownWages:m.unknownWages,unknownInstallation:m.unknownInstallation}});
+ return {trainingOnly:true,canAffectRealFinance:false,from,to,asOf,actualThrough:futureOnly?null:(to<asOf?to:asOf),...format(total),months:[...months].sort(([x],[y])=>x.localeCompare(y)).map(([month,m])=>({month,...format(m)})),confirmedRevenueKop:null,actualCostKop:null,profitKop:null};
+}
