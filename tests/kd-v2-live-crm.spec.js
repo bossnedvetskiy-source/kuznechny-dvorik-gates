@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test';
 const base='https://bossnedvetskiy-source.github.io/kuznechny-dvorik-gates/kd-v2/';
-const expected='274ef4d7ad50dadd713bd026a0ec9aa503475edd';
+const expected='481248580802ce92a6bd743783a8967261c7d40d';
 test.use({viewport:{width:390,height:844},serviceWorkers:'block'});
 test('published DEV: one CRM lead supplies marketing and assistant without false revenue or duplicates',async({page,request},testInfo)=>{
  test.setTimeout(120000);
@@ -34,4 +34,74 @@ test('published DEV: one CRM lead supplies marketing and assistant without false
  await page.screenshot({path:testInfo.outputPath('analytics.png'),fullPage:true});await assistant.locator('[data-assistant-close]').click();
  await crm.click();await expect(record).toHaveCount(1);await expect(record).toHaveAttribute('data-sales-record',id);
  console.log('LIVE CRM AUDIT: exact '+expected+'; 1 lead; Avito 1; 0 orders; same overdue source; no duplicate; revenue/debt/profit unknown');
+});
+
+
+async function openPublishedRole(page,request,role){
+ const marker=await request.get(base+'KD-V2-TEST.txt',{headers:{'Cache-Control':'no-cache'}});
+ expect(marker.ok()).toBe(true);const body=await marker.text();expect(body).toContain('Source: '+expected);expect(body).toContain('no server API');
+ await page.route('**/*',route=>{
+  const req=route.request(),url=new URL(req.url());
+  if(!['GET','HEAD'].includes(req.method())||url.origin!==new URL(base).origin||!url.pathname.startsWith('/kuznechny-dvorik-gates/'))return route.abort();
+  return route.continue();
+ });
+ await page.goto(base);
+ await expect(page.locator('#loginForm button[type=submit]')).toBeEnabled({timeout:20000});
+ await page.locator('#loginInput').fill(role);await page.locator('#passwordInput').fill('1234');await page.locator('#loginForm button[type=submit]').click();
+ const home=page.locator('#v2HomeScreen');await expect(home).toBeVisible({timeout:20000});return home;
+}
+test('published DEV: owner and all production training roles, finance advance and future report',async({page,request},testInfo)=>{
+ test.setTimeout(180000);page.on('dialog',d=>d.accept());
+ const home=await openPublishedRole(page,request,'admin');
+ await home.locator('[data-v2-action="factory"]').click();
+ const board=page.locator('[data-production-board]'),role=board.locator('[data-production-role]'),cards=board.locator('[data-production-task]');
+ const card=k=>board.locator('[data-production-task="'+k+'"]'),action=(k,a)=>card(k).locator('[data-production-action="'+a+'"]');
+ const create=async(s,keys)=>{
+  await role.selectOption('owner');await board.locator('[data-production-scenario]').selectOption(s);
+  await board.locator('[data-production-create]').click();await expect(cards).toHaveCount(keys.length);
+  for(const k of keys){await expect(action(k,'assign')).toBeVisible();await action(k,'assign').click();await expect(card(k)).toHaveAttribute('data-production-state','assigned')}
+ };
+ const finish=async(k,who)=>{
+  await role.selectOption(who);await expect(card(k)).toBeVisible();await expect(action(k,'start')).toBeEnabled();
+  await action(k,'start').click();await expect(card(k)).toHaveAttribute('data-production-state','working');
+  await action(k,'complete').click();await expect(card(k)).toHaveAttribute('data-production-state','completed');
+  await expect(action(k,'accept')).toHaveCount(0);
+  await role.selectOption('owner');if(k==='elements')await card(k).locator('[data-production-accepted-quantity]').fill('200');
+  await action(k,'accept').click();await expect(card(k)).toHaveAttribute('data-production-state','accepted');
+ };
+ await create('painted',['welder','painter']);
+ await expect(action('painter','start')).toBeDisabled();await role.selectOption('welder');await expect(cards).toHaveCount(1);await finish('welder','welder');
+ await finish('painter','painter');
+ await create('filledContractor',['swing','painter','sheather','contractor']);
+ for(const [k,who] of [['swing','master'],['painter','painter'],['sheather','sheather'],['contractor','contractor']])await finish(k,who);
+ for(const who of ['welder','painter','sheather','master','contractor']){
+  await role.selectOption(who);
+  const own=board.locator('[data-production-personal-settlement]');await expect(own).toBeVisible();await expect(own.locator('[data-personal-metric="totalAccruedKop"]')).toBeVisible();
+  if(who==='contractor')await expect(own.locator('[data-personal-payroll-select]')).toHaveCount(0);
+  await page.screenshot({path:testInfo.outputPath('role-'+who+'.png'),fullPage:true});
+ }
+ await create('masterBatch',['elements','truss','sliding','swing']);await role.selectOption('master');await expect(cards).toHaveCount(4);await expect(board.locator('[data-production-scenario]')).toHaveCount(0);
+ await page.screenshot({path:testInfo.outputPath('master-four-operations.png'),fullPage:true});
+ await role.selectOption('owner');await board.locator('[data-production-close]').click();
+ await home.locator('.kd-v2-tile[data-v2-action="truck"]').click();
+ const finance=page.locator('[data-finance-board]');await finance.locator('[data-finance-tab="payroll"]').click();
+ const credit=finance.locator('[data-payroll-credit-form]');await expect(credit).toBeVisible();await credit.locator('summary').click();
+ await credit.locator('[data-payroll-credit-payee]').selectOption('training-master');await credit.locator('[data-payroll-credit-amount]').fill('250');await credit.locator('[data-payroll-credit-submit]').click();
+ await expect(finance.locator('[data-finance-status]')).toHaveText('Сохранено');const advance=finance.locator('[data-payroll-calendar-entry="advance"] [data-payroll-calendar-payee="training-master"]');
+ const rub=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n);
+ await expect(advance.locator('[data-payroll-calendar-metric="cashAdvance"]')).toHaveText(rub(250));
+ await page.screenshot({path:testInfo.outputPath('owner-payroll.png'),fullPage:true});
+ await finance.locator('[data-finance-tab="plans"]').click();const period=finance.locator('[data-finance-period]');
+ await period.locator('[data-finance-period-mode]').selectOption('year');await period.locator('[data-finance-period-year]').fill('2099');await period.locator('[data-finance-period-apply]').click();
+ await expect(period.getByText('Будущий период: только планы, фактические данные ещё отсутствуют.')).toBeVisible();
+ await expect(period.locator('[data-period-source-metric="profit"]')).toHaveText('Не определено');
+ await page.screenshot({path:testInfo.outputPath('future-period.png'),fullPage:true});
+ console.log('LIVE ROLE AUDIT: exact '+expected+'; owner, welder, painter, sheather, master, contractor; local advance; future report; all synthetic');
+});
+test('published DEV: surveyor entry, local saved measurement and owner controls absent',async({page,request},testInfo)=>{
+ test.setTimeout(90000);const home=await openPublishedRole(page,request,'zamer');
+ await expect(home.locator('[data-v2-action="workspace"]')).toHaveCount(0);await expect(home.locator('[data-v2-action="wallet"]')).toHaveCount(0);
+ await page.locator('.kd-v2-nav[data-screen="surveys"]').click();await page.locator('#newSurveyBtn').click();await expect(page.locator('#surveyDialog')).toBeVisible();
+ await page.locator('#saveSurveyBtn').click();await expect(page.locator('#surveyDetailsDialog')).toBeVisible();await expect(page.locator('[data-owner-detail-tab="finance"]')).toHaveCount(0);
+ await page.screenshot({path:testInfo.outputPath('surveyor-local-measurement.png'),fullPage:true});console.log('LIVE SURVEYOR AUDIT: exact '+expected+'; owner controls absent; synthetic local measurement saved');
 });
