@@ -1,5 +1,6 @@
 import {draftFinanceQueue,trainingFinanceSummary,financeBusinessDate,trainingSettlementPayees,draftFinanceOverview,draftFinanceByPeriod,trainingPayrollMonth,trainingPayrollAccountSettlement,trainingPayrollAccountOwnerMonth,trainingFinancePeriodSources} from './v2-finance-training.js';
 import {draftFulfillmentQueue,FULFILLMENT_MODES,orderIdentityLabels} from './v2-order-draft.js';
+import {trainingOperationTitle} from './v2-production-training.js';
 const money=n=>n===null?'Не определено':new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n/100);
 const actions={receipt:'Поступление',expense:'Расход',refund:'Возврат клиенту',expenseReturn:'Возврат расхода'};
 const categories={materials:'Материалы',wages:'Зарплата',processing:'Обработка',overhead:'Накладные',installation:'Монтаж',delivery:'Доставка',other:'Прочее'};
@@ -164,9 +165,8 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
   if(s.unknownCount)add(body,'p','Неизвестных начислений: '+s.unknownCount+' · известный остаток '+money(s.knownRemainingKop));
   const names={'training-master':'Универсальный мастер','training-painter':'Маляр','training-sheather':'Зашивщик','training-contractor':'Монтажная организация','training-welder':'Сварщик'};
   renderPayrollMonth(body,settlement,names);
-  const titles={welder:'Изготовление',elements:'Элементы ковки',truss:'Фермы навеса',sliding:'Откатные ворота',swing:'Распашные ворота',painter:'Покраска',sheather:'Зашивка',contractor:'Монтаж'};
   const name=r=>names[r.payeeId]||r.payeeId;
-  const title=r=>{const m=/^training-(?:bare|painted|installed|complete|masterBatch|filledContractor)-([a-z]+):\d+$/.exec(r.operationId);return m&&titles[m[1]]||r.operationId};
+  const title=r=>trainingOperationTitle(r.operationId);
   const label=r=>name(r)+' · '+title(r)+' · '+r.instanceId.slice(0,8);
   if(!view.groups.length)add(body,'p','Нет начислений в учебном архиве. Они появятся после приёмки в цехе.');
   for(const g of view.groups){

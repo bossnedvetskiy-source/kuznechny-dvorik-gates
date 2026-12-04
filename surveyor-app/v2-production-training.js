@@ -19,6 +19,12 @@ const scenarios=Object.freeze({
  filledContractor:Object.freeze(['swing','painter','sheather','contractor'])
 });
 const names={welder:'Изготовление',painter:'Покраска',installer:'Монтаж',elements:'Партия элементов ковки',truss:'Фермы навеса',sliding:'Откатные ворота',swing:'Распашные ворота',sheather:'Зашивка',contractor:'Монтаж подрядчиком'};
+// Presentation only: one name for the same accepted operation in both
+// the workshop archive and finance. Do not infer a role or tariff from it.
+export function trainingOperationTitle(operationId){
+ const match=typeof operationId==='string'&&/^training-(bare|painted|installed|complete|masterBatch|filledContractor)-([a-z]+):\d+$/.exec(operationId);
+ return match&&scenarios[match[1]].includes(match[2])?names[match[2]]:operationId;
+}
 const eligibleRole=operation=>['elements','truss','sliding','swing'].includes(operation)?'master':operation;
 const batchQuantity=200;
 const stamp=v=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;

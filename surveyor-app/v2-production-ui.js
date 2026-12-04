@@ -1,6 +1,6 @@
 import {financeBusinessDate} from './v2-business-date.js';
 import {orderIdentityLabels} from './v2-order-draft.js';
-import {TRAINING_ACTORS,visibleTrainingTasks,blockedOrderQueue,trainingActionHistory,trainingWageSummary} from './v2-production-training.js';
+import {TRAINING_ACTORS,visibleTrainingTasks,blockedOrderQueue,trainingActionHistory,trainingWageSummary,trainingOperationTitle} from './v2-production-training.js';
 const eventTime=new Intl.DateTimeFormat('ru-RU',{timeZone:'Asia/Yekaterinburg',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
 const roles={owner:'Руководитель',welder:'Сварщик',painter:'Маляр',installer:'Монтажник (старый учебный маршрут)',master:'Универсальный мастер',sheather:'Зашивщик',contractor:'Директор монтажной организации'};
 const states={waiting:'Ожидает назначения',assigned:'Назначено',working:'В работе',completed:'На приёмке',accepted:'Принято',blocked:'Остановлено'};
@@ -38,11 +38,11 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
  function renderPersonal(){
   const selected=role,version=renderVersion,card=add(body,'section');card.className='kd-v2-card';card.dataset.productionPersonalSettlement='';
   add(card,'h3',selected==='contractor'?'Мои расчёты · учебные':'Мои выплаты · учебные');
-  add(card,'small','Архив современных учебных маршрутов, не реальная зарплата. Старые учебные маршруты не включены.');
+  add(card,'small',selected==='installer'?'Старый учебный монтаж: начисления этого маршрута не включаются в финансовый архив. Для расчётов с монтажной организацией выберите роль директора подрядчика.':'Все сохранённые учебные начисления и выплаты по вашим работам, включая предыдущие маршруты. Не реальные деньги.');
   const content=add(card,'div');content.setAttribute('role','status');
   const currentView=()=>dialog.isConnected&&card.isConnected&&version===renderVersion&&role===selected;
   const money=n=>n===null?'Не определено':new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n/100);
-  const title=r=>{const m=/^training-(?:masterBatch|filledContractor)-([a-z]+):\d+$/.exec(r.operationId);return m?({elements:'Элементы ковки',truss:'Фермы навеса',sliding:'Откатные ворота',swing:'Распашные ворота',painter:'Покраска',sheather:'Зашивка',contractor:'Монтаж'}[m[1]]||r.operationId):r.operationId};
+  const title=r=>trainingOperationTitle(r.operationId);
   async function refresh(){
    content.replaceChildren();add(content,'p','Загрузка…');
    try{
@@ -117,12 +117,12 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
   const pay=trainingWageSummary(state,TRAINING_ACTORS[role]),wages=add(body,'section');wages.className='kd-v2-card';wages.dataset.productionWages='';
   const money=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n/100);
   add(wages,'h3',role==='owner'?'Начисления · учебные':role==='contractor'?'Расчёты с подрядчиком · учебные':'Моя зарплата · учебная');
-  add(wages,'small','Вымышленные расценки, не реальные зарплаты и не выплаты.');
+  add(wages,'small','Только текущий учебный маршрут. Вымышленные расценки, не реальные зарплаты и не выплаты.');
   add(wages,'strong',money(pay.accruedKop)).dataset.productionWageTotal='';
   if(role==='owner'&&pay.wagesKop!==undefined){add(wages,'p','Зарплата: '+money(pay.wagesKop));add(wages,'p','Услуги монтажа: '+money(pay.installationKop));}
   if(!pay.entries.length)add(wages,'p','Нет принятых операций для начисления.');
   for(const entry of pay.entries){const line=add(wages,'p',entry.taskTitle+(entry.acceptedQuantity!==undefined?' · '+entry.acceptedQuantity+' шт.':'')+(role==='owner'?' · '+roles[entry.payeeRole??entry.employeeRole]:'')+' · '+money(entry.amountKop)+' · '+eventTime.format(new Date(entry.acceptedAt)));line.dataset.productionWageEntry=entry.taskId}
-  add(wages,'p','Фактические выплаты: нет данных.');
+  add(wages,'p',role==='installer'?'Старый учебный монтаж не переносится в финансовый архив.':role==='owner'?'Общие начисления, выплаты и остатки — в разделе «Расчёты с исполнителями».':'Общий остаток и история учебных выплат — в карточке выше.');
   if(!tasks.length)add(body,'p','Нет назначенных вам учебных заданий.');
   if(role==='owner'){
    const counts=add(body,'div');counts.className='kd-v2-grid two';

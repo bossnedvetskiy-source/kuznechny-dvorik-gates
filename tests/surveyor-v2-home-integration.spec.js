@@ -4153,6 +4153,7 @@ test('dot F07: bare welding accrual reaches finance once, including recovery of 
   await new Promise((ok,err)=>{const tx=db.transaction('meta','readwrite');tx.oncomplete=ok;tx.onabort=()=>err(tx.error);tx.objectStore('meta').put({key:'kd-v2-training-production:'+actor.id,value:{...old,instanceId:'f07-old-route'}})});
   const recovered=await f.loadSettlement(),again=await f.loadSettlement(),other=await createTrainingFinanceStore(db,{role:'owner',id:'other-owner'},()=>true).loadSettlement();
   const dialog=document.createElement('dialog');document.body.append(dialog);mountFinanceDeliveryBoard(dialog,{store:f,orderStore:{list:async()=>[]},actor,initialTab:'settlement'});dialog.showModal();
+  window.f07PersonalTest={store:p,actor};
   return {before,first,own,foreign,recovered,again,other};
  });
  expect(result.before.revision).toBe(0);
@@ -4170,5 +4171,23 @@ test('dot F07: bare welding accrual reaches finance once, including recovery of 
   await board.locator('[data-settlement-refresh]').click();
   await expect(board.locator('[data-settlement-related] option')).toHaveCount(2);
   await expect(group.locator('[data-settlement-payee-metric="totalAccruedKop"]')).toContainText(rub(222));
+  await expect(group.locator('[data-settlement-operation] b')).toHaveText(['Изготовление','Изготовление']);
+  await board.locator('[data-finance-close]').click();
+  await page.evaluate(async()=>{
+   const {mountProductionBoard}=await import('./v2-production-ui.js'),{store,actor}=window.f07PersonalTest;
+   const dialog=document.createElement('dialog');document.body.append(dialog);mountProductionBoard(dialog,{store,orderStore:{list:async()=>[]},actor});dialog.showModal();
+  });
+  const production=page.locator('[data-production-board]'),role=production.locator('[data-production-role]'),personal=production.locator('[data-production-personal-settlement]');
+  await role.selectOption('welder');
+  await expect(personal.locator('[data-personal-metric="totalAccruedKop"]')).toHaveText(rub(222));
+  await expect(production.locator('[data-production-wage-total]')).toHaveText(rub(111));
+  await expect(production.locator('[data-production-wages]')).toContainText('Только текущий учебный маршрут');
+  await expect(personal).not.toContainText('Старые учебные маршруты не включены');
+  await personal.locator('[data-personal-accruals] > summary').click();
+  await expect(personal.locator('[data-personal-accrual]')).toHaveCount(2);
+  for(const row of await personal.locator('[data-personal-accrual]').all())await expect(row).toContainText('Изготовление');
+  await role.selectOption('painter');await expect(personal.locator('[data-personal-metric="totalAccruedKop"]')).toHaveText(rub(0));await expect(personal.locator('[data-personal-accrual]')).toHaveCount(0);
+  await role.selectOption('installer');await expect(personal).toContainText('не включаются в финансовый архив');
+  await role.selectOption('owner');await expect(personal).toHaveCount(0);
  }finally{await context.setOffline(false)}
 });
