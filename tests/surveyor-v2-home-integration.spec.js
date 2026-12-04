@@ -4189,7 +4189,17 @@ test('dot F01 F02: legacy wicket explicitly leads to serial position and univers
  const chain=()=>dim.locator('[data-zone-segment]').evaluateAll(els=>els.map(e=>Number(e.dataset.mm)));
  expect(await chain()).toEqual([680,1080,150]);
  await expect(h.locator('[data-built-in-topology] [data-independent-middle]')).toHaveCount(3);
+ await expect(dim.locator('[data-built-in-approved="door"]')).toContainText('990 × 1 830 мм');
+ await expect(h.locator('[data-swing-plan]')).toContainText('990 × 1 830 мм');
+ await h.locator('[data-swing-view="volume"]').click();
+ await expect(h.locator('[data-built-in-volume-member="door"]').first()).toBeVisible();
+ await h.locator('[data-swing-view="front"]').click();
  await f('wicketSide').selectOption('left');expect(await chain()).toEqual([150,1080,680]);
+ await page.reload();await expect(h).toBeVisible({timeout:20000});
+ await h.locator('[data-v2-action="catalog"]').click();await h.locator('[data-v2-action="frames"]').click();
+ await expect(f('wicketSide')).toHaveValue('left');await expect(f('wicketHeightMm')).toHaveValue('1.93');
+ if(!await h.locator('[data-swing-live-details]').evaluate(el=>el.open))await h.locator('[data-swing-live-details]>summary').click();
+ await expect(dim.locator('[data-built-in-approved="door"]')).toBeVisible();expect(await chain()).toEqual([150,1080,680]);
  await f('wicketHeightMm').fill('1.6');await expect(h.locator('[data-built-in-topology]')).toHaveCount(0);await expect(dim).toContainText('Вертикальное положение не определено');
  await f('wicketType').selectOption('separate');await expect(f('purpose')).toBeVisible();await f('purpose').selectOption('universal');await expect(f('profile')).toHaveValue('40x20x2');await expect(f('includeReceivers')).not.toBeChecked();
 });

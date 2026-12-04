@@ -468,3 +468,25 @@ test('approved built-in geometry mirrors offsets, respects optional receivers an
   assert.throws(()=>serialBuiltInFullHeightGeometry({...fullHeight60,...patch}));
  }
 });
+
+test('full-height V2 editor projection is opt-in and old saved drafts retain identity',async()=>{
+ const {recoveryDraft}=await import('../surveyor-app/v2-basket-input.js');
+ const legacy=normalizeBasketDraft('frames',{gapMode:'serialConstructionV2',profile:'60x40x2',purpose:'sheet',wicketType:'builtIn',wicketHeightMm:1800});
+ assert.equal(Object.hasOwn(legacy,'builtInGeometryVersion'),false);
+ assert.equal(Object.hasOwn(recoveryDraft('frames',legacy),'builtInGeometryVersion'),false);
+ assert.equal(swingFramePlan(legacy).builtInGeometry,undefined);
+ assert.deepEqual(swingFramePlan(legacy).materials,[]);
+ const draft=normalizeBasketDraft('frames',{...legacy,builtInGeometryVersion:'serialBuiltInFullHeight60V2'});
+ assert.equal(recoveryDraft('frames',draft).builtInGeometryVersion,draft.builtInGeometryVersion);
+ const p=swingFramePlan(draft),model=swingDimensionModel(draft);
+ assert.deepEqual(p.errors,[]);assert.deepEqual(p.builtInGeometry,model.builtInGeometry);
+ assert.deepEqual(p.cutRegister,model.cutRegister);
+ assert.deepEqual(p.materials.map(m=>[m.profile,m.mm,m.nominal]),[['60x40x2',26060,true],['20x20x1.5',23650,true],['40x20x2',4200,true]]);
+ assert.equal(p.quoteInput,null);assert.equal(model.canReleaseProduction,false);
+ const q=basketMaterialQuantities([{id:'qa-full-wicket',kind:'frames',draft}]);
+ const tubes=q.lines[0].rows.filter(r=>r.key.startsWith('tube-'));
+ assert.equal(tubes.length,3);assert.ok(tubes.every(r=>r.referenceOnly&&r.buy===null));assert.equal(q.canReleaseProduction,false);
+ assert.equal(swingFramePlan({...draft,wicketHeightMm:1600}).builtInGeometry,undefined);
+ assert.deepEqual(swingFramePlan({...draft,gateWidthMm:4020}).materials,[]);
+ assert.throws(()=>normalizeBasketDraft('frames',{...draft,builtInGeometryVersion:'unsupported'}));
+});

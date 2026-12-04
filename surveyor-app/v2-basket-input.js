@@ -1,5 +1,5 @@
 import {SLIDING_DEFAULTS,PRODUCT_TYPES} from './v2-product-editor.js';
-import {SWING_DEFAULTS} from './v2-swing-frame.js';
+import {SWING_DEFAULTS,BUILT_IN_GEOMETRY_VERSION} from './v2-swing-frame.js';
 import {ART_GATE_STANDARD,ART_GATE_CATALOG,artGateRequest} from './v2-art-gates.js';
 import {ART_FENCE_DEFAULTS} from './v2-art-fences.js';
 import {PICKET_DEFAULTS,PICKET_SIDES,PICKET_CORNERS} from './v2-pickets.js';
@@ -20,6 +20,8 @@ function fields(source,schema){
  }
  return out;
 }
+// Omit the unselected version marker to preserve exact legacy draft identity.
+function frameVersion(kind,out){if(kind==='frames'){if(out.builtInGeometryVersion==='')delete out.builtInGeometryVersion;else if(out.builtInGeometryVersion!==BUILT_IN_GEOMETRY_VERSION)throw Error('Неизвестная версия узла калитки');}return out}
 // Optional order is omitted for unknown legacy records, retaining prior identity.
 function fenceFields(source,schema){const out=fields(source,schema);if(out.openingOrder==='unknown')delete out.openingOrder;return out;}
 export function normalizeBasketDraft(kind,input){
@@ -41,7 +43,7 @@ export function normalizeBasketDraft(kind,input){
   if(!Object.keys(sides).length)throw Error('Добавьте сторону');
   return {version:2,active:PICKET_SIDES.includes(input?.active)&&Object.hasOwn(sides,input.active)?input.active:Object.keys(sides)[0],sides,corners};
  }
- const out=kind==='profileFence'?fenceFields(input,defaults[kind]):fields(input,defaults[kind]);
+ const out=frameVersion(kind,kind==='profileFence'?fenceFields(input,defaults[kind]):fields(input,defaults[kind]));
  // Keep exact legacy input identity when no site facts were recorded.
  if(kind==='sliding'){if(out.rollbackFreeMm==='')delete out.rollbackFreeMm;if(out.rollbackSide==='unknown'&&!Object.hasOwn(out,'rollbackFreeMm'))delete out.rollbackSide;}
  const spec=normalizeSheetSpec(input?.sheetSpec,sheetMaterialFor(kind,out));if(spec)out.sheetSpec=spec;
@@ -60,5 +62,5 @@ export function recoveryDraft(kind,source){
  }
  // Picket normalization only filters known sides/fields; no geometry is approved.
  if(kind==='pickets')return normalizeBasketDraft(kind,source);
- const out=fields(source,defaults[kind]);const spec=normalizeSheetSpec(source.sheetSpec,sheetMaterialFor(kind,out),{recovery:true});if(spec)out.sheetSpec=spec;return out;
+ const out=frameVersion(kind,fields(source,defaults[kind]));const spec=normalizeSheetSpec(source.sheetSpec,sheetMaterialFor(kind,out),{recovery:true});if(spec)out.sheetSpec=spec;return out;
 }

@@ -29,7 +29,8 @@ export function basketLine(kind,input){
     summary+=' · '+(p.wicketSide==='left'?'левая':'правая')+' створка · '+(p.wicketPositionMode==='center'?'по центру':'отступ '+measuredMetres(p.offsetMm)+' м от края со стороны петель');
     if(p.heightMode==='fullHeight')summary+=' · на всю высоту';
     summary+=' · '+SERIAL_PURPOSE_LABELS[draft.purpose]+' · '+draft.profile.replaceAll('x','×');
-    warning='Предварительно: материал и цена не рассчитаны';
+    if(q.builtInGeometry)summary+=' · зона со стойками';
+    warning=q.builtInGeometry&&q.cutRegister.geometryComplete?'Геометрический метраж; раскрой и цена не утверждены':'Предварительно: материал и цена не рассчитаны';
    }else if(q.serialGeometry){
     summary+=' · '+SERIAL_PURPOSE_LABELS[draft.purpose]+' · '+draft.profile.replaceAll('x','×');
     warning='Предварительная конструкция: раскрой и цена не подтверждены';

@@ -1,14 +1,15 @@
 import {mountSheetSpecFields,sheetMaterialFor} from './v2-sheet-spec.js';
 import {formatMetres,parseMetres,dimensionInputAttrs,displayDimension,readDimension} from './v2-dimension-units.js';
 const METRE_FIELDS=["gateWidthMm","gateHeightMm","wicketWidthMm","wicketHeightMm","wicketOffsetMm"];
-import {simpleGateGeometry,simpleGateFill,simpleGateExtras,SWING_RECEIVER_MODE,SERIAL_SWING_CONSTRUCTION_VERSION,serialSwingNominalGeometry,serialSwingCutRegister,serialSwingInnerCutPreview,serialBuiltInWicketPlacement,serialBuiltInKnownRegister,serialSwingConstruction,swingReceiverDimensions} from './simple-gate-engine.js';
+import {simpleGateGeometry,simpleGateFill,simpleGateExtras,SWING_RECEIVER_MODE,SERIAL_SWING_CONSTRUCTION_VERSION,serialSwingNominalGeometry,serialSwingCutRegister,serialSwingInnerCutPreview,serialBuiltInWicketPlacement,serialBuiltInKnownRegister,serialBuiltInFullHeightGeometry,serialSwingConstruction,swingReceiverDimensions} from './simple-gate-engine.js';
 import {calculatedSwingEnvelope} from './3d-gate-frame.js';
 // Serial unfilled swing frames. Dimensions are clear openings between posts.
 // Geometry/material estimate only. Never use illustrative lengths as a cut list.
+export const BUILT_IN_GEOMETRY_VERSION='serialBuiltInFullHeight60V2';
 export const SWING_DEFAULTS=Object.freeze({
   product:'set',gateWidthMm:3400,gateHeightMm:1800,wicketWidthMm:1000,wicketHeightMm:1800,
   profile:'40x25x2',gapMode:'sideClearance',purpose:'sheet',diagonal:'40x25x2',paint:false,hinges:false,lock:false,bolts:false,posts:false,includeReceivers:true,includeRearClosure:true,
-  wicketType:'separate',wicketSide:'left',wicketPositionMode:'center',wicketOffsetMm:100,fill:'none',postType:'none',wicketPosition:'adjacent',manualPosts:'',link:false,installation:'none'
+  wicketType:'separate',builtInGeometryVersion:'',wicketSide:'left',wicketPositionMode:'center',wicketOffsetMm:100,fill:'none',postType:'none',wicketPosition:'adjacent',manualPosts:'',link:false,installation:'none'
 });
 export const SERIAL_PURPOSE_LABELS=Object.freeze({sheet:'Под профнастил',single:'Под однорядный штакетник',chess:'Под шахматку',louver:'Под жалюзи',universal:'Универсальный каркас'});
 const int=v=>(typeof v==='number'||typeof v==='string'&&v.trim()!=='')&&Number.isSafeInteger(Number(v));
@@ -19,6 +20,7 @@ export function swingFramePlan(input={}){
   for(const k of ['paint','hinges','lock','bolts','posts','includeReceivers','includeRearClosure'])if(typeof state[k]!=='boolean')errors.push('Некорректная комплектация.');
   const gate=state.product!=='wicket',wicket=state.product!=='gate';
   const built=state.wicketType==='builtIn';
+  if(!['',BUILT_IN_GEOMETRY_VERSION].includes(state.builtInGeometryVersion))errors.push('Неизвестная версия узла калитки.');
   if(!['separate','builtIn'].includes(state.wicketType))errors.push('Выберите тип калитки.');
   if(built&&(state.product!=='set'||state.diagonal!=='40x25x2'))errors.push('Встроенная калитка доступна только в комплекте по схеме Excel.');
   for(const [enabled,w,h,gap] of [[gate,'gateWidthMm','gateHeightMm',60],[wicket,'wicketWidthMm','wicketHeightMm',40]]){
@@ -38,9 +40,12 @@ export function swingFramePlan(input={}){
       if(built){
         const placement=serialBuiltInWicketPlacement({...input,wicketOffsetMm:Number(state.wicketOffsetMm)});
         const construction=serialSwingConstruction(input),receiverGeometry=swingReceiverDimensions({...input,product:'gate',wicketType:'separate'});
-        // Do not infer the affected leaf's cut list or material total. Keep a
-        // saveable preliminary placement, never a quote or production job.
-        return {errors:[],leaves:[{kind:'gate',width:placement.leafWidthMm,height:placement.leafHeightMm},{kind:'gate',width:placement.leafWidthMm,height:placement.leafHeightMm}],materials:[],builtInPlacement:placement,cutRegister:serialBuiltInKnownRegister({...input,wicketOffsetMm:Number(state.wicketOffsetMm)}),receiverGeometry,profileDepthMm:construction.outer.depthMm,total:null,quoteInput:null,rearNeedsJoin:false,configuration:state,paint:state.paint,
+        // Explicit version marker: never silently reinterpret a saved V1 zone.
+        const calculated=state.builtInGeometryVersion===BUILT_IN_GEOMETRY_VERSION&&placement.topology?serialBuiltInFullHeightGeometry({...input,wicketOffsetMm:Number(state.wicketOffsetMm)}):null;
+        const {register,...geometry}=calculated??{};
+        const totals=register?.nominalTotalsMm;
+        const materials=totals?Object.entries(totals).filter(([,mm])=>mm>0).map(([profile,mm])=>({profile,mm,nominal:true,role:profile==='60x40x2'?'Основной каркас':profile==='20x20x1.5'?'Внутренние рамки':'Задняя закрывашка'})):[];
+        return {errors:[],leaves:[{kind:'gate',width:placement.leafWidthMm,height:placement.leafHeightMm},{kind:'gate',width:placement.leafWidthMm,height:placement.leafHeightMm}],materials,builtInPlacement:placement,...(calculated?{builtInGeometry:geometry}:{}),cutRegister:register??serialBuiltInKnownRegister({...input,wicketOffsetMm:Number(state.wicketOffsetMm)}),receiverGeometry,profileDepthMm:construction.outer.depthMm,total:null,quoteInput:null,rearNeedsJoin:state.includeRearClosure&&Number(state.gateWidthMm)+800>6000,configuration:state,paint:state.paint,
           accessories:{hinges:state.hinges?6:0,lock:state.lock?1:0,bolts:state.bolts?1:0,posts:0}};
       }
       const g=serialSwingNominalGeometry(input),cutRegister=serialSwingCutRegister(input),innerCut=serialSwingInnerCutPreview(input);
@@ -115,8 +120,46 @@ function swingDimensionModelFromPlan(p){
   const openings=[];
   if(gates.length)openings.push({kind:'gate',clearMm:Number(c.gateWidthMm),leafWidthSumMm:gates.reduce((n,l)=>n+l.widthMm,0),totalGapMm:Number(c.gateWidthMm)-gates.reduce((n,l)=>n+l.widthMm,0)});
   if(wicket)openings.push({kind:wicket.kind,clearMm:Number(c.wicketWidthMm),leafWidthSumMm:wicket.widthMm,totalGapMm:Number(c.wicketWidthMm)-wicket.widthMm});
-  return {version:1,unit:'mm',status:'preliminary',canReleaseProduction:false,profile:c.profile,gapMode:c.gapMode,leaves,openings,...(p.receiverGeometry?{receiverGeometry:p.receiverGeometry}:{}),...(p.serialGeometry?{serialGeometry:p.serialGeometry,cutRegister:p.cutRegister}:{}),...(p.builtInPlacement?{builtInPlacement:p.builtInPlacement,profileDepthMm:p.profileDepthMm,cutRegister:p.cutRegister}:{})};
+  return {version:1,unit:'mm',status:'preliminary',canReleaseProduction:false,profile:c.profile,gapMode:c.gapMode,leaves,openings,...(p.receiverGeometry?{receiverGeometry:p.receiverGeometry}:{}),...(p.serialGeometry?{serialGeometry:p.serialGeometry,cutRegister:p.cutRegister}:{}),...(p.builtInPlacement?{builtInPlacement:p.builtInPlacement,profileDepthMm:p.profileDepthMm,cutRegister:p.cutRegister,...(p.builtInGeometry?{builtInGeometry:p.builtInGeometry}:{})}:{})};
 }
+
+ // Visual member projection only: dimensions come from the shared V2 geometry.
+ // The illustrated hinge side is not a fabrication specification.
+ function approvedBuiltInMembers(model,leaf){
+   const d=model.builtInGeometry,p=model.builtInPlacement;
+   if(!d)return [];
+   const a=[],face=40,q=20,w=leaf.widthMm,h=leaf.heightMm;
+   const bar=(role,x,y,width,height,zone='')=>{if(width>0&&height>0)a.push({role,x,y,width,height,zone,inner:role.startsWith('inner')})};
+   const outer=(role,x,y,W,H)=>{
+     bar(role,x,y,W,face);bar(role,x,y+H-face,W,face);
+     bar(role,x,y+face,face,H-2*face);bar(role,x+W-face,y+face,face,H-2*face);
+   };
+   const inner=(x,y,W,H,zone,split=false)=>{
+     bar('inner-side',x,y,q,H,zone);bar('inner-side',x+W-q,y,q,H,zone);
+     bar('inner-horizontal',x+q,y,W-2*q,q,zone);bar('inner-horizontal',x+q,y+H-q,W-2*q,q,zone);
+     bar('inner-middle',x+q,y+(H-q)/2,W-2*q,q,zone);
+     if(split){bar('inner-split',x+(W-q)/2,y+q,q,(H-3*q)/2,zone);bar('inner-split',x+(W-q)/2,y+(H+q)/2,q,(H-3*q)/2,zone)}
+   };
+   outer('outer',0,0,w,h);
+   if(p.leafIndex!==leaf.index){
+     const rows=model.cutRegister.rows.filter(r=>r.leafIndex===leaf.index);
+     if(rows.some(r=>r.role==='inner-sideVertical'))inner(face,face,w-2*face,h-2*face,'ordinary',rows.some(r=>r.role==='inner-splitCentralVertical'));
+     return a;
+   }
+   const x=p.leftMm,y=face,opening=d.opening,door=d.door;
+   bar('jamb',x,y,face,d.jambs.lengthMm);
+   bar('jamb',x+face+opening.widthMm,y,face,d.jambs.lengthMm);
+   const dx=x+face+(p.wicketSide==='left'?d.gapsMm.hinge:d.gapsMm.lock),dy=y+d.gapsMm.top;
+   outer('door',dx,dy,door.widthMm,door.heightMm);
+   if(model.cutRegister.geometryComplete){
+     const [left,middle,right]=d.zones;
+     inner(face,y,left.widthMm,left.heightMm,left.id);
+     inner(dx+face,dy+face,middle.widthMm,middle.heightMm,middle.id);
+     inner(x+face+opening.widthMm+face,y,right.widthMm,right.heightMm,right.id);
+   }
+   return a;
+ }
+
 // A separate, deliberately not-to-scale connection diagram. Its equal
 // visual side cells are symbolic; measured positions remain in the dimension
 // drawing. Dashed edges mark symbolic jamb/door positions and clearances.
@@ -164,6 +207,7 @@ function renderSwingDimensionSheet(root,modelSource){
     if(model.receiverGeometry)note.textContent='Предварительные габариты полотен и ответных профилей, мм. Не монтажный чертёж и не раскрой.';
     if(model.serialGeometry)note.textContent='Согласованная схема конструкции, размеры в мм. Допуски и полный раскрой ещё не проверены. НЕ ДЛЯ ПРОИЗВОДСТВА.';
     if(model.builtInPlacement)note.textContent=model.builtInPlacement.topology?'Калитка на всю высоту: верх и порог — трубы створки; три независимые зоны 20×20. Стойки и полотно 60×40×2; размеры и зазоры не рассчитаны. Не для производства.':'Предварительное положение калитки. Высота, порог, стойки и зазоры узла требуют подтверждения. Не для производства.';
+    if(model.builtInGeometry)note.textContent='Согласованная геометрия калитки 60×40; размеры в мм. Сторона петель на схеме условная. Раскрой, припуски и рабочий узел петель требуют проверки. НЕ ДЛЯ ПРОИЗВОДСТВА.';
     root.append(note);
     if(model.builtInPlacement){
       const p=model.builtInPlacement,block=document.createElement('section');block.dataset.builtInDimensions='';
@@ -183,9 +227,18 @@ function renderSwingDimensionSheet(root,modelSource){
         const row=document.createElement('div');row.className='kd-product-row';row.dataset.builtInDimension=String(i);
         const span=document.createElement('span');span.textContent=label;const b=document.createElement('b');b.textContent=fmt(values[i])+' мм';row.append(span,b);block.append(row);
       }
-      const msg=document.createElement('p');msg.className='kd-v2-note';msg.textContent='Запрошенная высота: '+fmt(p.requestedHeightMm)+' мм. '+(p.topology?'Вариант на всю высоту, не высота полотна.':'Вертикальное положение не определено.')+' Чистый проём и размеры деталей пока не утверждены.';block.append(msg);root.append(block);
+      const msg=document.createElement('p');msg.className='kd-v2-note';msg.textContent='Запрошенная высота: '+fmt(p.requestedHeightMm)+' мм. '+(p.topology?'Вариант на всю высоту, не высота полотна.':'Вертикальное положение не определено.')+' Чистый проём и размеры деталей пока не утверждены.';
+      if(model.builtInGeometry){
+        const d=model.builtInGeometry;
+        msg.textContent='Ширина зоны включает обе стойки. Верх и порог — трубы створки. Номинальные зазоры: верх 10, низ 10, петли 0, замок 10 мм.';
+        for(const [key,label,value] of [['opening','Чистый проём',fmt(d.opening.widthMm)+' × '+fmt(d.opening.heightMm)+' мм'],['door','Полотно калитки',fmt(d.door.widthMm)+' × '+fmt(d.door.heightMm)+' мм'],['jambs','Стойки 60×40',d.jambs.count+' × '+fmt(d.jambs.lengthMm)+' мм']]){
+          const row=document.createElement('div');row.className='kd-product-row';row.dataset.builtInApproved=key;
+          const span=document.createElement('span');span.textContent=label;const b=document.createElement('b');b.textContent=value;row.append(span,b);block.append(row);
+        }
+      }
+      block.append(msg);root.append(block);
     }
-    if(model.builtInPlacement?.topology)root.append(builtInTopologyFigure(model.builtInPlacement));
+    if(model.builtInPlacement?.topology&&!model.builtInGeometry)root.append(builtInTopologyFigure(model.builtInPlacement));
     const labels={gate:'Ворота',wicket:'Калитка',embeddedWicket:'Встроенная калитка'};
     const fmt=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1}).format(n);
     for(const o of model.openings){
@@ -232,7 +285,7 @@ function renderSwingDimensionSheet(root,modelSource){
       frontViews.hidden=isVolume;volumeViews.hidden=!isVolume;front.setAttribute('aria-pressed',String(!isVolume));volume.setAttribute('aria-pressed',String(isVolume));
     }
     front.onclick=()=>switchView(false);volume.onclick=()=>switchView(true);
-    const limitation=document.createElement('p');limitation.className='kd-v2-note';limitation.textContent='Объёмный габарит, не модель сварного каркаса. Глубина — номинальная по ориентации профиля в прежней визуализации; встроенная калитка показана плоско. Столбы, монтажные зазоры и внутренние элементы не заданы.';volumeViews.append(limitation);
+    const limitation=document.createElement('p');limitation.className='kd-v2-note';limitation.textContent=model.builtInGeometry?'Объёмный габарит и проекция рассчитанных деталей; профиль, петли и сварные узлы не моделируются в объёме.':'Объёмный габарит, не модель сварного каркаса. Глубина — номинальная по ориентации профиля в прежней визуализации; встроенная калитка показана плоско. Столбы, монтажные зазоры и внутренние элементы не заданы.';volumeViews.append(limitation);
     for(const leaf of envelope.leaves){
       const figure=document.createElement('figure');figure.style.cssText='margin:8px 0 12px;max-width:420px';figure.dataset.swingEnvelopeLeaf=String(leaf.index);
       const caption=document.createElement('figcaption');caption.textContent=(leaf.kind==='gate'?'Створка '+leaf.index:labels[leaf.kind])+' · '+fmt(leaf.widthMm)+' × '+fmt(leaf.heightMm)+' мм'+(leaf.nominalDepthMm===null?' · глубина не задана':' · профиль '+fmt(leaf.nominalDepthMm)+' мм');
@@ -261,6 +314,14 @@ function renderSwingDimensionSheet(root,modelSource){
         mark.dataset.builtInVolumeZone='';mark.dataset.leftMm=String(a);mark.dataset.widthMm=String(placement.requestedWidthMm);
         svg.append(mark);
       }
+      if(model.builtInGeometry){
+        const project=(x,y)=>[180+(.866025403784*x-(minX+maxX)/2)*scale,115+(-.25*x-.866025403784*(h-y)-(minY+maxY)/2)*scale];
+        for(const m of approvedBuiltInMembers(model,leaf)){
+          const poly=document.createElementNS(svg.namespaceURI,'polygon');
+          poly.setAttribute('points',[[m.x,m.y],[m.x+m.width,m.y],[m.x+m.width,m.y+m.height],[m.x,m.y+m.height]].map(p=>project(...p).join(',')).join(' '));
+          poly.setAttribute('fill',m.inner?'#b48142':'#475569');poly.setAttribute('stroke','#334155');poly.setAttribute('stroke-width','.5');poly.dataset.builtInVolumeMember=m.role;svg.append(poly);
+        }
+      }
       figure.append(svg);volumeViews.append(figure);
     }
     for(const leaf of model.leaves){
@@ -279,6 +340,12 @@ function renderSwingDimensionSheet(root,modelSource){
         const a=x+placement.leftMm*scale,c=a+placement.requestedWidthMm*scale;
         node('rect',{x:a,y:y+4,width:c-a,height:h-8,fill:'#b4814222',stroke:'#986b35','stroke-dasharray':'4 3','data-built-in-zone':'','data-left-mm':placement.leftMm});
         node('text',{x:(a+c)/2,y:y+h/2,'text-anchor':'middle','font-size':10,fill:'#334155'},'Зона по ширине');
+      }
+      if(model.builtInGeometry){
+        if(placement?.leafIndex===leaf.index){figure.dataset.builtInTopology=model.builtInGeometry.version;figure.dataset.leafIndex=String(leaf.index)}
+        for(const m of approvedBuiltInMembers(model,leaf)){
+          node('rect',{x:x+m.x*scale,y:y+m.y*scale,width:m.width*scale,height:m.height*scale,fill:m.inner?'#b48142':'#475569',stroke:'#334155','stroke-width':.45,'data-approved-member':m.role,...(m.role==='inner-middle'&&m.zone!=='ordinary'?{'data-independent-middle':m.zone}: {})});
+        }
       }
       const sg=model.serialGeometry,member=sg?.leaves[leaf.index-1];
       if(member){
@@ -311,12 +378,12 @@ function renderSwingDimensionSheet(root,modelSource){
     }
     if(model.cutRegister){
       const cut=model.cutRegister,details=document.createElement('details');details.dataset.serialCutRegister='';
-      const heading=document.createElement('summary');heading.textContent=cut.complete===false?'Ведомость известных деталей · НЕПОЛНАЯ':'Ведомость деталей · предварительно';details.append(heading);
-      const warning=document.createElement('p');warning.className='kd-v2-note';warning.textContent=(cut.complete===false?'НЕПОЛНАЯ ВЕДОМОСТЬ: не суммировать для закупки. ':'')+'НЕ ДЛЯ ПРОИЗВОДСТВА. Геометрические длины без припусков. Ширина реза '+fmt(cut.kerfMm)+' мм; закупка не рассчитана. Осевая длина диагонали — не длина заготовки.';details.append(warning);
-      const names={'outer-vertical':'Стойка наружной рамы','outer-horizontal':'Горизонталь наружной рамы','inner-sideVertical':'Боковая стойка 20×20','inner-perimeterHorizontal':'Горизонталь контура 20×20','inner-middleHorizontal':'Цельная перемычка 20×20','inner-splitCentralVertical':'Половина центральной стойки','receiver':'Ответный профиль','brace-rail':'Цельная перемычка 40×20','brace-diagonal':'Половина диагонали','rear-closure':'Задняя закрывашка'};
+      const heading=document.createElement('summary');heading.textContent=cut.geometryComplete?'Ведомость геометрических деталей · предварительно':cut.complete===false?'Ведомость известных деталей · НЕПОЛНАЯ':'Ведомость деталей · предварительно';details.append(heading);
+      const warning=document.createElement('p');warning.className='kd-v2-note';warning.textContent=(cut.geometryComplete?'Геометрический метраж, не закупка. ':cut.complete===false?'НЕПОЛНАЯ ВЕДОМОСТЬ: не суммировать для закупки. ':'')+'НЕ ДЛЯ ПРОИЗВОДСТВА. Геометрические длины без припусков. Ширина реза '+fmt(cut.kerfMm)+' мм; закупка не рассчитана. Осевая длина диагонали — не длина заготовки.';details.append(warning);
+      const names={'outer-vertical':'Стойка наружной рамы','outer-horizontal':'Горизонталь наружной рамы','inner-sideVertical':'Боковая стойка 20×20','inner-perimeterHorizontal':'Горизонталь контура 20×20','inner-middleHorizontal':'Цельная перемычка 20×20','inner-splitCentralVertical':'Половина центральной стойки','receiver':'Ответный профиль','brace-rail':'Цельная перемычка 40×20','brace-diagonal':'Половина диагонали','rear-closure':'Задняя закрывашка','built-in-jamb':'Стойка встроенной калитки','built-in-door-vertical':'Стойка полотна калитки','built-in-door-horizontal':'Горизонталь полотна калитки','built-in-inner-sideVertical':'Боковая стойка рамки 20×20','built-in-inner-perimeterHorizontal':'Горизонталь рамки 20×20','built-in-inner-middleHorizontal':'Средняя перемычка 20×20'};
       for(const row of cut.rows){
         const el=document.createElement('div');el.className='kd-product-row';el.dataset.serialCutRole=row.role;
-        const label=document.createElement('span');label.textContent=(row.leafIndex?'Полотно '+row.leafIndex+' · ':'')+(names[row.role]??row.role)+' · '+row.profile.replaceAll('x','×');
+        const label=document.createElement('span');label.textContent=(row.leafIndex?'Полотно '+row.leafIndex+' · ':'')+(names[row.role]??row.role)+(row.zone?' · '+({leftFixed:'слева',wicketDoor:'калитка',rightFixed:'справа'}[row.zone]??''):'')+' · '+row.profile.replaceAll('x','×');
         const value=document.createElement('b');value.textContent=row.count+' × '+fmt(row.lengthMm)+' мм'+(row.lengthBasis==='axisOnly'?' (по оси)':row.lengthBasis==='longPoint'?' (длинная сторона; короткая '+fmt(row.shortMm)+')':row.lengthBasis==='nominal'?' (номинально)':'')+(row.endJointDeg?' · '+row.endJointDeg+'°':'');
         el.append(label,value);details.append(el);
       }
@@ -342,6 +409,7 @@ function diagram(model){
       '<text x="'+cx+'" y="15" text-anchor="middle" font-size="12" fill="#000" stroke="none">'+label+'</text>'+
       '<rect x="'+(cx-w/2)+'" y="'+(100-h)+'" width="'+w+'" height="'+h+'" fill="#f5f5f5" stroke="#20262d" stroke-width="1.6"/>'+
       (model.builtInPlacement?.leafIndex===l.index?'<rect x="'+(cx-w/2+model.builtInPlacement.leftMm*scale)+'" y="'+(104-h)+'" width="'+(model.builtInPlacement.requestedWidthMm*scale)+'" height="'+Math.max(1,h-8)+'" fill="#b4814222" stroke="#986b35" stroke-dasharray="3 2" data-built-in-preview=""/>':'')+
+      approvedBuiltInMembers(model,l).map(m=>'<rect x="'+(cx-w/2+m.x*scale)+'" y="'+(100-h+m.y*scale)+'" width="'+(m.width*scale)+'" height="'+(m.height*scale)+'" fill="'+(m.inner?'#b48142':'#475569')+'" data-approved-member="'+m.role+'"/>').join('')+
       '<text x="'+cx+'" y="119" text-anchor="middle" font-size="12" fill="#000" stroke="none" data-swing-live-width="">'+f(l.widthMm)+'</text>'+
       '<text x="'+cx+'" y="135" text-anchor="middle" font-size="11" fill="#000" stroke="none">'+f(l.heightMm)+' мм · выс.</text></g>';
   }).join('');
@@ -409,13 +477,13 @@ export function mountSwingFrameEditor(root,{draft,onDraft,onBack,onReset,onQuote
     root.querySelector('[data-swing-placement-notice]').hidden=!built||serial;
     const fullChoice=root.querySelector('[data-built-in-full-height-choice]'),fullButton=root.querySelector('[data-built-in-full-height]');
     const eligibleFull=serial&&built&&['sheet','single','chess'].includes(state.purpose);
-    fullChoice.hidden=!eligibleFull||Boolean(p.builtInPlacement?.topology);
-    fullButton.textContent=state.profile==='60x40x2'?'Калитка на всю высоту':'Выбрать 60×40×2 · на всю высоту';
+    fullChoice.hidden=!eligibleFull||Boolean(p.builtInGeometry);
+    fullButton.textContent=p.builtInPlacement?.topology?'Рассчитать согласованный узел':state.profile==='60x40x2'?'Калитка на всю высоту':'Выбрать 60×40×2 · на всю высоту';
     fullButton.disabled=!int(state.gateHeightMm)||Number(state.gateHeightMm)<=80;
-    root.querySelector('[data-built-in-full-height-note]').textContent='Согласована принципиальная схема на всю высоту для 60×40×2 с рамкой 20×20×1,5. Точные зазоры и высота полотна пока не утверждены.';
+    root.querySelector('[data-built-in-full-height-note]').textContent='Согласованный узел 60×40×2: ширина вместе со стойками. Прежняя смета не пересчитывается до выбора этого узла.';
     root.querySelector('[data-swing-field="wicketOffsetMm"]').closest('label').hidden=state.wicketPositionMode!=='manual';
     const widthLabel=root.querySelector('[data-swing-field="wicketWidthMm"]').closest('label').querySelector('span');
-    widthLabel.textContent=serial&&built?'Запрошенная ширина калитки, м':'Проём калитки, м';
+    widthLabel.textContent=serial&&built?(p.builtInGeometry?'Ширина калитки со стойками, м':'Запрошенная ширина калитки, м'):'Проём калитки, м';
     const heightLabel=root.querySelector('[data-swing-field="wicketHeightMm"]').closest('label').querySelector('span');
     heightLabel.textContent=serial&&built?'Запрошенная высота калитки, м':'Высота калитки, м';
     // Keep input focus and announce errors near the offending field.
@@ -449,11 +517,11 @@ export function mountSwingFrameEditor(root,{draft,onDraft,onBack,onReset,onQuote
     root.querySelector('[data-swing-wicket]').hidden=state.product==='gate';
     root.querySelector('[data-swing-sketch]').innerHTML=p.errors.length?'<small role="status" style="color:#475569">Проверьте размеры — эскиз недоступен.</small>':diagram(swingDimensionModelFromPlan(p));
     if(liveDetails.open)renderLiveSheet();else liveSheet.replaceChildren();
-    root.querySelector('[data-swing-errors]').textContent=p.errors.join(' ')+(p.rearNeedsJoin?' Задняя закрывашка длиннее 6 м, требуется согласовать стыковку.':'')+(approved&&!p.errors.length?(p.builtInPlacement?' Предварительная зона калитки; технологические зазоры не утверждены.':' Размеры по утверждённым зазорам. Цена и раскрой ещё не утверждены.'):'')+(p.serialGeometry?' '+p.serialGeometry.warnings.join('. ')+(state.fill!=='none'?' Заполнение выбрано, но его количество ещё не рассчитано.':''):'');
+    root.querySelector('[data-swing-errors]').textContent=p.errors.join(' ')+(p.rearNeedsJoin?' Задняя закрывашка длиннее 6 м, требуется согласовать стыковку.':'')+(approved&&!p.errors.length?(p.builtInGeometry?' Геометрия согласована. Цена, раскрой и физический узел петель ещё не проверены.':p.builtInPlacement?' Предварительная зона калитки; технологические зазоры не утверждены.':' Размеры по утверждённым зазорам. Цена и раскрой ещё не утверждены.'):'')+(p.serialGeometry?' '+p.serialGeometry.warnings.join('. ')+(state.fill!=='none'?' Заполнение выбрано, но его количество ещё не рассчитано.':''):'');
     const quoteButton=root.querySelector('[data-swing-demo-quote]');if(quoteButton)quoteButton.disabled=approved;
     root.querySelector('[data-swing-plan]').innerHTML=p.errors.length?'':p.leaves.map((l,i)=>'<div class="kd-product-row"><span>'+(l.kind==='gate'?'Створка ворот '+(i+1):l.kind==='embeddedWicket'?'Встроенная калитка':'Калитка')+'</span><b>'+fmt(l.width)+' × '+fmt(l.height)+' мм</b></div>').join('')+
       (p.receiverGeometry?'<div class="kd-product-row" data-swing-receiver-summary><span>Ответные профили</span><b>'+(p.receiverGeometry.includeReceivers?p.receiverGeometry.receivers.length+' шт. · '+fmt(p.receiverGeometry.receiverTotalMm/1000)+' м (включены)':'Не входят · полотна увеличены')+'</b></div>':'')+
-      (p.builtInPlacement?'<div class="kd-v2-note" data-built-in-pending>Калитка: '+(p.builtInPlacement.wicketSide==='left'?'левая':'правая')+' створка · отступ '+fmt(p.builtInPlacement.offsetMm)+' мм. '+(p.builtInPlacement.topology?'На всю высоту: верх и порог — трубы створки. Три независимые зоны 20×20. Материал всей конструкции не рассчитан: необходимы точные размеры стоек, полотна и зазоров.':'Материал всей конструкции не рассчитан: необходимо согласовать стойки, порог и зазоры встроенной калитки.')+'</div>':'')+
+      (p.builtInPlacement?'<div class="kd-v2-note" data-built-in-pending>Калитка: '+(p.builtInPlacement.wicketSide==='left'?'левая':'правая')+' створка · отступ '+fmt(p.builtInPlacement.offsetMm)+' мм. '+(p.builtInGeometry?'Ширина включает стойки. Полотно '+fmt(p.builtInGeometry.door.widthMm)+' × '+fmt(p.builtInGeometry.door.heightMm)+' мм. '+(p.cutRegister.geometryComplete?'Геометрический метраж без припусков.':'Нестандартные рамки/усиление требуют согласования; полный метраж неизвестен.'):p.builtInPlacement.topology?'На всю высоту: верх и порог — трубы створки. Три независимые зоны 20×20. Материал всей конструкции не рассчитан: необходимы точные размеры стоек, полотна и зазоров.':'Материал всей конструкции не рассчитан: необходимо согласовать стойки, порог и зазоры встроенной калитки.')+'</div>':'')+
       p.materials.map(m=>'<div class="kd-product-row"><span>'+(m.role?m.role+' · ':'Труба ')+m.profile.replaceAll('x','×')+'</span><b>'+fmt(m.mm/1000)+' м'+(m.nominal?' · номинально':m.stock?' · '+m.stock+' хл.':'')+'</b></div>').join('')+
       (p.receiverGeometry&&state.product!=='wicket'?'<div class="kd-product-row" data-swing-rear-summary><span>Задняя закрывашка 40×20</span><b>'+(state.includeRearClosure?'Входит':'Не входит')+'</b></div>':'')+
       (p.receiverGeometry?'<div class="kd-product-row" data-swing-paint-summary><span>Покраска</span><b>'+(p.paint?'Входит':'Не входит')+'</b></div>':'')+
@@ -502,6 +570,7 @@ export function mountSwingFrameEditor(root,{draft,onDraft,onBack,onReset,onQuote
     }
     if(k==='gapMode'&&state.gapMode!==SERIAL_SWING_CONSTRUCTION_VERSION&&state.profile==='40x20x2')state.profile='40x25x2';
     if(state.product!=='set'||state.diagonal!=='40x25x2'||state.gapMode===SWING_RECEIVER_MODE){state.wicketType='separate';root.querySelector('[data-swing-field="wicketType"]').value='separate'}
+    if(state.wicketType!=='builtIn'||state.gapMode!==SERIAL_SWING_CONSTRUCTION_VERSION||state.profile!=='60x40x2'||!['sheet','single','chess'].includes(state.purpose))state.builtInGeometryVersion='';
     if(k==='wicketType'||k==='product'||k==='diagonal'){
       if((state.wicketType==='builtIn'&& !['none','builtIn'].includes(state.installation))||(state.wicketType!=='builtIn'&&state.installation==='builtIn')){state.installation='none';root.querySelector('[data-swing-field="installation"]').value='none'}
       if(state.wicketType==='builtIn'){state.wicketPosition='adjacent';root.querySelector('[data-swing-field="wicketPosition"]').value='adjacent'}
@@ -511,7 +580,7 @@ if(state.sheetSpec&&state.sheetSpec.material!==sheetMaterialFor('frames',state))
   root.querySelector('[data-built-in-full-height]').onclick=()=>{
     if(state.gapMode!==SERIAL_SWING_CONSTRUCTION_VERSION||state.wicketType!=='builtIn'||!['sheet','single','chess'].includes(state.purpose)||!int(state.gateHeightMm)||Number(state.gateHeightMm)<=80)return;
     // Explicit user action; retain all other draft fields.
-    clearDemo();state.profile='60x40x2';state.wicketHeightMm=state.gateHeightMm;
+    clearDemo();state.profile='60x40x2';state.wicketHeightMm=state.gateHeightMm;state.builtInGeometryVersion=BUILT_IN_GEOMETRY_VERSION;
     root.querySelector('[data-swing-field="profile"]').value=state.profile;
     root.querySelector('[data-swing-field="wicketHeightMm"]').value=displayDimension('wicketHeightMm',state.wicketHeightMm,METRE_FIELDS);
     refreshSheetSpec();onDraft?.({...state});show();

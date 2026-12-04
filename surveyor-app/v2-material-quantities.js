@@ -18,7 +18,7 @@ function project({kind,draft:d}){
  switch(kind){
  case 'frames':{
   const p=checked(swingFramePlan(d));
-  if(p.builtInPlacement)missing.push('Встроенная калитка: материал всей рамы не рассчитан; подтвердить стойки, порог, зазоры и раскрой');
+  if(p.builtInPlacement)missing.push(p.builtInGeometry&&p.cutRegister.geometryComplete?'Встроенная калитка: геометрический метраж; подтвердить реальный узел петель, припуски и раскрой':'Встроенная калитка: материал всей рамы не рассчитан; подтвердить недостающие размеры или усиление и раскрой');
   for(const [i,m] of p.materials.entries()){
    add('tube-'+i,(m.role?m.role+' · ':'Труба ')+m.profile+(m.nominal?' (номинально)':''),'м',m.mm/1000,m.stock===undefined?null:m.stock*6,m.nominal===true);
   }
