@@ -382,3 +382,30 @@ export function trainingPayrollClosureStatus(raw,settlement,month,asOf,actor){
  const groups=[...payees.values()];
  return {status:'closed',closureId:c.id,closedAt:c.at,approvedAccruedKop:groups.reduce((n,g)=>sum(n,g.approvedAccruedKop),0),approvedRemainingKop:groups.reduce((n,g)=>sum(n,g.approvedRemainingKop),0),payees:groups};
 }
+
+
+// One monthly synthetic payment, deterministically allocated into the existing accepted-work ledger.
+export function postTrainingMonthlyPayment(raw,closures,{expectedRevision,expectedClosureRevision,event},actor){
+ const ledger=restoreTrainingSettlement(raw,actor),closed=restoreTrainingPayrollClosures(closures,actor);
+ if(ledger.revision!==expectedRevision||closed.revision!==expectedClosureRevision)throw Error('Данные изменились. Обновите календарь');
+ if(!event||Object.keys(event).some(k=>!['id','month','payeeId','kind','paidAt','amountKop'].includes(k))||typeof event.id!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(event.id)||!payrollMonthOk(event.month)||!payrollPlanPayees.has(event.payeeId)||!['advance','final'].includes(event.kind)||!stamp(event.paidAt)||!amount(event.amountKop))throw Error('Проверьте учебную выплату');
+ const day=financeBusinessDate(event.paidAt),current=day.slice(0,7),prefix='monthly:'+event.id+':';
+ if(ledger.payments.some(p=>p.id.startsWith(prefix)))throw Error('Выплата уже зарегистрирована');
+ const closure=trainingPayrollClosureStatus(closed,ledger,event.month,day,actor);
+ if(event.kind==='advance'&&(event.month!==current||closure.status!=='open'))throw Error('Аванс доступен за текущий открытый месяц');
+ if(event.kind==='final'&&(event.month>=current||closure.status!=='closed'||event.paidAt<closure.closedAt))throw Error('Сначала закройте и сверьте расчётный месяц');
+ const all=trainingAccrualSettlement(ledger,actor).rows.filter(a=>a.costGroup==='wages'&&a.payeeId===event.payeeId&&financeBusinessDate(a.acceptedAt).slice(0,7)===event.month);
+ if(!all.length||all.some(a=>a.amountKop===null))throw Error('Начисления отсутствуют или не определены');
+ const rows=all.filter(a=>a.acceptedAt<=event.paidAt&&a.remainingKop>0).sort((a,b)=>a.acceptedAt.localeCompare(b.acceptedAt)||settlementKey(a).localeCompare(settlementKey(b)));
+ const available=rows.reduce((n,a)=>sum(n,a.remainingKop),0);
+ if(event.amountKop>available)throw Error('Сумма превышает остаток принятых работ');
+ let left=event.amountKop,next=ledger;
+ for(const [i,row] of rows.entries()){
+  if(!left)break;
+  const allocated=Math.min(left,row.remainingKop);
+  next=postTrainingSettlementPayment(next,{expectedRevision:next.revision,payment:{trainingOnly:true,id:prefix+event.kind+':'+i,instanceId:row.instanceId,operationId:row.operationId,payeeId:row.payeeId,paidAt:event.paidAt,amountKop:allocated}},actor);
+  left-=allocated;
+ }
+ if(left!==0)throw Error('Не удалось распределить выплату');
+ return next;
+}

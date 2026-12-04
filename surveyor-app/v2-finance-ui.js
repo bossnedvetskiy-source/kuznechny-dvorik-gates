@@ -260,6 +260,22 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
     else{metric(row,'remainingAccepted','Остаток принятых работ',p.remainingAcceptedKop);if(entry.closureStatus==='closed')metric(row,'approvedEmployee','Утверждённый остаток',p.finalApprovedKop)}
     metric(row,'paidForMonth','Уже выплачено за расчётный месяц',p.paidForMonthKop);
     if(p.unknownAccrualCount)add(row,'small','Неизвестных начислений: '+p.unknownAccrualCount);
+    const available=entry.kind==='final'?p.finalApprovedKop:p.remainingAcceptedKop;
+    const permitted=entry.kind==='final'?entry.closureStatus==='closed':entry.workMonth===day.slice(0,7)&&entry.closureStatus==='open';
+    if(permitted&&available>0&&typeof store.payPayrollMonth==='function'){
+     const d=add(row,'details');d.dataset.payrollMonthlyPayment='';add(d,'summary','Зарегистрировать учебную выплату');
+     const value=field(d,'Выплачено, ₽','payrollMonthlyAmount','text');value.inputMode='decimal';
+     add(d,'small','Распределение по принятым работам от ранних к поздним. Не банковский перевод.');
+     button(d,'Весь остаток','payrollMonthlyFull',()=>{value.value=(available/100).toFixed(2);dirty=true});
+     button(d,'Сохранить выплату','payrollMonthlySubmit',()=>{
+      try{
+       const n=amount(value.value);if(n>available)throw Error('Выплата превышает остаток');
+       if(!confirm('Зарегистрировать учебную выплату '+money(n)+' сотруднику '+(names[p.payeeId]??p.payeeId)+' за '+entry.workMonth+'?'))return;
+       const paidAt=new Date().toISOString();
+       commit(()=>store.payPayrollMonth(v.month,financeBusinessDate(paidAt),{expectedRevision:v.settlementRevision,expectedClosureRevision:v.closureRevision,expectedPlanRevision:v.planRevision,event:{id:crypto.randomUUID(),month:entry.workMonth,payeeId:p.payeeId,kind:entry.kind,paidAt,amountKop:n}}),'payroll');
+      }catch(e){status.textContent=e.message}
+     }).classList.add('primary');
+    }
    }
   }
   if(v.month<day.slice(0,7)){add(body,'p','Планы авансов за прошедшие месяцы доступны только для просмотра.');button(body,'Обновить календарь','payrollCalendarRefresh',()=>{if(!dirty||confirm('Обновить без сохранения?'))loadPayrollCalendar(v.month)});return}

@@ -2,7 +2,7 @@ import {financeBusinessDate} from './v2-business-date.js';
 import {trainingOrderEconomics} from './v2-economics.js';
 import {trainingSheetLifecycle} from './v2-stock-training.js';
 import {restoreTrainingRoute} from './v2-production-training.js';
-import {newTrainingFinance,restoreTrainingFinance,changeTrainingFinance,newTrainingSettlement,restoreTrainingSettlement,postTrainingSettlementPayment,trainingSettlementStorageKey,newTrainingPayrollPlans,restoreTrainingPayrollPlans,changeTrainingPayrollPlan,trainingPayrollCalendar,newTrainingPayrollClosures,restoreTrainingPayrollClosures,closeTrainingPayrollMonth} from './v2-finance-training.js';
+import {newTrainingFinance,restoreTrainingFinance,changeTrainingFinance,newTrainingSettlement,restoreTrainingSettlement,postTrainingSettlementPayment,trainingSettlementStorageKey,newTrainingPayrollPlans,restoreTrainingPayrollPlans,changeTrainingPayrollPlan,trainingPayrollCalendar,newTrainingPayrollClosures,restoreTrainingPayrollClosures,closeTrainingPayrollMonth,postTrainingMonthlyPayment} from './v2-finance-training.js';
 // Only isolated DEV owner sessions. No actual money, bank, order or accounting writes.
 export function createTrainingFinanceStore(db,actor,isActive){
  if(actor?.role!=='owner'||typeof actor.id!=='string'||!actor.id||typeof isActive!=='function')throw Error('Учебный финансовый журнал недоступен');
@@ -95,9 +95,13 @@ export function createTrainingFinanceStore(db,actor,isActive){
     const finish=()=>{
      if(--count)return;
      let plans=restoreTrainingPayrollPlans(a.result?.value??newTrainingPayrollPlans(),actor);
-     const settlement=restoreTrainingSettlement(b.result?.value??newTrainingSettlement(),actor);
+     let settlement=restoreTrainingSettlement(b.result?.value??newTrainingSettlement(),actor);
      let closures=restoreTrainingPayrollClosures(c.result?.value??newTrainingPayrollClosures(),actor);
-     if(input?.close){
+     if(input?.monthlyPayment){
+      const e=input.event,[y,m]=month.split('-').map(Number),previous=m===1?String(y-1)+'-12':String(y)+'-'+String(m-1).padStart(2,'0');
+      if(!e||e.month!==(e.kind==='final'?previous:month)||financeBusinessDate(e.paidAt)!==asOf||input.expectedPlanRevision!==plans.revision)throw Error('Данные изменились. Обновите календарь');
+      settlement=postTrainingMonthlyPayment(settlement,closures,input,actor);
+     }else if(input?.close){
       const target=input.event?.month,[y,m]=month.split('-').map(Number),previous=m===1?String(y-1)+'-12':String(y)+'-'+String(m-1).padStart(2,'0');
       if(target!==previous||financeBusinessDate(input.event?.at)!==asOf||input.expectedPlanRevision!==plans.revision)throw Error('Данные изменились. Обновите календарь');
       closures=closeTrainingPayrollMonth(closures,settlement,input,actor);
@@ -106,7 +110,7 @@ export function createTrainingFinanceStore(db,actor,isActive){
       plans=changeTrainingPayrollPlan(plans,input,actor);
      }
      result=trainingPayrollCalendar({plans,settlement,month,asOf,closures},actor);
-     if(input){const req=meta.put(input.close?{key:closeKey,value:closures}:{key:planKey,value:plans});req.onsuccess=guard(()=>{})}
+     if(input){const req=meta.put(input.monthlyPayment?{key:trainingSettlementStorageKey(actor.id),value:settlement}:input.close?{key:closeKey,value:closures}:{key:planKey,value:plans});req.onsuccess=guard(()=>{})}
     };
     a.onsuccess=guard(finish);b.onsuccess=guard(finish);c.onsuccess=guard(finish);
    }catch(e){fail(e)}
@@ -116,6 +120,7 @@ export function createTrainingFinanceStore(db,actor,isActive){
   loadPayrollCalendar:(month,asOf)=>payroll(month,asOf),
   savePayrollAdvance:(month,asOf,input)=>payroll(month,asOf,input),
   closePayrollMonth:(month,asOf,input)=>payroll(month,asOf,{...input,close:true}),
+  payPayrollMonth:(month,asOf,input)=>payroll(month,asOf,{...input,monthlyPayment:true}),
   loadEconomics:()=>economics(),
   saveEconomics:input=>economics(input),
   loadSettlement:()=>run('readonly',old=>old,true),

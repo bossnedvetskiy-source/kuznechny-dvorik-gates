@@ -3814,3 +3814,28 @@ test('owner approves monthly training wages offline and worker sees own approved
   await board.locator('[data-payroll-calendar-refresh]').click();await expect(final.locator('[data-payroll-calendar-metric="approved"]')).toHaveText(rub(2000));
  }finally{await context.setOffline(false)}
 });
+
+
+test('monthly training payment allocates across own accepted jobs atomically without new accruals',async({page})=>{
+ await login(page,'admin');
+ const data=await page.evaluate(async()=>{
+  const {newTrainingSettlement,mergeTrainingAccruals,newTrainingPayrollClosures,closeTrainingPayrollMonth,postTrainingMonthlyPayment,trainingPayrollClosureStatus}=await import('./v2-finance-training.js');
+  const actor={role:'owner',id:'owner-demo'},payeeId='training-master',month='2026-11';
+  const a=(operationId,payeeId,amountKop,acceptedAt,costGroup='wages')=>({trainingOnly:true,instanceId:'route',operationId,payeeId,targetId:'order',costGroup,costTarget:'product',acceptedAt,tariffRevision:amountKop===null?null:'training',amountKop});
+  const first=a('first',payeeId,200000,'2026-11-10T10:00:00.000Z'),second=a('second',payeeId,450000,'2026-11-20T10:00:00.000Z');
+  let ledger=mergeTrainingAccruals(newTrainingSettlement(),[second,first,a('p','training-painter',100000,'2026-11-20T10:00:00.000Z'),a('c','training-contractor',90000,'2026-11-20T10:00:00.000Z','installation')],actor),closures=newTrainingPayrollClosures();
+  const e={id:'adv',month,payeeId,kind:'advance',paidAt:'2026-11-25T10:00:00.000Z',amountKop:250000};
+  const post=(event=e,revision=ledger.revision)=>postTrainingMonthlyPayment(ledger,closures,{expectedRevision:revision,expectedClosureRevision:closures.revision,event},actor);
+  let denied=0;for(const f of [()=>post({...e,amountKop:650001}),()=>post({...e,paidAt:'2026-11-01T10:00:00.000Z'}),()=>post({...e,payeeId:'training-contractor'}),()=>post({...e,kind:'final',paidAt:'2026-12-10T10:00:00.000Z'}),()=>post(e,0)])try{f()}catch{denied++}
+  ledger=post();const advance=ledger.payments.map(p=>[p.operationId,p.amountKop]);try{post()}catch{denied++}
+  closures=closeTrainingPayrollMonth(closures,ledger,{expectedRevision:0,expectedSettlementRevision:ledger.revision,event:{id:'close',month,at:'2026-12-01T10:00:00.000Z',reason:'Сверка',confirmed:true}},actor);
+  ledger=post({...e,id:'balance',kind:'final',paidAt:'2026-12-10T10:00:00.000Z',amountKop:400000});
+  const closed=trainingPayrollClosureStatus(closures,ledger,month,'2026-12-10',actor);
+  try{post({...e,id:'over',kind:'final',paidAt:'2026-12-10T10:00:00.000Z',amountKop:1})}catch{denied++}
+  return {advance,closed,denied,count:ledger.accruals.length,payments:ledger.payments.map(p=>[p.payeeId,p.operationId,p.amountKop])};
+ });
+ expect(data.advance).toEqual([['first',200000],['second',50000]]);
+ expect(data.closed).toMatchObject({status:'closed',approvedAccruedKop:750000,approvedRemainingKop:100000});
+ expect(data.closed.payees.find(p=>p.payeeId==='training-master')).toMatchObject({approvedAccruedKop:650000,approvedRemainingKop:0});
+ expect(data.count).toBe(4);expect(data.denied).toBe(7);expect(data.payments).toEqual([['training-master','first',200000],['training-master','second',50000],['training-master','second',400000]]);
+});
