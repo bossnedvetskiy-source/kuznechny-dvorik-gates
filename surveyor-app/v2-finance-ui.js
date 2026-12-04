@@ -231,7 +231,23 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
    if(entry.kind==='final'){
     metric(c,'remaining','Известный остаток принятых работ',entry.knownRemainingAcceptedKop);
     metric(c,'approved','Утверждено к выплате',entry.approvedDueKop);
-    add(c,'small','Окончательная сумма не утверждена: месяц не закрыт.');
+    const closeStatus=entry.closureStatus??'open';
+    add(c,'p',closeStatus==='closed'?'Месяц закрыт':closeStatus==='requiresReview'?'Требуется повторная сверка: состав начислений изменился.':'Месяц не закрыт').dataset.payrollClosureStatus=closeStatus;
+    if(entry.closedAt)add(c,'small','Закрытие: '+financeBusinessDate(entry.closedAt));
+    if(closeStatus==='open'&&entry.workMonth<day.slice(0,7)&&entry.knownRemainingAcceptedKop!==null&&entry.unknownRemainingCount===0&&typeof store.closePayrollMonth==='function'){
+     const details=add(c,'details');add(details,'summary','Закрыть расчётный месяц');
+     add(details,'small','Сверьте все принятые работы и ранее зарегистрированные выплаты. Закрытие фиксирует начисления и не переводит деньги.');
+     const reason=field(details,'Основание сверки','payrollCloseReason','text');reason.maxLength=250;
+     const l=add(details,'label'),confirmed=add(l,'input');confirmed.type='checkbox';confirmed.dataset.payrollCloseConfirmed='';confirmed.onchange=()=>{dirty=true};add(l,'span',' Все начисления и выплаты за месяц сверены');
+     button(details,'Утвердить учебные начисления','payrollCloseSubmit',()=>{
+      try{
+       if(!confirmed.checked||!reason.value.trim())throw Error('Подтвердите сверку и укажите основание');
+       const at=new Date().toISOString(),asOf=financeBusinessDate(at);
+       if(!confirm('Зафиксировать учебные начисления за '+entry.workMonth+'?'))return;
+       commit(()=>store.closePayrollMonth(v.month,asOf,{expectedRevision:v.closureRevision,expectedPlanRevision:v.planRevision,expectedSettlementRevision:v.settlementRevision,event:{id:crypto.randomUUID(),month:entry.workMonth,at,reason:reason.value,confirmed:true}}),'payroll');
+      }catch(e){status.textContent=e.message}
+     }).classList.add('primary');
+    }
    }else{
     metric(c,'advance','Известная сумма назначенных авансов',entry.knownAdvanceTargetKop);
     add(c,'small','Целевые суммы, не факт выплаты и не остаток аванса.');
@@ -241,12 +257,12 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
     const row=add(c,'section');row.dataset.payrollCalendarPayee=p.payeeId;
     add(row,'b',names[p.payeeId]??p.payeeId);
     if(entry.kind==='advance')metric(row,'target','План аванса',p.advanceTargetKop);
-    else metric(row,'remainingAccepted','Остаток принятых работ',p.remainingAcceptedKop);
+    else{metric(row,'remainingAccepted','Остаток принятых работ',p.remainingAcceptedKop);if(entry.closureStatus==='closed')metric(row,'approvedEmployee','Утверждённый остаток',p.finalApprovedKop)}
     metric(row,'paidForMonth','Уже выплачено за расчётный месяц',p.paidForMonthKop);
     if(p.unknownAccrualCount)add(row,'small','Неизвестных начислений: '+p.unknownAccrualCount);
    }
   }
-  if(v.month<day.slice(0,7)){add(body,'p','Прошедший месяц доступен только для просмотра.');return}
+  if(v.month<day.slice(0,7)){add(body,'p','Планы авансов за прошедшие месяцы доступны только для просмотра.');button(body,'Обновить календарь','payrollCalendarRefresh',()=>{if(!dirty||confirm('Обновить без сохранения?'))loadPayrollCalendar(v.month)});return}
   const advance=v.entries.find(e=>e.kind==='advance');
   const form=add(body,'section');form.className='kd-v2-card';form.dataset.payrollAdvanceForm='';
   add(form,'h4','Назначить или изменить аванс');

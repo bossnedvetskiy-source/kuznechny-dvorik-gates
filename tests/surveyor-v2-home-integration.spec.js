@@ -3779,3 +3779,38 @@ test('payroll closing freezes accepted wage totals and flags late work instead o
  expect(data.changed).toMatchObject({status:'requiresReview',approvedRemainingKop:null});
  expect(data.denied).toBe(6);expect(data.count).toBe(1);
 });
+
+
+test('owner approves monthly training wages offline and worker sees own approved balance',async({page,context})=>{
+ await login(page,'admin');
+ await page.evaluate(async()=>{
+  const {createTrainingFinanceStore}=await import('./v2-finance-store.js'),{createTrainingStore}=await import('./v2-production-store.js'),{mountFinanceDeliveryBoard}=await import('./v2-finance-ui.js'),{newTrainingSettlement,mergeTrainingAccruals,trainingSettlementStorageKey,postTrainingSettlementPayment}=await import('./v2-finance-training.js');
+  const db=await new Promise((ok,err)=>{const r=indexedDB.open('kd-close-'+crypto.randomUUID(),1);r.onupgradeneeded=()=>r.result.createObjectStore('meta',{keyPath:'key'});r.onsuccess=()=>ok(r.result);r.onerror=()=>err(r.error)});
+  const actor={role:'owner',id:'owner-demo'},store=createTrainingFinanceStore(db,actor,()=>true),production=createTrainingStore(db,actor,()=>true);
+  const a=(operationId,payeeId,amountKop)=>({trainingOnly:true,instanceId:'route',operationId,payeeId,targetId:'order',costGroup:'wages',costTarget:'product',acceptedAt:'2026-11-20T10:00:00.000Z',tariffRevision:'training',amountKop});
+  const w=a('w','training-master',650000);let ledger=mergeTrainingAccruals(newTrainingSettlement(),[w,a('p','training-painter',200000)],actor);
+  ledger=postTrainingSettlementPayment(ledger,{expectedRevision:ledger.revision,payment:{trainingOnly:true,id:'adv',instanceId:w.instanceId,operationId:w.operationId,payeeId:w.payeeId,paidAt:'2026-11-25T10:00:00.000Z',amountKop:250000}},actor);
+  await new Promise((ok,err)=>{const tx=db.transaction('meta','readwrite');tx.objectStore('meta').put({key:trainingSettlementStorageKey(actor.id),value:ledger});tx.oncomplete=ok;tx.onerror=err});
+  window.payrollCloseTest={store,production,w,actor};
+  const dialog=document.createElement('dialog');document.body.append(dialog);mountFinanceDeliveryBoard(dialog,{store,orderStore:{list:async()=>[]},actor,initialTab:'payroll'});dialog.showModal();
+ });
+ const board=page.locator('[data-finance-board]'),final=board.locator('[data-payroll-calendar-entry="final"]'),rub=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n);
+ await context.setOffline(true);try{
+  await board.locator('[data-payroll-calendar-month]').fill('2026-12');await board.locator('[data-payroll-calendar-apply]').click();
+  await expect(final.locator('[data-payroll-closure-status]')).toHaveText('Месяц не закрыт');
+  await final.locator('summary').click();await final.locator('[data-payroll-close-reason]').fill('Работы сверены');await final.locator('[data-payroll-close-confirmed]').check();
+  page.once('dialog',d=>d.accept());await final.locator('[data-payroll-close-submit]').click();
+  await expect(final.locator('[data-payroll-closure-status]')).toHaveText('Месяц закрыт');
+  await expect(final.locator('[data-payroll-calendar-metric="approved"]')).toHaveText(rub(6000));
+  const result=await page.evaluate(async()=>{
+   const t=window.payrollCloseTest,{financeBusinessDate}=await import('./v2-business-date.js');const at=new Date().toISOString(),day=financeBusinessDate(at),s=await t.store.loadSettlement();
+   const own=await t.production.loadPersonalPayrollMonth({role:'master',id:'training-master'},'2026-11',day);
+   await t.store.paySettlement({expectedRevision:s.revision,payment:{trainingOnly:true,id:'final',instanceId:t.w.instanceId,operationId:t.w.operationId,payeeId:t.w.payeeId,paidAt:at,amountKop:400000}});
+   const after=await t.production.loadPersonalPayrollMonth({role:'master',id:'training-master'},'2026-11',day);
+   return {own,after};
+  });
+  expect(result.own).toMatchObject({closureStatus:'closed',approvedAccruedKop:650000,finalPlanKop:400000});expect(result.own.rows).toHaveLength(1);
+  expect(result.after).toMatchObject({approvedAccruedKop:650000,finalPlanKop:0});expect(result.after.payees).toBeUndefined();
+  await board.locator('[data-payroll-calendar-refresh]').click();await expect(final.locator('[data-payroll-calendar-metric="approved"]')).toHaveText(rub(2000));
+ }finally{await context.setOffline(false)}
+});

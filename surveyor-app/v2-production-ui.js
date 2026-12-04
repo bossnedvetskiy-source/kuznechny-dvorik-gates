@@ -73,7 +73,10 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
      for(const [k,l] of [['totalAccruedKop','Начислено'],['paidForMonthKop','Выплачено за этот месяц'],['remainingKop','Остаток по принятым работам'],['cashPaidInMonthKop','Получено в календарном месяце']]){
       const row=add(output,'p',l+': ');add(row,'b',money(s[k])).dataset.personalPayrollMetric=k;
      }
-     add(output,'small','Суммы будущего аванса и окончательного расчёта не назначены. Месяц не закрыт.');
+     const closure=s.closureStatus??'open';
+     add(output,'p',closure==='closed'?'Месяц закрыт':closure==='requiresReview'?'Требуется сверка начислений':'Месяц не закрыт').dataset.personalPayrollClosure=closure;
+     for(const [k,l] of [['advancePlanKop','План аванса'],['approvedAccruedKop','Утверждено начислений'],['finalPlanKop','Утверждённый остаток']]){const row=add(output,'p',l+': ');add(row,'b',money(s[k]??null)).dataset.personalPayrollMetric=k}
+     add(output,'small','План аванса не подтверждает выплату. Окончательный остаток доступен после закрытия и сверки.');
      if(s.unknownCount)add(output,'p','Есть неизвестные начисления: '+s.unknownCount);
      const d=add(output,'details');add(d,'summary','Наряды за месяц · '+s.rows.length);
      for(const row of s.rows)add(d,'p',title(row)+' · '+eventTime.format(new Date(row.acceptedAt))+' · '+money(row.amountKop)+' · остаток '+money(row.remainingKop));

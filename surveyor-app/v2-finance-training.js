@@ -274,7 +274,7 @@ export function trainingPayrollMonth(raw,actor,month,asOf){
 
 
 // Own monthly projection only. Never return other payees or global totals.
-export function trainingPersonalPayrollMonth(raw,owner,trainingActor,month,asOf){
+export function trainingPersonalPayrollMonth(raw,owner,trainingActor,month,asOf,closures=newTrainingPayrollClosures(),plans=newTrainingPayrollPlans()){
  const roles={master:'training-master',painter:'training-painter',sheather:'training-sheather',welder:'training-welder',installer:'training-installer'};
  if(!Object.hasOwn(roles,trainingActor?.role)||roles[trainingActor.role]!==trainingActor.id)throw Error('Учебная ведомость недоступна');
  const ledger=restoreTrainingSettlement(raw,owner);
@@ -282,8 +282,10 @@ export function trainingPersonalPayrollMonth(raw,owner,trainingActor,month,asOf)
  const payments=ledger.payments.filter(p=>keys.has(settlementKey(p)));
  const own={...newTrainingSettlement(),accruals,payments,revision:accruals.length+payments.length};
  const v=trainingPayrollMonth(own,owner,month,asOf),g=v.payees[0];
+ const close=trainingPayrollClosureStatus(closures,ledger,month,asOf,owner),approved=close.payees.find(p=>p.payeeId===trainingActor.id);
+ const plan=restoreTrainingPayrollPlans(plans,owner).events.filter(e=>e.month===month&&e.payeeId===trainingActor.id&&financeBusinessDate(e.at)<=asOf).at(-1);
  const rows=trainingAccrualSettlement({accruals:accruals.filter(a=>financeBusinessDate(a.acceptedAt).slice(0,7)===month&&financeBusinessDate(a.acceptedAt)<=asOf),payments:payments.filter(p=>financeBusinessDate(p.paidAt)<=asOf&&accruals.some(a=>settlementKey(a)===settlementKey(p)&&financeBusinessDate(a.acceptedAt).slice(0,7)===month))},owner).rows;
- return {trainingOnly:true,canAffectRealFinance:false,month,asOf,advanceDate:v.advanceDate,finalDate:v.finalDate,advancePlanKop:null,finalPlanKop:null,monthClosed:false,totalAccruedKop:g?.totalAccruedKop??null,knownAccruedKop:g?.knownAccruedKop??null,paidForMonthKop:g?.paidForMonthKop??null,remainingKop:g?.remainingKop??null,cashPaidInMonthKop:month>asOf.slice(0,7)?null:v.cashPaidInMonthKop,unknownCount:g?.unknownCount??0,rows:rows.map(r=>pickFields(r,['instanceId','operationId','acceptedAt','amountKop','paidKop','remainingKop']))};
+ return {trainingOnly:true,canAffectRealFinance:false,month,asOf,advanceDate:v.advanceDate,finalDate:v.finalDate,advancePlanKop:plan?.amountKop??null,finalPlanKop:close.status==='closed'?approved?.approvedRemainingKop??null:null,monthClosed:close.status==='closed',closureStatus:close.status,approvedAccruedKop:close.status==='closed'?approved?.approvedAccruedKop??null:null,totalAccruedKop:g?.totalAccruedKop??null,knownAccruedKop:g?.knownAccruedKop??null,paidForMonthKop:g?.paidForMonthKop??null,remainingKop:g?.remainingKop??null,cashPaidInMonthKop:month>asOf.slice(0,7)?null:v.cashPaidInMonthKop,unknownCount:g?.unknownCount??0,rows:rows.map(r=>pickFields(r,['instanceId','operationId','acceptedAt','amountKop','paidKop','remainingKop']))};
 }
 
 
