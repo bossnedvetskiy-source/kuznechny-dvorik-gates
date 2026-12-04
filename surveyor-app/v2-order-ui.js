@@ -30,7 +30,7 @@ export function mountOrderBoard(dialog,{store,actor,initialId=null}){
   }catch(e){if(current(t)){status.textContent=e.message;button(body,'К списку','orderRetry',()=>load())}}
  }
  function detail(order){
-  ++epoch;dirty=false;body.replaceChildren();status.textContent='';
+  const t=++epoch;dirty=false;body.replaceChildren();status.textContent='';
   const back=button(body,'← К заказам','orderBack',()=>{if(!busy&&(!dirty||confirm('Вернуться без сохранения изменений?')))load()});
   const documents=orderDocumentDrafts(order,actor);
   add(body,'h3',(identities.get(order.id)||'Заказ '+order.id)+' · версия '+order.configurationRevision).dataset.orderIdentity='';
@@ -38,6 +38,12 @@ export function mountOrderBoard(dialog,{store,actor,initialId=null}){
   let numberingDirty=false,paymentDirty=false;
   const summary=add(body,'section');summary.className='kd-v2-card';
   for(const s of ['Договор: не согласован','Производство: заблокировано',order.fulfillmentPlan?'Выдача: '+FULFILLMENT_MODES[order.fulfillmentPlan.mode]+' · '+(order.fulfillmentPlan.date||'без даты')+(order.fulfillmentPlan.configurationRevision!==order.configurationRevision?' · уточнить':' · предварительно'):'Выдача: не назначена','Стоимость: '+format(order.finance.totalKop),'Фактически оплачено: нет данных'])add(summary,'p',s);
+  const sourceNotice=add(summary,'p','Проверяем исходный замер…');sourceNotice.dataset.orderSourceStatus='';sourceNotice.setAttribute('role','status');
+  if(typeof store.sourceStatus==='function')store.sourceStatus(order.id,order.revision).then(result=>{
+   if(!current(t))return;
+   sourceNotice.textContent=({current:'На момент проверки исходный замер соответствует комплектации.',sourceChanged:'Исходный замер изменён. Обновите комплектацию; показана предыдущая версия.',orderChanged:'Заказ изменён. Откройте его заново.'})[result]||'Актуальность исходного замера не подтверждена.';
+  }).catch(()=>{if(current(t))sourceNotice.textContent='Исходный замер недоступен. Актуальность комплектации не подтверждена.'});
+  else sourceNotice.textContent='Актуальность исходного замера не проверена.';
   const numbering=add(body,'details');numbering.className='kd-v2-card';numbering.dataset.orderNumbering='';numbering.open=actor.role==='owner'&&!order.numbering;add(numbering,'summary','Номер договора · '+(order.numbering?.number||'не назначен')+(actor.role==='owner'&&order.numbering?' · Изменить':''));
   add(numbering,'p','Предварительный номер заказа и договора. Дата не подтверждает подписание.');
   if(actor.role==='owner'){
@@ -48,7 +54,12 @@ export function mountOrderBoard(dialog,{store,actor,initialId=null}){
    button(numbering,'Сохранить номер','orderSaveNumber',()=>{if(paymentDirty&&!confirm('Сохранить номер и отбросить несохранённый график платежей?'))return;save('numbering',{date:date.value,number:number.value})}).classList.add('primary');
   }else{if(order.numbering)add(numbering,'p',order.numbering.date+' · предварительно');add(numbering,'p','Назначение и изменение номера — в рабочем пространстве собственника.');}
   const spec=add(body,'details');add(spec,'summary','Комплектация · '+order.source.items.length+' изделий');
-  for(const row of documents.documents[1].lines){add(spec,'b',row.title);add(spec,'p',row.summary)}
+  for(const row of documents.documents[1].lines){
+   const card=add(spec,'section');card.className='kd-v2-card';card.dataset.orderSpecification=row.id;
+   add(card,'b',row.title);add(card,'p',row.summary);
+   for(const [name,value] of row.details)add(card,'p',name+': '+value);
+   if(row.warning)add(card,'p',row.warning).className='kd-v2-note';
+  }
   const docs=add(body,'details');add(docs,'summary','Документы · черновики');add(docs,'p',documents.watermark);
   for(const d of documents.documents)add(docs,'p',d.title+(d.number?' · '+d.number:'')+' · не выпущен');
   const hist=add(body,'details');add(hist,'summary','История версий');const historyBody=add(hist,'div');hist.ontoggle=async()=>{if(!hist.open)return;try{const rows=await store.history(order.id);if(!hist.isConnected)return;historyBody.replaceChildren();for(const h of rows)add(historyBody,'p','Версия '+h.revision+' · комплектация '+h.configurationRevision+' · '+h.updatedAt.slice(0,10)+(h.numbering?' · '+h.numbering.number:''))}catch(e){historyBody.textContent=e.message}};

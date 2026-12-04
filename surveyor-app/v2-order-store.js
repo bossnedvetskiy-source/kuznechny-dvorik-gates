@@ -79,5 +79,18 @@ export function createLocalOrderStore(db,actor,isActive){
    });
   });
  }
- return {list,history,save};
+ // A read-only local check at the time the order is opened. Recheck all
+ // source-dependent changes inside save's transaction as before.
+ function sourceStatus(id,expectedRevision){
+  if(!validId(id)||!Number.isSafeInteger(expectedRevision)||expectedRevision<1)return Promise.reject(Error('Заказ недоступен'));
+  return run(['meta','clients','surveys'],'readonly',(tx,request,done)=>{
+   request(tx.objectStore('meta').get(PREFIX+id),entry=>{
+    const order=entry?.value;
+    if(!allowed(order)||order.id!==id)throw Error('Заказ недоступен');
+    if(order.revision!==expectedRevision){done('orderChanged');return}
+    source(tx,request,id,(lead,survey)=>done(orderSourceChanged(order,{lead,survey,actor:user})?'sourceChanged':'current'));
+   });
+  });
+ }
+ return {list,history,save,sourceStatus};
 }

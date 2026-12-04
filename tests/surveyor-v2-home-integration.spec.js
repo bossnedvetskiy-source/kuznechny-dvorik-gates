@@ -2684,25 +2684,31 @@ test('order store preserves revisions and separates payment plans from actual mo
   let store=createLocalOrderStore(db,actor,()=>true),rejected=0;
   const create=()=>store.save({id:'r1',expectedRevision:0,now});
   const [one,two]=await Promise.all([create(),create()]);
+  const initialSource=await store.sourceStatus('r1',1);
   const rows=[{id:'advance',label:'Аванс',dueDate:null,amountKop:null},{id:'final',label:'Остаток',dueDate:'2026-12-20',amountKop:10000}];
   const pay=await store.save({id:'r1',expectedRevision:1,operation:'payments',rows,now});
+  const oldOrderStatus=await store.sourceStatus('r1',1);
   const fail=async f=>{try{await f()}catch{rejected++}};
   await fail(()=>store.save({id:'r1',expectedRevision:1,operation:'payments',rows,now}));
   await fail(()=>store.save({id:'r1',expectedRevision:2,operation:'payments',rows:[{...rows[0],amountKop:-1}],now}));
   await fail(()=>normalizePaymentPlan([{...rows[1],amountKop:101}],100));
   await fail(()=>normalizePaymentPlan([{...rows[1],dueDate:'2026-02-30'}]));
   survey.configuration.basketDraft.items[0].draft.gateWidthMm=4000;survey.updatedAt=later;await seed();
+  const changedSource=await store.sourceStatus('r1',2);
   await fail(()=>store.save({id:'r1',expectedRevision:2,operation:'payments',rows:[],now:later}));
   const refreshed=await store.save({id:'r1',expectedRevision:2,operation:'refresh',now:later});
   const foreign=createLocalOrderStore(db,{id:'b',role:'surveyor'},()=>true);
   await fail(()=>foreign.history('r1'));await fail(()=>foreign.save({id:'r1',expectedRevision:0,now:later}));
+  const refreshedSource=await store.sourceStatus('r1',3);
+  let foreignSourceDenied=false;try{await foreign.sourceStatus('r1',3)}catch{foreignSourceDenied=true}
   const foreignCount=(await foreign.list()).length;
   db.close();db=await open();store=createLocalOrderStore(db,actor,()=>true);
   const history=await store.history('r1'),current=await store.list();
   db.close();indexedDB.deleteDatabase(name);
-  return {one,two,pay,refreshed,rejected,foreignCount,history,current};
+  return {one,two,pay,refreshed,rejected,foreignCount,history,current,initialSource,oldOrderStatus,changedSource,refreshedSource,foreignSourceDenied};
  });
  expect(result.one).toEqual(result.two);
+ expect(result).toMatchObject({initialSource:'current',oldOrderStatus:'orderChanged',changedSource:'sourceChanged',refreshedSource:'current',foreignSourceDenied:true});
  expect(result.pay.finance).toMatchObject({totalKop:null,actualPaidKop:null,paymentStatus:'unknown',plannedPayments:[{amountKop:null},{amountKop:10000}]});
  expect(result.refreshed).toMatchObject({revision:3,configurationRevision:2,finance:{plannedPayments:[],totalKop:null,actualPaidKop:null}});
  expect(result.history.map(o=>o.revision)).toEqual([1,2,3]);expect(Number(result.history[0].source.items[0].draft.gateWidthMm)).toBe(3400);expect(Number(result.history[2].source.items[0].draft.gateWidthMm)).toBe(4000);
@@ -2716,7 +2722,9 @@ test('CRM creates one order, owner reopens register and saves draft payment offl
  const detail=page.locator('#surveyDetailsDialog');await expect(detail).toBeVisible();await detail.evaluate(d=>d.close());await page.locator('.nav-btn[data-screen="v2Home"]:visible').click();
  await home.locator('[data-v2-action="sales"]').click();const sales=page.locator('[data-sales-board]');await sales.locator('[data-sales-new]').click();await sales.locator('[data-sales-field="description"]').fill('Тестовый заказ');
  const select=sales.locator('[data-sales-field="surveyId"]');await expect(select.locator('option')).toHaveCount(2);await select.selectOption({index:1});await sales.locator('[data-sales-save]').click();await sales.locator('[data-sales-edit]').click();await sales.locator('[data-sales-create-order]').click();
- const orders=page.locator('[data-order-board]');await expect(orders).toContainText('Производство: заблокировано');await orders.locator('[data-order-add-payment]').click();await orders.locator('[data-order-field="label"]').fill('Аванс');await orders.locator('[data-order-field="amountKop"]').fill('123,45');
+ const orders=page.locator('[data-order-board]');await expect(orders).toContainText('Производство: заблокировано');await expect(orders.locator('[data-order-source-status]')).toContainText('исходный замер соответствует комплектации');
+ await orders.getByText('Комплектация · 1 изделий',{exact:true}).click();await expect(orders.locator('[data-order-specification]')).toContainText('Ворота: 3,4 × 1,8 м');
+ await orders.locator('[data-order-add-payment]').click();await orders.locator('[data-order-field="label"]').fill('Аванс');await orders.locator('[data-order-field="amountKop"]').fill('123,45');
  await context.setOffline(true);try{await orders.locator('[data-order-save-payments]').click();await expect(orders.locator('[data-order-status]')).toHaveText('Сохранено');await expect(orders.locator('[data-order-field="amountKop"]')).toHaveValue('123.45');await orders.locator('[data-order-close]').click();await home.locator('[data-v2-action="workspace"]').click();await home.getByRole('button',{name:'Заказы',exact:true}).click();await expect(orders.locator('[data-order-record]')).toHaveCount(1);await orders.locator('[data-order-edit]').click();await expect(orders.locator('[data-order-field="amountKop"]')).toHaveValue('123.45');await expect(orders).toContainText('Фактически оплачено: нет данных');}finally{await context.setOffline(false)}
 });
 
