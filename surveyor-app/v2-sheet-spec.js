@@ -1,0 +1,53 @@
+// Optional customer-selected draft specifications. No inferred supplier norms.
+export function sheetMaterialFor(kind,d){
+ if(kind==='profileFence')return 'profileSheet';
+ if(kind==='canopy')return d?.coverage==='Профнастил'?'profileSheet':d?.coverage==='Поликарбонат'?'polycarbonate':null;
+ return null;
+}
+const names={profileSheet:'Профнастил',polycarbonate:'Поликарбонат'};
+const keys=['color','thicknessMm','profile','coating','polyType'];
+const applicable=m=>m==='profileSheet'?['color','thicknessMm','profile','coating']:['color','thicknessMm','polyType'];
+export function normalizeSheetSpec(raw,material,{recovery=false}={}){
+ if(raw===undefined||raw===null)return null;
+ if(!Object.hasOwn(names,material)||raw.material!==material)return null;
+ if(typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).some(k=>k!=='material'&&!keys.includes(k)))throw Error('Проверьте параметры листов');
+ const out={material};
+ for(const k of applicable(material)){
+  const v=raw[k];if(v===undefined||v===null||v==='')continue;
+  if(k==='thicknessMm'){
+   if(typeof v!=='number'&&typeof v!=='string')throw Error('Проверьте толщину листа');
+   const s=String(v).trim().replace(',','.');
+   if(!s)continue;
+   if(recovery){if(s.length>20)throw Error('Проверьте толщину листа');out[k]=s;continue}
+   if(!/^\d+(?:\.\d{1,3})?$/.test(s)||!Number.isFinite(Number(s))||Number(s)<=0)throw Error('Введите положительную толщину листа, мм');
+   out[k]=Number(s);
+  }else{
+   if(typeof v!=='string'||v.length>80||/[\u0000-\u001f\u007f]/.test(v))throw Error('Проверьте характеристику листа');
+   if(v.trim())out[k]=v.trim();
+  }
+ }
+ return Object.keys(out).length>1?out:null;
+}
+// One small field group; keep separate from structural dimension controls.
+export function mountSheetSpecFields(root,{kind,state,onChange}){
+ const section=document.createElement('section');section.className='kd-v2-card';section.dataset.sheetSpecFields='';
+ const anchor=root.querySelector(kind==='canopy'?'[data-canopy-errors]':'[data-profile-errors]');
+ anchor.before(section);
+ const fields={color:'Цвет / код / образец',thicknessMm:'Толщина, мм',profile:'Профиль',coating:'Покрытие / сторонность',polyType:'Тип поликарбоната'};
+ let active=null,inputs=new Map();
+ function refresh(){
+  const m=sheetMaterialFor(kind,state);if(m===active)return;
+  active=m;section.hidden=!m;section.replaceChildren();inputs=new Map();
+  if(!m)return;
+  const title=document.createElement('h3');title.textContent='Характеристики листов';section.append(title);
+  const note=document.createElement('small');note.textContent='По выбору клиента. Неизвестные параметры можно оставить пустыми.';section.append(note);
+  const grid=document.createElement('div');grid.className='kd-product-grid';section.append(grid);
+  const saved=state.sheetSpec?.material===m?state.sheetSpec:{};
+  for(const k of applicable(m)){
+   const l=document.createElement('label'),s=document.createElement('span'),i=document.createElement('input');
+   s.textContent=fields[k];i.type='text';i.maxLength=k==='thicknessMm'?20:80;i.dataset.sheetSpecField=k;i.value=saved[k]??'';if(k==='thicknessMm')i.inputMode='decimal';l.append(s,i);grid.append(l);inputs.set(k,i);
+   i.oninput=()=>{state.sheetSpec={material:m,...Object.fromEntries([...inputs].map(([key,el])=>[key,el.value]))};onChange()};
+  }
+ }
+ refresh();return refresh;
+}

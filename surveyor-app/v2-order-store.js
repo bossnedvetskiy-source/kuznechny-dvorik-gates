@@ -92,5 +92,23 @@ export function createLocalOrderStore(db,actor,isActive){
    });
   });
  }
- return {list,history,save,sourceStatus};
+ // The object address belongs to the source survey, not the customer master record.
+ // Never present a changed address as part of the old configuration.
+ function sheetProcurementContext(id,expectedRevision){
+  if(user.role!=='owner'||!validId(id)||!Number.isSafeInteger(expectedRevision)||expectedRevision<1)return Promise.reject(Error('Закупки недоступны'));
+  return run(['meta','clients','surveys'],'readonly',(tx,request,done)=>{
+   request(tx.objectStore('meta').get(PREFIX+id),entry=>{
+    const order=entry?.value;
+    if(!allowed(order)||order.id!==id)throw Error('Заказ недоступен');
+    const base={orderId:id,revision:order.revision,configurationRevision:order.configurationRevision,orderNumber:order.numbering?.number??null,address:null,canPurchase:false};
+    if(order.revision!==expectedRevision){done({...base,sourceStatus:'orderChanged'});return}
+    source(tx,request,id,(lead,survey)=>{
+     if(orderSourceChanged(order,{lead,survey,actor:user})){done({...base,sourceStatus:'sourceChanged'});return}
+     const address=typeof survey.address==='string'?survey.address.trim():'';
+     done({...base,address:address||null,sourceStatus:'current'});
+    });
+   });
+  });
+ }
+ return {list,history,save,sourceStatus,sheetProcurementContext};
 }

@@ -3300,3 +3300,75 @@ test('modern training acceptance archives accruals atomically and reset keeps pa
  expect(new Set(r.ledger.accruals.map(a=>a.instanceId)).size).toBe(2);
  expect(r.ledger.accruals[0].operationId).toBe(r.ledger.accruals[1].operationId);
 });
+
+test('sheet procurement draft uses existing sheet counts and never invents missing specifications',async({page})=>{
+ await login(page,'admin');
+ const r=await page.evaluate(async()=>{
+  const {preliminarySheetProcurement:p}=await import('./v2-material-quantities.js'),{canopyPlan}=await import('./v2-canopy.js'),{profileFencePlan}=await import('./v2-profile-fence.js');
+  const items=[{id:'f',kind:'profileFence',draft:{lengthMm:12000,heightMm:1800,fullMm:1200,workingMm:1140}},{id:'r',kind:'canopy',draft:{coverage:'Профнастил'}},{id:'p',kind:'canopy',draft:{coverage:'Поликарбонат'}},{id:'bare',kind:'canopy',draft:{coverage:'Без покрытия'}},{id:'open',kind:'artFences',draft:{fill:'open'}},{id:'filled',kind:'artFences',draft:{fill:'sheet'}},{id:'s',kind:'frames',draft:{fill:'none'}}];
+  const q=p(items),f=profileFencePlan(items[0].draft).plan,roof=canopyPlan(items[1].draft).plan.roof,poly=canopyPlan(items[2].draft).plan.roof;
+  let duplicateDenied=false;try{p([...items,items[0]])}catch{duplicateDenied=true}
+  return {q,f:f.sheets,roof,poly,duplicateDenied};
+ });
+ expect(r.q).toMatchObject({status:'preliminary',canPurchase:false});
+ const rows=r.q.rows,f=rows.find(x=>x.itemId==='f'),roof=rows.find(x=>x.itemId==='r'),poly=rows.filter(x=>x.itemId==='p');
+ expect(f).toMatchObject({material:'profileSheet',lengthMm:1800,widthMm:1200,workingWidthMm:1140,quantity:r.f});
+ expect(roof).toMatchObject({lengthMm:r.roof.partLengthMm,widthMm:r.roof.fullWidthMm,quantity:r.roof.totalParts});
+ expect(poly.reduce((n,x)=>n+x.lengthMm*x.quantity,0)).toBe(r.poly.buyMeters*1000);
+ expect(poly.every(x=>x.cutLengthMm===r.poly.arcMm&&x.widthMm===r.poly.fullWidthMm)).toBe(true);
+ expect(rows.find(x=>x.itemId==='filled')).toMatchObject({material:'profileSheet',quantity:null});
+ expect(rows.some(x=>['bare','open','s'].includes(x.itemId))).toBe(false);
+ expect(rows.every(x=>x.color===null&&x.thicknessMm===null&&x.canPurchase===false)).toBe(true);
+ expect(r.duplicateDenied).toBe(true);
+});
+test('sheet procurement context reads current object address only for owner',async({page})=>{
+ await login(page,'admin');
+ const r=await page.evaluate(async()=>{
+  const {createLocalOrderStore}=await import('./v2-order-store.js'),name='kd-sheet-context-'+crypto.randomUUID();
+  const db=await new Promise((ok,err)=>{const r=indexedDB.open(name,1);r.onupgradeneeded=()=>{for(const s of ['meta','clients','surveys'])r.result.createObjectStore(s,{keyPath:s==='meta'?'key':'id'})};r.onsuccess=()=>ok(r.result);r.onerror=()=>err(r.error)});
+  const now='2026-11-29T10:00:00.000Z',later='2026-11-29T11:00:00.000Z',actor={id:'a',role:'owner'};
+  const lead={id:'r1',revision:1,createdBy:'a',clientId:'c1',surveyId:'s1',stage:'proposalDraft',source:'synthetic',description:'synthetic',nextContactDate:null,nextAction:'',lostReason:'',createdAt:now,updatedAt:now};
+  const survey={id:'s1',createdBy:'a',clientId:'c1',status:'draft',updatedAt:now,address:'Учебный объект 1',configuration:{basketDraft:{version:1,items:[{id:'f1',kind:'frames',draft:{gateWidthMm:3400}}],sitePlacements:[]}}};
+  const seed=()=>new Promise((resolve,reject)=>{const tx=db.transaction(['meta','clients','surveys'],'readwrite');tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);tx.objectStore('meta').put({key:'kd-v2-sales-draft:r1',value:lead});tx.objectStore('clients').put({id:'c1',address:'Другой адрес клиента'});tx.objectStore('surveys').put(survey)});
+  await seed();const store=createLocalOrderStore(db,actor,()=>true),o=await store.save({id:'r1',expectedRevision:0,now});
+  const current=await store.sheetProcurementContext(o.id,o.revision);
+  survey.address='Учебный объект 2';survey.updatedAt=later;await seed();const stale=await store.sheetProcurementContext(o.id,o.revision);
+  const updated=await store.save({id:o.id,expectedRevision:o.revision,operation:'refresh',now:later}),newContext=await store.sheetProcurementContext(o.id,updated.revision),oldVersion=await store.sheetProcurementContext(o.id,o.revision);
+  let denied=false;try{await createLocalOrderStore(db,{id:'a',role:'surveyor'},()=>true).sheetProcurementContext(o.id,updated.revision)}catch{denied=true}
+  db.close();indexedDB.deleteDatabase(name);return {current,stale,newContext,oldVersion,denied};
+ });
+ expect(r).toMatchObject({current:{address:'Учебный объект 1',sourceStatus:'current',canPurchase:false},stale:{address:null,sourceStatus:'sourceChanged'},newContext:{address:'Учебный объект 2',sourceStatus:'current'},oldVersion:{address:null,sourceStatus:'orderChanged'},denied:true});
+});
+
+test('owner sheet list shows draft sizes, unknown color and filters offline',async({page,context})=>{
+ await login(page,'admin');
+ const home=page.locator('#v2HomeScreen');await home.locator('[data-v2-action="ruler"]').click();await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="profileFence"]').click();await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+ const detail=page.locator('#surveyDetailsDialog');await expect(detail).toBeVisible();await detail.evaluate(d=>d.close());await page.locator('.nav-btn[data-screen="v2Home"]:visible').click();
+ await home.locator('[data-v2-action="sales"]').click();const sales=page.locator('[data-sales-board]');await sales.locator('[data-sales-new]').click();await sales.locator('[data-sales-field="description"]').fill('Учебный профнастил');
+ const select=sales.locator('[data-sales-field="surveyId"]');await expect(select.locator('option')).toHaveCount(2);await select.selectOption({index:1});await sales.locator('[data-sales-save]').click();await sales.locator('[data-sales-edit]').click();await sales.locator('[data-sales-create-order]').click();
+ await page.locator('[data-order-board] [data-order-close]').click();await home.locator('[data-v2-action="workspace"]').click();
+ await home.locator('[data-v2-action="stock"]').click();const board=page.locator('[data-stock-board]');await board.locator('[data-stock-tab="sheets"]').click();
+ const list=board.locator('[data-sheet-list]');await expect(list.locator('[data-sheet-row="fence-sheet"]')).toHaveCount(1);await expect(list.locator('[data-sheet-color]')).toHaveText('Цвет: Уточнить');await expect(list.locator('[data-sheet-length]')).toContainText('1,8 м');await expect(list.locator('[data-sheet-width]')).toContainText('1,2 м');await expect(board).toContainText('Оформление закупок заблокировано');
+ await context.setOffline(true);try{
+  await board.locator('[data-sheet-filter]').selectOption('polycarbonate');await expect(list).toContainText('Нет позиций');
+  await board.locator('[data-sheet-filter]').selectOption('profileSheet');await expect(list.locator('[data-sheet-row]')).toHaveCount(1);
+  await board.locator('[data-sheet-search]').fill('несуществующий адрес');await expect(list).toContainText('Нет позиций');
+  await board.locator('[data-sheet-search]').fill('');await board.locator('[data-sheet-refresh]').click();await expect(list.locator('[data-sheet-row]')).toHaveCount(1);
+ }finally{await context.setOffline(false)}
+});
+
+test('optional sheet specification survives normalization and stays bound to its material',async({page})=>{
+ await login(page,'admin');
+ const r=await page.evaluate(async()=>{
+  const {normalizeBasketDraft,recoveryDraft}=await import('./v2-basket-input.js'),{preliminarySheetProcurement}=await import('./v2-material-quantities.js');
+  const spec={material:'profileSheet',color:'Учебный RAL',thicknessMm:'0,5',profile:'Учебный профиль',coating:'Двусторонний'};
+  const d=normalizeBasketDraft('profileFence',{sheetSpec:spec}),old=normalizeBasketDraft('profileFence',{}),poly=normalizeBasketDraft('canopy',{coverage:'Поликарбонат',sheetSpec:spec});
+  const roof=normalizeBasketDraft('canopy',{coverage:'Поликарбонат',sheetSpec:{material:'polycarbonate',color:'Учебная бронза',thicknessMm:'8',polyType:'Сотовый'}});
+  let denied=false;try{normalizeBasketDraft('profileFence',{sheetSpec:{...spec,thicknessMm:'-1'}})}catch{denied=true}
+  return {d,old,poly,roof,recovery:recoveryDraft('profileFence',{sheetSpec:{...spec,thicknessMm:'0.'}}),denied,rows:preliminarySheetProcurement([{id:'f',kind:'profileFence',draft:d},{id:'r',kind:'canopy',draft:roof}]).rows};
+ });
+ expect(r.d.sheetSpec).toMatchObject({color:'Учебный RAL',thicknessMm:0.5,profile:'Учебный профиль',coating:'Двусторонний'});
+ expect(r.old.sheetSpec).toBeUndefined();expect(r.poly.sheetSpec).toBeUndefined();expect(r.recovery.sheetSpec.thicknessMm).toBe('0.');expect(r.denied).toBe(true);
+ expect(r.rows.find(x=>x.itemId==='f')).toMatchObject({color:'Учебный RAL',thicknessMm:0.5,needsDetails:false,canPurchase:false});
+ expect(r.rows.filter(x=>x.itemId==='r').every(x=>x.color==='Учебная бронза'&&x.polyType==='Сотовый'&&x.thicknessMm===8&&x.needsDetails===false&&!x.canPurchase)).toBe(true);
+});

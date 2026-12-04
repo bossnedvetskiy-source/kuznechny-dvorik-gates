@@ -5,6 +5,7 @@ import {ART_FENCE_DEFAULTS} from './v2-art-fences.js';
 import {PICKET_DEFAULTS,PICKET_SIDES,PICKET_CORNERS} from './v2-pickets.js';
 import {PROFILE_FENCE_DEFAULTS} from './v2-profile-fence.js';
 import {CANOPY_DEFAULTS} from './v2-canopy-input.js';
+import {sheetMaterialFor,normalizeSheetSpec} from './v2-sheet-spec.js';
 const defaults={sliding:SLIDING_DEFAULTS,frames:SWING_DEFAULTS,artFences:ART_FENCE_DEFAULTS,profileFence:PROFILE_FENCE_DEFAULTS,canopy:CANOPY_DEFAULTS};
 export const BASKET_LIMIT=50;
 const plain=v=>v&&typeof v==='object'&&!Array.isArray(v);
@@ -40,6 +41,7 @@ export function normalizeBasketDraft(kind,input){
  const out=kind==='profileFence'?fenceFields(input,defaults[kind]):fields(input,defaults[kind]);
  // Keep exact legacy input identity when no site facts were recorded.
  if(kind==='sliding'){if(out.rollbackFreeMm==='')delete out.rollbackFreeMm;if(out.rollbackSide==='unknown'&&!Object.hasOwn(out,'rollbackFreeMm'))delete out.rollbackSide;}
+ const spec=normalizeSheetSpec(input?.sheetSpec,sheetMaterialFor(kind,out));if(spec)out.sheetSpec=spec;
  return out;
 }
 
@@ -53,5 +55,5 @@ export function recoveryDraft(kind,source){
  }
  // Picket normalization only filters known sides/fields; no geometry is approved.
  if(kind==='pickets')return normalizeBasketDraft(kind,source);
- return fields(source,defaults[kind]);
+ const out=fields(source,defaults[kind]);const spec=normalizeSheetSpec(source.sheetSpec,sheetMaterialFor(kind,out),{recovery:true});if(spec)out.sheetSpec=spec;return out;
 }

@@ -1,3 +1,4 @@
+import {mountSheetSpecFields,sheetMaterialFor} from './v2-sheet-spec.js';
 import {measuredMetres,dimensionInputAttrs,displayDimension,readDimension} from './v2-dimension-units.js';
 const METRE_FIELDS=["widthMm","lengthMm","visibleHeightMm"];
 import '../naves/geometry.js';
@@ -21,8 +22,8 @@ export function canopyPlan(input={}){
  const spec=G.productionSpec(g,c.trussCount),roof=c.coverageData;
  const rows=c.materialRows.map(({name,used,sticks,buy,note})=>({name,used,sticks,buy,note}));
  const p={dimensionSource:{visibleHeightMm:G.mm(c.visibleHeightM),postWidthMm:G.mm(c.p.postWidth),postsPerSide:c.postsPerSide,clearPostStepMm:c.clearPostStep*1000,roofWidthMm:G.mm(g.widthM+2*c.p.polyOverhang),coverage:c.coverage,installType:c.installType,beamsExisting:c.beamsExisting},widthMm:G.mm(g.widthM),postSpanMm:G.mm(g.widthPostsM),lengthMm:Number(s.lengthMm),areaM2:c.area,trusses:c.trussCount,posts:c.totalPosts,newPosts:c.newPosts,existingPosts:c.existingPosts,postLengthMm:G.mm(c.postLen),postStepMm:G.mm(c.clearPostStep),beams:c.beamCount,lagLines:c.lagLines,lagStepMm:G.mm(c.lagStep),profile:g.chordProfile,webProfile:g.webProfile,roof:{type:s.coverage,arcMm:G.mm(roof.coverArcM),lengthMm:G.mm(roof.coverLengthM)},materials:rows,spec};
- if(s.coverage==='Поликарбонат')Object.assign(p.roof,{strips:roof.strips,buyMeters:roof.buyMeters,buyCounts:{...roof.buyCounts},connectors:roof.connectors,endProfiles:roof.endProfiles,areaM2:roof.polyArea});
- if(s.coverage==='Профнастил')Object.assign(p.roof,{sheetsAcross:roof.sheetsAcross,parts:roof.parts,partLengthMm:G.mm(roof.partLength),totalParts:roof.totalParts,areaM2:roof.buyArea});
+ if(s.coverage==='Поликарбонат')Object.assign(p.roof,{fullWidthMm:G.mm(c.p.polyWidth),strips:roof.strips,buyMeters:roof.buyMeters,buyCounts:{...roof.buyCounts},connectors:roof.connectors,endProfiles:roof.endProfiles,areaM2:roof.polyArea});
+ if(s.coverage==='Профнастил')Object.assign(p.roof,{fullWidthMm:G.mm(c.p.profFullWidth),workingWidthMm:G.mm(c.p.profWorkWidth),sheetsAcross:roof.sheetsAcross,parts:roof.parts,partLengthMm:G.mm(roof.partLength),totalParts:roof.totalParts,areaM2:roof.buyArea});
  // No cost or private economics from legacy engine escape this boundary.
  return {errors:[],plan:p,total:null};
 }
@@ -135,7 +136,8 @@ export function mountCanopyEditor(root,{draft,onDraft,onBack,onReset}={}){
   output('[data-canopy-materials]',p?p.materials.map(r=>[r.name,fmt(r.used)+' м · '+r.sticks+' хлыстов']):[]);
   output('[data-canopy-spec]',p?p.spec.rows.map(r=>[r.id+' '+r.name+' · '+r.profile,r.lengthMm+' мм × '+r.total+' шт.']):[]);
  }
- root.oninput=e=>{const el=e.target,k=el.dataset.canopyField;if(!Object.hasOwn(CANOPY_DEFAULTS,k))return;state[k]=el.type==='checkbox'?el.checked:readDimension(k,el.value,METRE_FIELDS);onDraft?.({...state});render()};
+ const refreshSheetSpec=mountSheetSpecFields(root,{kind:'canopy',state,onChange:()=>onDraft?.({...state})});
+ root.oninput=e=>{const el=e.target,k=el.dataset.canopyField;if(!Object.hasOwn(CANOPY_DEFAULTS,k))return;state[k]=el.type==='checkbox'?el.checked:readDimension(k,el.value,METRE_FIELDS);if(state.sheetSpec&&state.sheetSpec.material!==sheetMaterialFor('canopy',state))delete state.sheetSpec;refreshSheetSpec();onDraft?.({...state});render()};
  root.querySelector('[data-canopy-back]').onclick=()=>onBack?.();
  root.querySelector('[data-canopy-reset]').onclick=()=>{if(window.confirm('Сбросить параметры навеса?'))onReset?.()};
  render();

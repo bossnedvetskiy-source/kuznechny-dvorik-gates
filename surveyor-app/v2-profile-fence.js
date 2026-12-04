@@ -1,3 +1,4 @@
+import {mountSheetSpecFields,sheetMaterialFor} from './v2-sheet-spec.js';
 import {formatMetres,parseMetres,dimensionInputAttrs,displayDimension,readDimension} from './v2-dimension-units.js';
 const METRE_FIELDS=["lengthMm","heightMm","gateMm","wicketMm","openingStartMm","betweenMm"];
 import {calculateFence} from '../evroshtaketnik/engine.js';
@@ -74,7 +75,8 @@ export function mountProfileFenceEditor(root,{draft,onDraft,onBack,onReset,rende
   root.querySelector('[data-profile-plan]').innerHTML=rows.map(([l,v])=>'<div class="kd-product-row"><span>'+l+'</span><b>'+v+'</b></div>').join('');
   root.querySelector('[data-profile-cuts]').textContent=p?p.cut.bins.map((b,i)=>(i+1)+': '+b.pieces.join(' + ')+' мм; остаток '+b.remaining+' мм').join('\n'):'';
  }
- root.oninput=e=>{const el=e.target,k=el.dataset.profileField;if(!Object.hasOwn(PROFILE_FENCE_DEFAULTS,k))return;state[k]=el.type==='checkbox'?el.checked:readDimension(k,el.value,METRE_FIELDS);onDraft?.({...state});render()};
+ const refreshSheetSpec=mountSheetSpecFields(root,{kind:'profileFence',state,onChange:()=>onDraft?.({...state})});
+ root.oninput=e=>{const el=e.target,k=el.dataset.profileField;if(!Object.hasOwn(PROFILE_FENCE_DEFAULTS,k))return;state[k]=el.type==='checkbox'?el.checked:readDimension(k,el.value,METRE_FIELDS);if(state.sheetSpec&&state.sheetSpec.material!==sheetMaterialFor('profileFence',state))delete state.sheetSpec;refreshSheetSpec();onDraft?.({...state});render()};
  root.querySelector('[data-profile-back]').onclick=()=>onBack?.();
  root.querySelector('[data-profile-reset]').onclick=()=>{if(window.confirm('Сбросить параметры забора?'))onReset?.()};
  render();

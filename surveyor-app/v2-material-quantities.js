@@ -89,3 +89,43 @@ export function basketMaterialQuantities(items){
   catch(e){return {id:item.id,kind:item.kind,rows:[],missing:[e.message],complete:false}}
  })};
 }
+
+// Separate draft purchase rows. Never infer a color, thickness or material from a picture.
+// All existing basket fields are preliminary, no supplier order may be issued here.
+export function preliminarySheetProcurement(items){
+ const normalized=readBasket(items);
+ if(!Array.isArray(items)||!normalized.length||normalized.length!==items.length)throw Error('Проверьте состав сметы');
+ const result=[];
+ const positive=v=>Number.isSafeInteger(v)&&v>0;
+ for(const {id:itemId,kind,draft:d} of normalized){
+  const basic={itemId,kind,status:'preliminary',canPurchase:false,color:null,thicknessMm:null,profile:null,coating:null,polyType:null};
+  const add=(lineKey,material,fields={},notes=[])=>{
+   const row={...basic,lineKey,material,lengthMm:null,widthMm:null,workingWidthMm:null,quantity:null,cutLengthMm:null,...fields};
+   for(const k of ['lengthMm','widthMm','workingWidthMm','quantity','cutLengthMm'])if(row[k]!==null&&!positive(row[k]))throw Error('Проверьте количество и размеры листов');
+   if(material&&d.sheetSpec?.material===material)for(const k of ['color','thicknessMm','profile','coating','polyType'])row[k]=d.sheetSpec[k]??null;
+   row.missing=[...(material===null?['Уточнить вид заполнения']:[]),...(row.color===null?['Уточнить цвет']:[]),...(row.thicknessMm===null?['Уточнить толщину']:[]),...(material==='profileSheet'&&row.profile===null?['Уточнить профиль']:[]),...(material==='profileSheet'&&row.coating===null?['Уточнить покрытие']:[]),...(material==='polycarbonate'&&row.polyType===null?['Уточнить тип поликарбоната']:[]),...notes];
+   row.needsDetails=material===null||['lengthMm','widthMm','quantity','color','thicknessMm'].some(k=>row[k]===null)||material==='profileSheet'&&(row.profile===null||row.coating===null)||material==='polycarbonate'&&row.polyType===null;
+   result.push(row);
+  };
+  try{
+   if(kind==='profileFence'){
+    const p=checked(profileFencePlan(d));
+    add('fence-sheet','profileSheet',{lengthMm:p.dimensionSource.heightMm,widthMm:Number(d.fullMm),workingWidthMm:Number(d.workingMm),quantity:p.sheets},['Предварительная длина по высоте; подтвердить раскладку и монтажные зазоры']);
+   }else if(kind==='canopy'&&d.coverage!=='Без покрытия'){
+    const roof=checked(canopyPlan(d)).roof;
+    if(roof.type==='Профнастил'){
+     add('roof-sheet','profileSheet',{lengthMm:roof.partLengthMm,widthMm:roof.fullWidthMm,workingWidthMm:roof.workingWidthMm,quantity:roof.totalParts},['Проверить размеры и раскладку кровли']);
+    }else if(roof.type==='Поликарбонат'){
+     const sizes=[3,6,9,12],counts=roof.buyCounts;
+     if(!counts||Object.keys(counts).some(k=>!sizes.map(String).includes(k))||sizes.some(k=>!Number.isSafeInteger(counts[k])||counts[k]<0)||sizes.reduce((n,k)=>n+k*counts[k],0)!==roof.buyMeters||!sizes.some(k=>counts[k]>0)||!positive(roof.fullWidthMm)||!positive(roof.arcMm))throw Error('Проверьте закупочную раскладку поликарбоната');
+     for(const k of sizes)if(counts[k]>0)add('roof-poly-'+k,'polycarbonate',{lengthMm:k*1000,widthMm:roof.fullWidthMm,quantity:counts[k],cutLengthMm:roof.arcMm},['Проверить наличие типоразмеров и раскрой']);
+    }else throw Error('Уточнить кровлю');
+   }else if(kind==='artGates'){
+    add('gate-fill',null,{},['Нет утверждённой спецификации артикула']);
+   }else if(kind==='artFences'&&d.fill==='sheet'||kind==='frames'&&d.fill==='sheet'||kind==='sliding'&&d.fill===true&&d.frame==='prof'){
+    add('gate-fence-fill','profileSheet',{},['Нет проверенной закупочной раскладки заполнения']);
+   }
+  }catch(e){add('unavailable',kind==='canopy'&&d.coverage==='Поликарбонат'?'polycarbonate':kind==='profileFence'||kind==='canopy'&&d.coverage==='Профнастил'?'profileSheet':null,{},[e.message])}
+ }
+ return {version:1,status:'preliminary',canPurchase:false,rows:result};
+}
