@@ -3667,3 +3667,28 @@ test('owner changes plan periods and payroll month in existing finance board off
   await expect(payroll.locator('[data-payroll-month-metric="employeeRemaining"]')).toHaveText(rub(600));
  }finally{await context.setOffline(false)}
 });
+
+
+test('personal payroll month exposes only own archived jobs and dates, contractor excluded',async({page,context})=>{
+ await login(page,'admin');
+ await page.evaluate(async()=>{
+  const {createTrainingStore}=await import('./v2-production-store.js'),{createTrainingFinanceStore}=await import('./v2-finance-store.js'),{mountProductionBoard}=await import('./v2-production-ui.js'),{TRAINING_ACTORS:a}=await import('./v2-production-training.js');
+  const db=await new Promise((ok,err)=>{const r=indexedDB.open('kd-personal-month-'+crypto.randomUUID(),1);r.onupgradeneeded=()=>r.result.createObjectStore('meta',{keyPath:'key'});r.onsuccess=()=>ok(r.result);r.onerror=()=>err(r.error)});
+  const actor={role:'owner',id:'owner-demo'},now='2026-11-20T05:30:00.000Z',store=createTrainingStore(db,actor,()=>true),finance=createTrainingFinanceStore(db,actor,()=>true);
+  let route=await store.create('filledContractor',now);
+  for(const task of route.tasks){const assignee=task.role==='swing'?a.master.id:a[task.role].id;for(const action of ['assign','start','complete','accept'])route=await store.transition({instanceId:route.instanceId,expectedRevision:route.revision,taskId:task.id,actor:a.owner,action,now,...(action==='assign'?{assignee,dueDate:null}:{})})}
+  const ledger=await finance.loadSettlement(),w=ledger.accruals.find(x=>x.payeeId===a.master.id);
+  await finance.paySettlement({expectedRevision:ledger.revision,payment:{trainingOnly:true,id:'adv',instanceId:w.instanceId,operationId:w.operationId,payeeId:w.payeeId,paidAt:'2026-11-25T05:30:00.000Z',amountKop:10000}});
+  window.personalMonthStore=store;
+  const dialog=document.createElement('dialog');document.body.append(dialog);mountProductionBoard(dialog,{store,orderStore:{list:async()=>[]},actor});dialog.showModal();
+ });
+ const board=page.locator('[data-production-board]'),role=board.locator('[data-production-role]'),month=board.locator('[data-personal-payroll-month]'),rub=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n);
+ await context.setOffline(true);try{
+  await role.selectOption('master');await month.locator('[data-personal-payroll-select]').fill('2026-11');await month.locator('[data-personal-payroll-apply]').click();
+  await expect(month.locator('[data-personal-payroll-metric="totalAccruedKop"]')).toHaveText(rub(666));await expect(month.locator('[data-personal-payroll-metric="remainingKop"]')).toHaveText(rub(566));await expect(month.locator('[data-personal-payroll-final]')).toHaveText('Окончательный расчёт: 2026-12-10');
+  await role.selectOption('painter');await expect(month.locator('[data-personal-payroll-metric="totalAccruedKop"]')).toHaveText(rub(222));
+  await role.selectOption('contractor');await expect(month).toHaveCount(0);
+  const r=await page.evaluate(async()=>{const {TRAINING_ACTORS:a}=await import('./v2-production-training.js');const s=window.personalMonthStore;let denied=0;for(const actor of [a.contractor,{role:'master',id:a.painter.id},a.owner])try{await s.loadPersonalPayrollMonth(actor,'2026-11','2026-12-04')}catch{denied++}const own=await s.loadPersonalPayrollMonth(a.master,'2026-11','2026-12-04');return {own,denied}});
+  expect(r.denied).toBe(3);expect(r.own.rows).toHaveLength(1);expect(r.own.payees).toBeUndefined();expect(JSON.stringify(r.own)).not.toContain('painter');expect(r.own.remainingKop).toBe(56600);
+ }finally{await context.setOffline(false)}
+});

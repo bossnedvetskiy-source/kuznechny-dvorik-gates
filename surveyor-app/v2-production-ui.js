@@ -1,3 +1,4 @@
+import {financeBusinessDate} from './v2-business-date.js';
 import {orderIdentityLabels} from './v2-order-draft.js';
 import {TRAINING_ACTORS,visibleTrainingTasks,blockedOrderQueue,trainingActionHistory,trainingWageSummary} from './v2-production-training.js';
 const eventTime=new Intl.DateTimeFormat('ru-RU',{timeZone:'Asia/Yekaterinburg',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
@@ -11,7 +12,7 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
  const button=(p,s,key,fn)=>{const e=add(p,'button',s);e.type='button';e.className='kd-v2-action';e.dataset[key]='';e.onclick=fn;return e};
  const root=add(dialog,'div');root.className='sheet kd-v2-sales';root.dataset.productionBoard='';
  const head=add(root,'header');head.className='sheet-head';add(head,'h2','Цех');
- let state=null,role='owner',busy=false,epoch=0,renderVersion=0,queue=[],identities=new Map();
+ let state=null,role='owner',busy=false,epoch=0,renderVersion=0,personalMonth=null,queue=[],identities=new Map();
  const close=()=>{if(!busy)dialog.close()};
  button(head,'Закрыть','productionClose',close);dialog.addEventListener('cancel',e=>{e.preventDefault();close()});
  const note=add(root,'p','DEV · реальные задания заблокированы. Учебные действия не учитываются в производстве, оплате или складе.');note.className='kd-v2-note';
@@ -55,7 +56,32 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
     for(const p of s.payments.slice().reverse())add(paid,'p',title(p)+' · '+eventTime.format(new Date(p.paidAt))+' · '+money(p.amountKop));
    }catch(e){if(currentView()){content.replaceChildren();add(content,'p','Не удалось получить историю. Обновите данные.')}} 
   }
-  button(card,'Обновить','personalRefresh',refresh);refresh();
+
+  if(selected!=='contractor'&&typeof store.loadPersonalPayrollMonth==='function'){
+   const monthly=add(card,'section');monthly.dataset.personalPayrollMonth='';
+   add(monthly,'h4','Зарплата за месяц');
+   const label=add(monthly,'label');label.className='field';add(label,'span','Расчётный месяц');
+   const input=add(label,'input');input.type='month';input.dataset.personalPayrollSelect='';input.value=personalMonth??financeBusinessDate(new Date().toISOString()).slice(0,7);
+   const output=add(monthly,'div');let serial=0;
+   async function loadMonth(){
+    const token=++serial,month=input.value;output.replaceChildren();add(output,'p','Загрузка…');
+    try{
+     const s=await store.loadPersonalPayrollMonth(TRAINING_ACTORS[selected],month,financeBusinessDate(new Date().toISOString()));
+     if(!currentView()||token!==serial)return;personalMonth=month;output.replaceChildren();
+     add(output,'p','Аванс: '+s.advanceDate).dataset.personalPayrollAdvance='';
+     add(output,'p','Окончательный расчёт: '+s.finalDate).dataset.personalPayrollFinal='';
+     for(const [k,l] of [['totalAccruedKop','Начислено'],['paidForMonthKop','Выплачено за этот месяц'],['remainingKop','Остаток по принятым работам'],['cashPaidInMonthKop','Получено в календарном месяце']]){
+      const row=add(output,'p',l+': ');add(row,'b',money(s[k])).dataset.personalPayrollMetric=k;
+     }
+     add(output,'small','Суммы будущего аванса и окончательного расчёта не назначены. Месяц не закрыт.');
+     if(s.unknownCount)add(output,'p','Есть неизвестные начисления: '+s.unknownCount);
+     const d=add(output,'details');add(d,'summary','Наряды за месяц · '+s.rows.length);
+     for(const row of s.rows)add(d,'p',title(row)+' · '+eventTime.format(new Date(row.acceptedAt))+' · '+money(row.amountKop)+' · остаток '+money(row.remainingKop));
+    }catch{if(currentView()&&token===serial){output.replaceChildren();add(output,'p','Не удалось получить ведомость. Проверьте месяц и обновите.')}} 
+   }
+   button(monthly,'Показать месяц','personalPayrollApply',loadMonth);loadMonth();
+  }
+  button(card,'Обновить','personalRefresh',()=>{refresh();card.querySelector('[data-personal-payroll-apply]')?.click()});refresh();
  }
  function render(){
   renderVersion++;body.replaceChildren();

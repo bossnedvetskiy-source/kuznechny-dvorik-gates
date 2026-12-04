@@ -1,5 +1,5 @@
 import {newTrainingRoute,restoreTrainingRoute,transitionTrainingRoute,TRAINING_ACTORS,trainingRouteAccrualSnapshots} from './v2-production-training.js';
-import {newTrainingSettlement,mergeTrainingAccruals,trainingSettlementStorageKey,trainingPersonalSettlement} from './v2-finance-training.js';
+import {newTrainingSettlement,mergeTrainingAccruals,trainingSettlementStorageKey,trainingPersonalSettlement,trainingPersonalPayrollMonth} from './v2-finance-training.js';
 // Training session per authenticated local owner. Never touches orders, jobs,
 // real stock, real wages or the legacy productionJobs field. Modern accepted snapshots are archived in the isolated training settlement.
 export function createTrainingStore(db,owner,isActive){
@@ -40,7 +40,7 @@ export function createTrainingStore(db,owner,isActive){
   });
  }
  // Only the authenticated local owner may preview a synthetic worker.
- function loadPersonalSettlement(trainingActor){
+ function readPersonal(project){
   return new Promise((resolve,reject)=>{
    let tx,result,problem;
    try{check();tx=db.transaction(['meta'],'readonly')}catch(e){reject(e);return}
@@ -49,12 +49,13 @@ export function createTrainingStore(db,owner,isActive){
    tx.onerror=()=>{problem=problem||tx.error};
    try{
     const req=tx.objectStore('meta').get(trainingSettlementStorageKey(owner.id));
-    req.onsuccess=()=>{try{check();result=trainingPersonalSettlement(req.result?.value??newTrainingSettlement(),owner,trainingActor)}catch(e){problem=e;try{tx.abort()}catch{}}};
+    req.onsuccess=()=>{try{check();result=project(req.result?.value??newTrainingSettlement())}catch(e){problem=e;try{tx.abort()}catch{}}};
    }catch(e){problem=e;try{tx.abort()}catch{reject(e)}}
   });
  }
  return {
-  loadPersonalSettlement,
+  loadPersonalSettlement:trainingActor=>readPersonal(raw=>trainingPersonalSettlement(raw,owner,trainingActor)),
+  loadPersonalPayrollMonth:(trainingActor,month,asOf)=>readPersonal(raw=>trainingPersonalPayrollMonth(raw,owner,trainingActor,month,asOf)),
   load:()=>run('readonly',old=>old),
   create:(scenario,now)=>run('readwrite',old=>{if(old)throw Error('Учебный маршрут уже существует');return {...newTrainingRoute(scenario,TRAINING_ACTORS.owner,now),instanceId:crypto.randomUUID()}}),
   transition:input=>run('readwrite',old=>{if(!old||old.instanceId!==input.instanceId)throw Error('Маршрут изменился. Обновите данные');return {...transitionTrainingRoute(old,input),instanceId:old.instanceId}},true),

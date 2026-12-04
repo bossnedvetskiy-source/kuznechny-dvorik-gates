@@ -271,3 +271,17 @@ export function trainingPayrollMonth(raw,actor,month,asOf){
  const payees=[...groups.values()].map(g=>({...g,totalAccruedKop:g.unknownCount?null:g.knownAccruedKop,remainingKop:g.unknownCount?null:g.knownAccruedKop-g.paidForMonthKop,advancePlanKop:null,finalPlanKop:null}));
  return {trainingOnly:true,canAffectRealFinance:false,month,asOf,advanceDate,finalDate,advancePlanKop:null,finalPlanKop:null,monthClosed:false,payees,knownAccruedKop:payees.reduce((n,g)=>sum(n,g.knownAccruedKop),0),paidForMonthKop:payees.reduce((n,g)=>sum(n,g.paidForMonthKop),0),cashPaidInMonthKop,unknownCount:payees.reduce((n,g)=>sum(n,g.unknownCount),0),contractorExcluded:true};
 }
+
+
+// Own monthly projection only. Never return other payees or global totals.
+export function trainingPersonalPayrollMonth(raw,owner,trainingActor,month,asOf){
+ const roles={master:'training-master',painter:'training-painter',sheather:'training-sheather',welder:'training-welder',installer:'training-installer'};
+ if(!Object.hasOwn(roles,trainingActor?.role)||roles[trainingActor.role]!==trainingActor.id)throw Error('Учебная ведомость недоступна');
+ const ledger=restoreTrainingSettlement(raw,owner);
+ const accruals=ledger.accruals.filter(a=>a.payeeId===trainingActor.id&&a.costGroup==='wages'),keys=new Set(accruals.map(settlementKey));
+ const payments=ledger.payments.filter(p=>keys.has(settlementKey(p)));
+ const own={...newTrainingSettlement(),accruals,payments,revision:accruals.length+payments.length};
+ const v=trainingPayrollMonth(own,owner,month,asOf),g=v.payees[0];
+ const rows=trainingAccrualSettlement({accruals:accruals.filter(a=>financeBusinessDate(a.acceptedAt).slice(0,7)===month&&financeBusinessDate(a.acceptedAt)<=asOf),payments:payments.filter(p=>financeBusinessDate(p.paidAt)<=asOf&&accruals.some(a=>settlementKey(a)===settlementKey(p)&&financeBusinessDate(a.acceptedAt).slice(0,7)===month))},owner).rows;
+ return {trainingOnly:true,canAffectRealFinance:false,month,asOf,advanceDate:v.advanceDate,finalDate:v.finalDate,advancePlanKop:null,finalPlanKop:null,monthClosed:false,totalAccruedKop:g?.totalAccruedKop??null,knownAccruedKop:g?.knownAccruedKop??null,paidForMonthKop:g?.paidForMonthKop??null,remainingKop:g?.remainingKop??null,cashPaidInMonthKop:month>asOf.slice(0,7)?null:v.cashPaidInMonthKop,unknownCount:g?.unknownCount??0,rows:rows.map(r=>pickFields(r,['instanceId','operationId','acceptedAt','amountKop','paidKop','remainingKop']))};
+}
