@@ -3502,3 +3502,56 @@ test('training sheet ledger isolates owners, rejects stale revisions and restore
  expect(result.restored.rows[0]).toMatchObject({actualOrderedKop:696000,plannedOrderedKop:660000,varianceOrderedKop:36000,canPostActualCost:false});
  expect(result.restored.rows[0].batches[0].costHistory).toHaveLength(1);
 });
+
+
+test('linked synthetic order economics separates consumption, accruals and payments',async({page})=>{
+ await login(page,'admin');
+ const data=await page.evaluate(async()=>{
+  const {trainingOrderEconomics}=await import('./v2-economics.js'),{trainingSheetLifecycle,appendTrainingSheetLifecycle}=await import('./v2-stock-training.js'),{TRAINING_ACTORS:a,newTrainingRoute,transitionTrainingRoute,trainingRouteAccrualSnapshots}=await import('./v2-production-training.js'),{newTrainingSettlement,mergeTrainingAccruals,postTrainingSettlementPayment}=await import('./v2-finance-training.js');
+  const owner={role:'owner',id:'owner-demo'},now='2026-12-04T05:30:00.000Z',instanceId='linked-route';
+  let sheets={...trainingSheetLifecycle({version:1,kind:'trainingSheetLifecycle',trainingOnly:true,canPurchase:false,revision:0,events:[]},owner),instanceId:'linked-sheets'};
+  function step(id,action,fields={},configurationRevision=1){sheets={...appendTrainingSheetLifecycle(sheets,{expectedRevision:sheets.revision,event:{id,lineId:'training-profile',action,configurationRevision,...fields}},owner),instanceId:'linked-sheets'}}
+  step('estimate','estimate',{unitKop:55000});step('review','review');step('batch','order',{quantity:12});step('invoice','actualCost',{batchId:'batch',totalKop:696000,reason:'Учебный счёт'});
+  let route={...newTrainingRoute('filledContractor',a.owner,now),instanceId};
+  let settlement=newTrainingSettlement();
+  const link={trainingOnly:true,orderId:'training-economics-order',sheetLineId:'training-profile',sheetInstanceId:sheets.instanceId,routeInstanceId:instanceId,configurationRevision:1};
+  const planned={revenue:5600000,costs:{materials:1860000,wages:166500,installation:88800,processing:0,overhead:100000,delivery:0,other:0},sourceRevision:'training-plan'};
+  const actualInputs={revenue:5600000,otherMaterials:1230000,processing:0,overhead:100000,delivery:0,other:0};
+  const use={trainingOnly:true,configurationRevision:1,batchIds:['batch'],usedQuantity:12};
+  const get=(extra={})=>trainingOrderEconomics({link,sheets,route,settlement,planned,actualInputs,...extra},owner);
+  const before=get();let denied=0;const reject=fn=>{try{fn()}catch{denied++}};
+  reject(()=>get({sheetUse:use}));
+  step('receive-part','receive',{quantity:5});reject(()=>get({sheetUse:use}));step('receive-rest','receive',{quantity:7});
+  const noLabor=get({sheetUse:use});
+  for(const task of route.tasks){
+   const assignee=task.role==='swing'?a.master.id:a[task.role].id;
+   for(const action of ['assign','start','complete','accept'])route={...transitionTrainingRoute(route,{actor:a.owner,taskId:task.id,action,expectedRevision:route.revision,now,...(action==='assign'?{assignee,dueDate:null}:{})}),instanceId};
+  }
+  const snapshots=trainingRouteAccrualSnapshots(route);
+  const beforeArchive=get({sheetUse:use});
+  settlement=mergeTrainingAccruals(settlement,snapshots,owner);
+  const complete=get({sheetUse:use});
+  const wage=snapshots.find(s=>s.costGroup==='wages');
+  settlement=postTrainingSettlementPayment(settlement,{expectedRevision:settlement.revision,payment:{trainingOnly:true,id:'part-pay',instanceId:wage.instanceId,operationId:wage.operationId,payeeId:wage.payeeId,paidAt:now,amountKop:10000}},owner);
+  const paid=get({sheetUse:use});
+  step('correction','actualCost',{batchId:'batch',totalKop:684000,reason:'Учебное исправление'});
+  const corrected=get({sheetUse:use});
+  const missing=get({sheetUse:use,actualInputs:{...actualInputs,otherMaterials:null}});
+  reject(()=>get({link:{...link,routeInstanceId:'unrelated'}}));
+  reject(()=>get({sheetUse:{...use,batchIds:['unknown']}}));
+  reject(()=>get({actualInputs:{...actualInputs,wages:500}}));
+  reject(()=>trainingOrderEconomics({link,sheets,route,settlement,planned,actualInputs}, {role:'welder',id:'w'}));
+  step('revise','revise',{},2);reject(()=>get({sheetUse:use}));
+  return {before,noLabor,beforeArchive,complete,paid,corrected,missing,denied};
+ });
+ expect(data.denied).toBe(7);
+ expect(data.before.actual.result).toBeNull();expect(data.before.knownSheetPurchaseKop).toBe(696000);expect(data.before.usedSheetCostKop).toBeNull();
+ expect(data.noLabor.actual.costs.materials).toBe(1926000);expect(data.noLabor.actual.costs.wages).toBeNull();
+ expect(data.beforeArchive.actual.costs.wages).toBeNull();
+ expect(data.complete.actual.costs).toMatchObject({materials:1926000,wages:166500,installation:88800});
+ expect(data.complete.actual.cost).toBe(2281300);expect(data.complete.actual.result).toBe(3318700);
+ expect(data.paid.actual).toEqual(data.complete.actual);
+ expect(data.corrected.actual.cost).toBe(2269300);expect(data.corrected.actual.result).toBe(3330700);
+ expect(data.missing.actual.cost).toBeNull();expect(data.missing.actual.result).toBeNull();
+ expect(data.complete.canPost).toBe(false);expect(data.complete.canAffectRealFinance).toBe(false);
+});

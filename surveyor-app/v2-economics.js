@@ -1,5 +1,8 @@
 
 import {readBasket} from './v2-basket.js';
+import {trainingSheetLifecycle} from './v2-stock-training.js';
+import {restoreTrainingSettlement} from './v2-finance-training.js';
+import {restoreTrainingRoute,trainingRouteAccrualSnapshots} from './v2-production-training.js';
 
 // Pure calculation contract. Never a permission boundary. Call only in the
 // owner workflow; real private records must be authorized by the server.
@@ -67,3 +70,49 @@ export function calculateBasketEconomics(items,records=[]){
 }
 // Only calculated public prices belong to public estimate responses; never
 // project private records or their cost/revision fields to a surveyor.
+
+
+// Isolated synthetic reconciliation. A caller must explicitly bind the source
+// instances; unrelated training ledgers never become one order by coincidence.
+// Full sheet consumption only; mixed/partial/excess consumption stays unknown.
+// Not a live accounting posting, permission boundary or revenue recognition rule.
+export function trainingOrderEconomics({link,sheets,route,settlement,sheetUse,planned,actualInputs={}},actor){
+ if(actor?.role!=='owner'||typeof actor.id!=='string'||!actor.id)throw Error('Учебная экономика недоступна');
+ if(!plain(link)||link.trainingOnly!==true||link.orderId!=='training-economics-order'||link.sheetLineId!=='training-profile'||typeof link.sheetInstanceId!=='string'||!link.sheetInstanceId||link.sheetInstanceId!==sheets?.instanceId||!revision(link.routeInstanceId)||link.routeInstanceId!==route?.instanceId||route?.scenario!=='filledContractor'||Object.keys(link).some(k=>!['trainingOnly','orderId','sheetLineId','sheetInstanceId','routeInstanceId','configurationRevision'].includes(k)))throw Error('Нет явной связи учебного заказа с источниками');
+ const sheet=trainingSheetLifecycle(sheets,actor).rows.find(r=>r.id===link.sheetLineId);
+ if(!sheet||link.configurationRevision!==sheet.configurationRevision)throw Error('Комплектация изменилась');
+ const production=restoreTrainingRoute(route),archive=restoreTrainingSettlement(settlement,actor),expected=trainingRouteAccrualSnapshots(route);
+ const matching=archive.accruals.filter(a=>a.instanceId===link.routeInstanceId);
+ const key=a=>JSON.stringify([a.instanceId,a.operationId,a.payeeId]);
+ const byKey=new Map(expected.map(a=>[key(a),a]));
+ for(const a of matching){
+  const source=byKey.get(key(a));
+  if(!source||JSON.stringify(canonical(a))!==JSON.stringify(canonical(source)))throw Error('Начисление не соответствует принятой работе');
+ }
+ const archived=new Set(matching.map(key));
+ const knownWages=sum(matching.filter(a=>a.costGroup==='wages'&&a.amountKop!==null).map(a=>a.amountKop));
+ const knownInstallation=sum(matching.filter(a=>a.costGroup==='installation'&&a.amountKop!==null).map(a=>a.amountKop));
+ const completeGroup=group=>{
+  const tasks=production.tasks.filter(t=>(t.role==='contractor'?'installation':'wages')===group);
+  const rows=expected.filter(a=>a.costGroup===group);
+  return tasks.length>0&&tasks.every(t=>t.status==='accepted')&&rows.length===tasks.length&&rows.every(a=>archived.has(key(a))&&a.amountKop!==null);
+ };
+ const inputs=['revenue','otherMaterials','processing','overhead','delivery','other'];
+ if(!plain(actualInputs)||Object.keys(actualInputs).some(k=>!inputs.includes(k))||Object.values(actualInputs).some(v=>!amount(v)))throw Error('Проверьте исходные суммы');
+ let sheetCost=null,usageStatus='notConfirmed';
+ if(sheetUse!==undefined&&sheetUse!==null){
+  if(!plain(sheetUse)||Object.keys(sheetUse).some(k=>!['trainingOnly','configurationRevision','batchIds','usedQuantity'].includes(k))||sheetUse.trainingOnly!==true||sheetUse.configurationRevision!==sheet.configurationRevision||!Array.isArray(sheetUse.batchIds)||sheetUse.batchIds.some(x=>typeof x!=='string')||new Set(sheetUse.batchIds).size!==sheetUse.batchIds.length||!Number.isSafeInteger(sheetUse.usedQuantity)||sheetUse.usedQuantity<=0)throw Error('Проверьте подтверждение использования');
+  const batchIds=new Set(sheet.batches.map(b=>b.id));
+  if(sheetUse.batchIds.length!==batchIds.size||sheetUse.batchIds.some(x=>!batchIds.has(x)))throw Error('Состав партий изменился');
+  if(sheet.status!=='received'||sheetUse.usedQuantity!==sheet.spec.quantity||sheetUse.usedQuantity!==sheet.received||sheet.received!==sheet.ordered)throw Error('Материалы не получены полностью или требуется сверка');
+  sheetCost=sheet.actualOrderedKop;usageStatus=sheetCost===null?'priceMissing':'confirmed';
+ }
+ const otherMaterials=actualInputs.otherMaterials??null;
+ const actual=totals(normalizePeriod({
+  revenue:actualInputs.revenue??null,
+  costs:{materials:sheetCost===null||otherMaterials===null?null:sum([sheetCost,otherMaterials]),wages:completeGroup('wages')?knownWages:null,installation:completeGroup('installation')?knownInstallation:null,processing:actualInputs.processing??null,overhead:actualInputs.overhead??null,delivery:actualInputs.delivery??null,other:actualInputs.other??null},
+  sourceRevision:'training-linked-cost-v1'
+ }));
+ const plan=totals(normalizePeriod(planned));
+ return {trainingOnly:true,canPost:false,canAffectRealFinance:false,orderId:link.orderId,configurationRevision:link.configurationRevision,planned:plan,actual,varianceCostKop:plan.cost===null||actual.cost===null?null:actual.cost-plan.cost,varianceResultKop:plan.result===null||actual.result===null?null:actual.result-plan.result,materialUsageStatus:usageStatus,knownSheetPurchaseKop:sheet.knownActualKop,usedSheetCostKop:sheetCost,knownWagesKop:knownWages,knownInstallationKop:knownInstallation};
+}
