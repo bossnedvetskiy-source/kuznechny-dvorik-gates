@@ -3642,3 +3642,28 @@ test('finance period and payroll month separate work month from payment month',a
  expect(data.past.payees[0].remainingKop).toBe(60000);expect(data.dec.payees[0].remainingKop).toBe(0);
  expect(data.dec.payees).toHaveLength(1);expect(data.future.finalDate).toBe('2027-03-10');
 });
+
+
+test('owner changes plan periods and payroll month in existing finance board offline',async({page,context})=>{
+ await login(page,'admin');
+ await page.evaluate(async()=>{
+  const {mountFinanceDeliveryBoard}=await import('./v2-finance-ui.js'),{newTrainingSettlement,mergeTrainingAccruals,postTrainingSettlementPayment}=await import('./v2-finance-training.js');
+  const actor={role:'owner',id:'owner-demo'},p=(id,amountKop,dueDate)=>({id,label:id,amountKop,dueDate});
+  const orders=[{id:'period-order',configurationRevision:1,finance:{plannedPayments:[p('dec',10000,'2026-12-31'),p('jan',20000,'2027-01-01'),p('undated',30000,null)]}}];
+  const a={trainingOnly:true,instanceId:'route',operationId:'w',payeeId:'training-master',targetId:'order',costGroup:'wages',costTarget:'product',acceptedAt:'2026-11-20T10:00:00.000Z',tariffRevision:'training',amountKop:100000};
+  let ledger=mergeTrainingAccruals(newTrainingSettlement(),[a],actor);
+  ledger=postTrainingSettlementPayment(ledger,{expectedRevision:ledger.revision,payment:{trainingOnly:true,id:'advance',instanceId:a.instanceId,operationId:a.operationId,payeeId:a.payeeId,paidAt:'2026-11-25T10:00:00.000Z',amountKop:40000}},actor);
+  const dialog=document.createElement('dialog');document.body.append(dialog);mountFinanceDeliveryBoard(dialog,{actor,orderStore:{list:async()=>orders},store:{load:async()=>null,loadSettlement:async()=>ledger},initialTab:'plans'});dialog.showModal();
+ });
+ const board=page.locator('[data-finance-board]'),period=board.locator('[data-finance-period]'),rub=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n);
+ await context.setOffline(true);try{
+  await period.locator('[data-finance-period-mode]').selectOption('year');await period.locator('[data-finance-period-year]').fill('2027');await period.locator('[data-finance-period-apply]').click();
+  await expect(period.locator('[data-finance-period-metric="known"]')).toHaveText(rub(200));await expect(period.locator('[data-finance-period-month-row="2027-01"]')).toBeVisible();
+  await period.locator('[data-finance-period-mode]').selectOption('custom');await period.locator('[data-finance-period-from]').fill('2026-12-01');await period.locator('[data-finance-period-to]').fill('2027-01-31');await period.locator('[data-finance-period-apply]').click();
+  await expect(period.locator('[data-finance-period-metric="known"]')).toHaveText(rub(300));await expect(period.locator('[data-finance-period-metric="undated"]')).toHaveText(rub(300));
+  await board.locator('[data-finance-tab="settlement"]').click();
+  const payroll=board.locator('[data-payroll-month-board]');await payroll.locator('[data-payroll-month]').fill('2026-11');await payroll.locator('[data-payroll-month-apply]').click();
+  await expect(payroll.locator('[data-payroll-advance-date]')).toHaveText('Аванс: 2026-11-25');await expect(payroll.locator('[data-payroll-final-date]')).toHaveText('Окончательный расчёт: 2026-12-10');
+  await expect(payroll.locator('[data-payroll-month-metric="employeeRemaining"]')).toHaveText(rub(600));
+ }finally{await context.setOffline(false)}
+});
