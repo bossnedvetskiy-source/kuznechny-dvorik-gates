@@ -427,3 +427,42 @@ export function simpleGateCompleteQuote(input,frameRates,fillRates,extraRates,di
   return {frame,fill,extra,fillEconomics:{gate,wicket,cost:gate.cost+wicket.cost,price:gate.price+wicket.price},productCost,productPrice,productRetail,gateRetail,wicketRetail:productRetail-gateRetail,posts,link,installation,total:productRetail+posts+link+installation,
     productProfitBeforeRounding:productPrice-productCost,extrasProfit:null,netProfit:null};
 }
+
+// G-01: owner-approved geometry 05.12.2026. Explicit opt-in; legacy saved
+// placements remain unchanged. No production release or purchase quantities.
+function buildFullHeight60Dimensions(p){
+ if(p.heightMode!=='fullHeight'||p.topology?.version!=='serialBuiltInFullHeight60V1')throw Error('Согласован только полноразмерный узел 60×40 с внутренней рамкой');
+ const face=40,inner=20,zone=p.requestedWidthMm,h=p.leafHeightMm;
+ const gapsMm={top:10,bottom:10,hinge:0,lock:10};
+ const opening={widthMm:zone-2*face,heightMm:h-2*face};
+ const door={profile:'60x40x2',widthMm:opening.widthMm-gapsMm.hinge-gapsMm.lock,heightMm:opening.heightMm-gapsMm.top-gapsMm.bottom};
+ const jambs={profile:'60x40x2',count:2,lengthMm:opening.heightMm,endJointDeg:90};
+ const zones=[{id:'leftFixed',widthMm:p.leftMm-face,heightMm:opening.heightMm},{id:'wicketDoor',widthMm:door.widthMm-2*face,heightMm:door.heightMm-2*face},{id:'rightFixed',widthMm:p.rightMm-face,heightMm:opening.heightMm}];
+ if(zones.some(z=>!Number.isFinite(z.widthMm)||!Number.isFinite(z.heightMm)||z.widthMm<=2*inner||z.heightMm<=3*inner))throw Error('Недостаточные размеры для трёх отдельных рамок 20×20');
+ const standard=zones.every(z=>z.widthMm<=1000)&&door.widthMm<=1000;
+ return {version:'serialBuiltInFullHeight60V2',unit:'mm',status:'preliminary',widthBasis:'includingBothJambs',gapsMm,opening,door,jambs,zones,standard,extraTopMemberCount:0,extraThresholdCount:0,canQuote:false,canReleaseProduction:false};
+}
+function buildFullHeight60Register(p,base,widthMm){
+ const d=buildFullHeight60Dimensions(p);
+ const affected=p.leafIndex;
+ const rows=base.rows.filter(row=>row.leafIndex!==affected||row.role.startsWith('outer-'));
+ const pending=base.pending.filter(row=>row.leafIndex!==affected);
+ const add=(role,profile,count,lengthMm,lengthBasis,extra)=>rows.push({role,profile,count,lengthMm,lengthBasis,leafIndex:affected,...extra});
+ add('built-in-jamb','60x40x2',2,d.jambs.lengthMm,'finishedGeometry',{endJointDeg:90});
+ for(const [member,lengthMm] of [['vertical',d.door.heightMm],['horizontal',d.door.widthMm]])add('built-in-door-'+member,'60x40x2',2,lengthMm,'longPoint',{shortMm:lengthMm-80,endJointDeg:45});
+ const standard=d.standard&&widthMm<=4000&&!pending.some(x=>x.role==='inner');
+ if(standard)for(const z of d.zones){
+  add('built-in-inner-sideVertical','20x20x1.5',2,z.heightMm,'finishedGeometry',{zone:z.id,endJointDeg:90});
+  add('built-in-inner-perimeterHorizontal','20x20x1.5',2,z.widthMm-40,'finishedGeometry',{zone:z.id,endJointDeg:90});
+  add('built-in-inner-middleHorizontal','20x20x1.5',1,z.widthMm-40,'finishedGeometry',{zone:z.id,endJointDeg:90});
+ }
+ if(!standard)pending.push({role:'built-in-reinforcement',reason:'Уточнить внутренние стойки и усиление нестандартных габаритов'});
+ pending.push({role:'built-in-hardware',reason:'Проверить реальный узел петли при номинальном зазоре 0 мм, замок, припуски, торцовку и раскрой'});
+ const nominalTotalsMm=standard?Object.fromEntries(['60x40x2','20x20x1.5','40x20x2'].map(profile=>[profile,rows.filter(r=>r.profile===profile).reduce((n,r)=>n+r.count*r.lengthMm,0)])):null;
+ return {...d,register:{...base,version:'serialBuiltInFullHeightRegisterV2',rows,pending,complete:false,geometryComplete:standard,nominalTotalsMm,purchaseMm:null,canQuote:false,canReleaseProduction:false}};
+}
+export function serialBuiltInFullHeightGeometry(input={}){
+ const p=serialBuiltInWicketPlacement(input);
+ const base=serialSwingCutRegister({...input,product:'gate',wicketType:'separate'});
+ return buildFullHeight60Register(p,base,input.widthMm);
+}
