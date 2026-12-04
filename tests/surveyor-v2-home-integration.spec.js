@@ -3450,3 +3450,55 @@ test('training role switch reads only own archive after reset and refresh offlin
   await role.selectOption('owner');await expect(personal).toHaveCount(0);
  }finally{await context.setOffline(false)}
 });
+
+
+test('training sheet purchase price, partial receipt and correction survive offline and reject stale edits',async({page,context})=>{
+ await login(page,'admin');
+ await page.evaluate(async()=>{
+  const {createTrainingStockStore}=await import('./v2-stock-store.js'),{mountStockBoard}=await import('./v2-stock-ui.js');
+  const db=await new Promise((ok,err)=>{const r=indexedDB.open('kd-sheet-price-'+crypto.randomUUID(),1);r.onupgradeneeded=()=>r.result.createObjectStore('meta',{keyPath:'key'});r.onsuccess=()=>ok(r.result);r.onerror=()=>err(r.error)});
+  const actor={role:'owner',id:'owner-demo'},store=createTrainingStockStore(db,actor,()=>true);
+  const dialog=document.createElement('dialog');document.body.append(dialog);mountStockBoard(dialog,{store,orderStore:{list:async()=>[]},actor});dialog.showModal();
+ });
+ const board=page.locator('[data-stock-board]'),line=board.locator('[data-sheet-training-line="training-profile"]');
+ const metric=k=>line.locator('[data-sheet-training-metric="'+k+'"]');
+ const rub=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n);
+ const saved=()=>expect(board.locator('[data-stock-status]')).toHaveText('Сохранено');
+ await board.getByText('Дополнительный учебный сценарий',{exact:true}).click();
+ await board.locator('[data-stock-tab="sheetTraining"]').click();
+ await expect(line.locator('[data-sheet-training-status]')).toHaveText('Черновик');
+ await expect(line.locator('[data-sheet-training-order]')).toHaveCount(0);
+ await context.setOffline(true);try{
+  await line.locator('[data-sheet-training-rate]').fill('550');await line.locator('[data-sheet-training-estimate]').click();await saved();await expect(metric('estimate')).toHaveText(rub(6600));
+  await line.locator('[data-sheet-training-review]').click();await saved();await line.locator('[data-sheet-training-order]').click();await saved();await expect(metric('actual')).toHaveText('Не указано');
+  let batch=line.locator('[data-sheet-training-batch]');await batch.locator('summary').first().click();await batch.locator('[data-sheet-training-price-mode]').selectOption('unit');await batch.locator('[data-sheet-training-price]').fill('580');await batch.locator('[data-sheet-training-reason]').fill('Учебный счёт');await batch.locator('[data-sheet-training-actual]').click();await saved();
+  await expect(metric('actual')).toHaveText(rub(6960));await expect(metric('variance')).toHaveText(rub(360));
+  await line.locator('[data-sheet-training-quantity]').fill('5');await line.locator('[data-sheet-training-receive]').click();await saved();await expect(line.locator('[data-sheet-training-status]')).toHaveText('Частично получено');await expect(metric('actual')).toHaveText(rub(6960));
+  await batch.locator('summary').first().click();await batch.locator('[data-sheet-training-price]').fill('6840');await batch.locator('[data-sheet-training-reason]').fill('Учебная корректировка');await batch.locator('[data-sheet-training-actual]').click();await saved();await expect(metric('variance')).toHaveText(rub(240));
+  await board.locator('[data-sheet-training-refresh]').click();await expect(metric('actual')).toHaveText(rub(6840));await batch.locator('summary').first().click();await expect(batch.getByText('История цены · 2')).toBeVisible();
+  await line.locator('[data-sheet-training-revise]').click();await saved();await expect(line.locator('[data-sheet-training-status]')).toHaveText('Требует сверки');await expect(metric('actual')).toHaveText(rub(6840));await expect(line.locator('[data-sheet-training-order]')).toHaveCount(0);
+ }finally{await context.setOffline(false)}
+});
+
+test('training sheet ledger isolates owners, rejects stale revisions and restores purchase snapshots',async({page})=>{
+ await login(page,'admin');
+ const result=await page.evaluate(async()=>{
+  const {createTrainingStockStore}=await import('./v2-stock-store.js');
+  const db=await new Promise((ok,err)=>{const r=indexedDB.open('kd-sheet-store-'+crypto.randomUUID(),1);r.onupgradeneeded=()=>r.result.createObjectStore('meta',{keyPath:'key'});r.onsuccess=()=>ok(r.result);r.onerror=()=>err(r.error)});
+  const actor={role:'owner',id:'owner-a'},store=createTrainingStockStore(db,actor,()=>true),other=createTrainingStockStore(db,{role:'owner',id:'owner-b'},()=>true);
+  let s=await store.loadSheetTraining(),denied=0;
+  const event=(id,action,fields={})=>({id,lineId:'training-profile',action,configurationRevision:1,...fields});
+  const save=(state,event)=>store.saveSheetTraining({instanceId:state.instanceId,expectedRevision:state.revision,event});
+  const initial=s;s=await save(s,event('estimate','estimate',{unitKop:55000}));
+  try{await save(initial,event('stale','review'))}catch{denied++}
+  s=await save(s,event('review','review'));s=await save(s,event('batch','order',{quantity:12}));
+  const concurrent=s;const writes=await Promise.allSettled([save(concurrent,event('a','actualCost',{batchId:'batch',totalKop:696000,reason:'Счёт A'})),save(concurrent,event('b','actualCost',{batchId:'batch',totalKop:696000,reason:'Счёт B'}))]);
+  const restored=await createTrainingStockStore(db,actor,()=>true).loadSheetTraining(),isolated=await other.loadSheetTraining();
+  try{createTrainingStockStore(db,{role:'welder',id:'w'},()=>true)}catch{denied++}
+  try{await createTrainingStockStore(db,actor,()=>false).loadSheetTraining()}catch{denied++}
+  return {restored,isolated,denied,fulfilled:writes.filter(x=>x.status==='fulfilled').length};
+ });
+ expect(result.denied).toBe(3);expect(result.fulfilled).toBe(1);expect(result.isolated.revision).toBe(0);
+ expect(result.restored.rows[0]).toMatchObject({actualOrderedKop:696000,plannedOrderedKop:660000,varianceOrderedKop:36000,canPostActualCost:false});
+ expect(result.restored.rows[0].batches[0].costHistory).toHaveLength(1);
+});

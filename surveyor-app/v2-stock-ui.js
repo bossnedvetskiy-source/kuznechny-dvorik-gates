@@ -10,7 +10,7 @@ export function mountStockBoard(dialog,{store,orderStore,actor,openOrder}){
  const button=(p,s,key,fn)=>{const e=add(p,'button',s);e.type='button';e.className='kd-v2-action';e.dataset[key]='';e.onclick=fn;return e};
  const root=add(dialog,'div');root.className='sheet kd-v2-sales';root.dataset.stockBoard='';
  const head=add(root,'header');head.className='sheet-head';add(head,'h2','Склад и закупки');
- let state=null,inputs=null,demand=[],orders=[],sheetOrders=null,sheetQuery='',sheetFilter='all',busy=false,epoch=0,identities=new Map(),materialId=TRAINING_MATERIALS[0].id,tab='demand';
+ let state=null,inputs=null,sheetTraining=null,demand=[],orders=[],sheetOrders=null,sheetQuery='',sheetFilter='all',busy=false,epoch=0,identities=new Map(),materialId=TRAINING_MATERIALS[0].id,tab='demand';
  const close=()=>{if(!busy)dialog.close()};
  button(head,'Закрыть','stockClose',close);dialog.addEventListener('cancel',e=>{e.preventDefault();close()});
  add(root,'p','DEV · предварительная потребность и отдельный учебный склад. Реальные остатки и движения не подтверждены.').className='kd-v2-note';
@@ -19,13 +19,13 @@ export function mountStockBoard(dialog,{store,orderStore,actor,openOrder}){
  const current=t=>dialog.isConnected&&t===epoch;
  async function load(){
   const t=++epoch;busy=true;body.replaceChildren();status.textContent='Загрузка…';
-  try{const [saved,currentOrders,savedInputs]=await Promise.all([store.load(),orderStore.list(),store.loadInputs()]);if(!current(t))return;state=saved;inputs=savedInputs;orders=currentOrders;sheetOrders=null;demand=preliminaryOrderDemand(orders,actor);identities=orderIdentityLabels(orders);busy=false;if(tab==='sheets')await loadSheets();else{render();status.textContent=''}}
+  try{const [saved,currentOrders,savedInputs]=await Promise.all([store.load(),orderStore.list(),store.loadInputs()]);if(!current(t))return;state=saved;inputs=savedInputs;orders=currentOrders;sheetOrders=null;demand=preliminaryOrderDemand(orders,actor);identities=orderIdentityLabels(orders);busy=false;if(tab==='sheets')await loadSheets();else if(tab==='sheetTraining')await loadSheetTraining();else{render();status.textContent=''}}
   catch(e){if(current(t)){busy=false;status.textContent=e.message;button(body,'Повторить','stockRetry',load)}}
  }
  async function commit(fn,target='legacy'){
   if(busy)return;busy=true;status.textContent='Сохранение…';
   const controls=[...body.querySelectorAll('button,input,select')],disabled=controls.map(e=>e.disabled);controls.forEach(e=>e.disabled=true);
-  try{const saved=await fn();if(!dialog.isConnected)return;if(target==='inputs')inputs=saved;else state=saved;busy=false;render();status.textContent='Сохранено'}
+  try{const saved=await fn();if(!dialog.isConnected)return;if(target==='inputs')inputs=saved;else if(target==='sheetTraining')sheetTraining=saved;else state=saved;busy=false;render();status.textContent='Сохранено'}
   catch(e){if(!dialog.isConnected)return;busy=false;status.textContent=e.message;controls.forEach((el,i)=>el.disabled=disabled[i]);if(!body.querySelector('[data-stock-retry]'))button(body,'Обновить данные','stockRetry',load)}
   finally{busy=false}
  }
@@ -126,6 +126,86 @@ export function mountStockBoard(dialog,{store,orderStore,actor,openOrder}){
   }
   search.oninput=()=>{sheetQuery=search.value;show()};filter.onchange=()=>{sheetFilter=filter.value;show()};show();
  }
+
+ async function loadSheetTraining(){
+  const t=++epoch;busy=true;body.replaceChildren();status.textContent='Загрузка учебных закупок…';
+  try{const saved=await store.loadSheetTraining();if(!current(t))return;sheetTraining=saved;busy=false;render();status.textContent=''}
+  catch(e){if(current(t)){busy=false;status.textContent=e.message;button(body,'Повторить','stockRetry',loadSheetTraining)}}
+ }
+ function renderSheetTraining(){
+  add(body,'h3','Заказные листы · учебный пример');
+  add(body,'p','Условные позиции, цены и закупки. Не влияет на реальные заказы, склад, деньги или себестоимость.').className='kd-v2-note';
+  if(!sheetTraining){button(body,'Загрузить','sheetTrainingRefresh',loadSheetTraining);return}
+  const rub=n=>n===null?'Не указано':new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n/100);
+  const parseMoney=v=>{
+   const s=v.trim().replace(',','.');
+   if(!/^\d+(?:\.\d{1,2})?$/.test(s))throw Error('Введите неотрицательную сумму с точностью до копейки');
+   const [whole,fraction='']=s.split('.'),n=Number(whole)*100+Number(fraction.padEnd(2,'0'));
+   if(!Number.isSafeInteger(n))throw Error('Сумма вне допустимого диапазона');return n;
+  };
+  const labels={draft:'Черновик',ready:'Сверено',ordered:'Заказано',partiallyReceived:'Частично получено',received:'Получено',needsReview:'Требует сверки'};
+  const specLabel=s=>(s.material==='profileSheet'?'Профнастил':'Поликарбонат')+' · '+s.color+' · '+quantity(s.lengthMm/1000,'м')+' × '+quantity(s.widthMm/1000,'м');
+  function send(r,action,fields={},revision=r.configurationRevision){
+   const event={id:crypto.randomUUID(),lineId:r.id,action,configurationRevision:revision,...fields};
+   commit(()=>store.saveSheetTraining({instanceId:sheetTraining.instanceId,expectedRevision:sheetTraining.revision,event}),'sheetTraining');
+  }
+  function field(p,label,key,mode,value=''){
+   const l=add(p,'label');l.className='field';add(l,'span',label);
+   const i=add(l,'input');i.type='text';i.inputMode=mode;i.value=value;i.dataset[key]='';return i;
+  }
+  function amountAction(p,r,action,label,max){
+   if(!(max>0))return;
+   const q=field(p,label,'sheetTrainingQuantity','numeric',String(max));
+   button(p,action==='order'?'Зафиксировать учебный заказ':'Зафиксировать учебный приход',action==='order'?'sheetTrainingOrder':'sheetTrainingReceive',()=>{
+    try{if(!/^\d+$/.test(q.value.trim())||!Number.isSafeInteger(Number(q.value))||Number(q.value)<1||Number(q.value)>max)throw Error('Введите количество от 1 до '+max);send(r,action,{quantity:Number(q.value)})}catch(e){status.textContent=e.message}
+   });
+  }
+  for(const r of sheetTraining.rows){
+   const c=add(body,'section');c.className='kd-v2-card';c.dataset.sheetTrainingLine=r.id;
+   add(c,'h4',r.orderNumber+' · '+r.address);
+   add(c,'p',specLabel(r.spec)+' · '+r.spec.quantity+' шт.');
+   add(c,'strong',labels[r.status]).dataset.sheetTrainingStatus='';
+   add(c,'small','Версия комплектации '+r.configurationRevision);
+   for(const [key,label,value] of [
+    ['estimate','Расчётная потребность',r.estimatedCurrentNeedKop],
+    ['planned','План закупленных партий',r.plannedOrderedKop],
+    ['actual','Фактическая стоимость партий',r.actualOrderedKop],
+    ['variance','Отклонение факт − план',r.varianceOrderedKop]]){
+     const line=add(c,'div');line.className='kd-product-row';add(line,'span',label);add(line,'b',rub(value)).dataset.sheetTrainingMetric=key;
+   }
+   if(r.unknownActualBatches)add(c,'small','Известная фактическая сумма: '+rub(r.knownActualKop)+' · без цены: '+r.unknownActualBatches+' партий');
+   add(c,'p','Заказано '+r.ordered+' · получено '+r.received+' · ожидается '+r.remainingToReceive+' шт.').dataset.sheetTrainingCounts='';
+   if(r.estimateRevision!==r.configurationRevision&&!r.batches.some(b=>b.configurationRevision===r.configurationRevision)){
+    const rate=field(c,'Учебная расчётная цена за лист, ₽','sheetTrainingRate','decimal');
+    button(c,'Зафиксировать расчётную цену','sheetTrainingEstimate',()=>{try{send(r,'estimate',{unitKop:parseMoney(rate.value)})}catch(e){status.textContent=e.message}});
+   }
+   if(r.reviewedRevision!==r.configurationRevision){
+    const same=(a,b)=>a.material===b.material&&a.color===b.color&&a.lengthMm===b.lengthMm&&a.widthMm===b.widthMm;
+    if(r.ordered>r.spec.quantity||r.purchasedSpec&&!same(r.purchasedSpec,r.spec))add(c,'p','Прежняя закупка не соответствует новой комплектации. Новая закупка заблокирована; требуется ручное урегулирование.').dataset.sheetTrainingConflict='';
+    else button(c,'Сверить учебную комплектацию','sheetTrainingReview',()=>send(r,'review'));
+   }
+   if(r.remainingToOrder!==null)amountAction(c,r,'order','Заказать, листов',r.remainingToOrder);
+   amountAction(c,r,'receive','Получено, листов (по прежней закупке)',r.remainingToReceive);
+   for(const b of r.batches){
+    const d=add(c,'details');d.dataset.sheetTrainingBatch=b.id;
+    add(d,'summary','Партия · '+b.quantity+' шт. · '+rub(b.actualTotalKop));
+    add(d,'p',specLabel(b.spec)+' · версия '+b.configurationRevision);
+    add(d,'p','План партии: '+rub(b.estimatedTotalKop));
+    const mode=select(d,'Ввести фактическую цену','sheetTrainingPriceMode',[['total','За всю партию'],['unit','За лист']],'total');
+    const price=field(d,'Сумма, ₽','sheetTrainingPrice','decimal',b.actualTotalKop===null?'':String(b.actualTotalKop/100));
+    mode.onchange=()=>{price.value=''};
+    const reason=field(d,'Счёт / основание корректировки','sheetTrainingReason','text');reason.maxLength=250;
+    button(d,'Сохранить фактическую цену','sheetTrainingActual',()=>{
+     try{const amount=parseMoney(price.value),total=mode.value==='unit'?amount*b.quantity:amount;if(!Number.isSafeInteger(total))throw Error('Сумма вне допустимого диапазона');if(!reason.value.trim())throw Error('Укажите основание');send(r,'actualCost',{batchId:b.id,totalKop:total,reason:reason.value.trim()})}catch(e){status.textContent=e.message}
+    });
+    const h=add(d,'details');add(h,'summary','История цены · '+b.costHistory.length);
+    for(const entry of b.costHistory.slice().reverse())add(h,'p',rub(entry.totalKop)+' · '+entry.reason);
+   }
+   const maxRev=r.id==='training-profile'?3:2;
+   if(r.configurationRevision<maxRev)button(c,'Учебное изменение комплектации','sheetTrainingRevise',()=>send(r,'revise',{},r.configurationRevision+1));
+  }
+  button(body,'Обновить учебные закупки','sheetTrainingRefresh',loadSheetTraining);
+ }
  function render(){
   body.replaceChildren();
   const tabs=add(body,'div');tabs.className='kd-v2-grid two';
@@ -133,7 +213,9 @@ export function mountStockBoard(dialog,{store,orderStore,actor,openOrder}){
    const b=button(tabs,label,'stockTab',()=>{if(!busy){tab=key;status.textContent='';if(tab==='sheets')loadSheets();else render()}});b.dataset.stockTab=key;b.setAttribute('aria-pressed',String(tab===key));if(tab===key)b.classList.add('primary');
   }
   const advanced=add(body,'details');add(advanced,'summary','Дополнительный учебный сценарий');
-  const legacy=button(advanced,'Учебный склад','stockTab',()=>{if(!busy){tab='training';status.textContent='';render()}});legacy.dataset.stockTab='training';legacy.setAttribute('aria-pressed',String(tab==='training'));if(tab==='training')advanced.open=true;
+  const legacy=button(advanced,'Учебный склад','stockTab',()=>{if(!busy){tab='training';status.textContent='';render()}});legacy.dataset.stockTab='training';legacy.setAttribute('aria-pressed',String(tab==='training'));if(tab==='training'||tab==='sheetTraining')advanced.open=true;
+  if(typeof store.loadSheetTraining==='function'){const b=button(advanced,'Учебные закупки листов','stockTab',()=>{if(!busy){tab='sheetTraining';loadSheetTraining()}});b.dataset.stockTab='sheetTraining';b.setAttribute('aria-pressed',String(tab==='sheetTraining'))}
+  if(tab==='sheetTraining'){renderSheetTraining();return}
   if(tab==='sheets'){renderSheets();return}
   if(tab==='simple'){renderSimple();return}
   if(tab==='demand'){

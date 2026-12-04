@@ -1,4 +1,4 @@
-import {newTrainingStock,restoreTrainingStock,changeTrainingStock,validateTrainingMaterialInputs,appendTrainingMaterialInput} from './v2-stock-training.js';
+import {newTrainingStock,restoreTrainingStock,changeTrainingStock,validateTrainingMaterialInputs,appendTrainingMaterialInput,trainingSheetLifecycle,appendTrainingSheetLifecycle} from './v2-stock-training.js';
 // Only isolated DEV owner sessions. No real stock, purchase or production writes.
 export function createTrainingStockStore(db,actor,isActive){
  if(actor?.role!=='owner'||typeof actor.id!=='string'||!actor.id||typeof isActive!=='function')throw Error('Учебный склад недоступен');
@@ -29,7 +29,16 @@ export function createTrainingStockStore(db,actor,isActive){
  const simpleKey='kd-v2-training-material-inputs:'+actor.id;
  const empty=()=>({version:1,kind:'trainingMaterialsInputs',canAffectRealStock:false,revision:0,events:[],instanceId:crypto.randomUUID()});
  const simpleRun=(mode,fn)=>run(mode,fn,simpleKey,validateTrainingMaterialInputs);
+ const sheetKey='kd-v2-training-sheet-lifecycle:'+actor.id;
+ const sheetRun=(mode,fn)=>run(mode,fn,sheetKey,trainingSheetLifecycle);
+ const sheetEmpty=()=>trainingSheetLifecycle({version:1,kind:'trainingSheetLifecycle',trainingOnly:true,canPurchase:false,revision:0,events:[]},actor);
  return {
+  loadSheetTraining:()=>sheetRun('readonly',old=>old||{...sheetEmpty(),instanceId:null}),
+  saveSheetTraining:input=>sheetRun('readwrite',old=>{
+   if(old?old.instanceId!==input.instanceId:input.instanceId!==null)throw Error('Учебные закупки изменились. Обновите данные');
+   const current=old||{...sheetEmpty(),instanceId:crypto.randomUUID()};
+   return {...appendTrainingSheetLifecycle(current,input,actor),instanceId:current.instanceId};
+  }),
   loadInputs:()=>simpleRun('readonly',old=>old),
   saveInput:input=>simpleRun('readwrite',old=>{
    if(old?old.instanceId!==input.instanceId:input.instanceId!==null)throw Error('Материалы изменились. Обновите данные');
