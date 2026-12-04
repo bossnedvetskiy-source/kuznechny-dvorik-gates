@@ -310,21 +310,73 @@ export function changeTrainingPayrollPlan(raw,{expectedRevision,event},actor){
  if(!event||!stamp(event.at)||!payrollMonthOk(event.month)||event.month<financeBusinessDate(event.at).slice(0,7))throw Error('Прошедший расчётный месяц нельзя перепланировать');
  return restoreTrainingPayrollPlans({...old,revision:old.revision+1,events:[...old.events,event]},actor);
 }
-export function trainingPayrollCalendar({plans,settlement,month,asOf},actor){
+export function trainingPayrollCalendar({plans,settlement,month,asOf,closures=newTrainingPayrollClosures()},actor){
  payrollOwner(actor);
  if(!payrollMonthOk(month)||!date(asOf))throw Error('Проверьте месяц календаря');
- const archive=restoreTrainingPayrollPlans(plans,actor),ledger=restoreTrainingSettlement(settlement,actor);
+ const archive=restoreTrainingPayrollPlans(plans,actor),ledger=restoreTrainingSettlement(settlement,actor),closed=restoreTrainingPayrollClosures(closures,actor);
  const [y,m]=month.split('-').map(Number),previous=m===1?String(y-1)+'-12':String(y)+'-'+String(m-1).padStart(2,'0');
  const build=(workMonth,kind)=>{
-  const wages=trainingPayrollMonth(ledger,actor,workMonth,asOf),latest=new Map();
+  const wages=trainingPayrollMonth(ledger,actor,workMonth,asOf),latest=new Map(),closure=trainingPayrollClosureStatus(closed,ledger,workMonth,asOf,actor);
   for(const e of archive.events)if(e.month===workMonth&&financeBusinessDate(e.at)<=asOf)latest.set(e.payeeId,e);
   const employees=new Map(wages.payees.map(g=>[g.payeeId,g]));
   const payees=[...new Set([...employees.keys(),...latest.keys()])].sort().map(payeeId=>{
    const g=employees.get(payeeId),plan=latest.get(payeeId);
-   return {payeeId,advanceTargetKop:plan?.amountKop??null,planRevisionId:plan?.id??null,knownAccruedKop:g?.knownAccruedKop??null,totalAccruedKop:g?.totalAccruedKop??null,paidForMonthKop:g?.paidForMonthKop??null,remainingAcceptedKop:g?.remainingKop??null,unknownAccrualCount:g?.unknownCount??0,finalApprovedKop:null};
+   return {payeeId,advanceTargetKop:plan?.amountKop??null,planRevisionId:plan?.id??null,knownAccruedKop:g?.knownAccruedKop??null,totalAccruedKop:g?.totalAccruedKop??null,paidForMonthKop:g?.paidForMonthKop??null,remainingAcceptedKop:g?.remainingKop??null,unknownAccrualCount:g?.unknownCount??0,finalApprovedKop:kind==='final'&&closure.status==='closed'?closure.payees.find(p=>p.payeeId===payeeId)?.approvedRemainingKop??null:null};
   });
   const targets=payees.filter(p=>p.advanceTargetKop!==null),remaining=payees.filter(p=>p.remainingAcceptedKop!==null);
-  return {kind,workMonth,dueDate:kind==='advance'?wages.advanceDate:wages.finalDate,payees,knownAdvanceTargetKop:targets.length?targets.reduce((n,p)=>sum(n,p.advanceTargetKop),0):null,unknownAdvanceTargets:payees.length-targets.length,knownRemainingAcceptedKop:remaining.length?remaining.reduce((n,p)=>sum(n,p.remainingAcceptedKop),0):null,unknownRemainingCount:payees.length-remaining.length,approvedDueKop:null};
+  return {kind,workMonth,dueDate:kind==='advance'?wages.advanceDate:wages.finalDate,payees,knownAdvanceTargetKop:targets.length?targets.reduce((n,p)=>sum(n,p.advanceTargetKop),0):null,unknownAdvanceTargets:payees.length-targets.length,knownRemainingAcceptedKop:remaining.length?remaining.reduce((n,p)=>sum(n,p.remainingAcceptedKop),0):null,unknownRemainingCount:payees.length-remaining.length,closureStatus:closure.status,closedAt:closure.closedAt,approvedDueKop:kind==='final'?closure.approvedRemainingKop:null};
  };
- return {trainingOnly:true,canAffectRealFinance:false,month,asOf,planRevision:archive.revision,settlementRevision:ledger.revision,entries:[build(previous,'final'),build(month,'advance')]};
+ return {trainingOnly:true,canAffectRealFinance:false,month,asOf,planRevision:archive.revision,settlementRevision:ledger.revision,closureRevision:closed.revision,entries:[build(previous,'final'),build(month,'advance')]};
+}
+
+
+// Immutable approval of accepted synthetic work. No posting, no real payroll.
+export function newTrainingPayrollClosures(){
+ return {version:1,kind:'trainingPayrollClosures',trainingOnly:true,canAffectRealFinance:false,revision:0,months:[]};
+}
+const monthAccruals=(ledger,month)=>ledger.accruals.filter(a=>a.costGroup==='wages'&&financeBusinessDate(a.acceptedAt).slice(0,7)===month).sort((a,b)=>settlementKey(a).localeCompare(settlementKey(b)));
+function closingRows(accruals){
+ if(!accruals.length||accruals.some(a=>a.amountKop===null||!payrollPlanPayees.has(a.payeeId)))throw Error('Нет полного набора начислений за месяц');
+ return accruals.map(a=>pickFields(a,accrualFields));
+}
+export function restoreTrainingPayrollClosures(raw,actor){
+ payrollOwner(actor);
+ if(raw?.version!==1||raw.kind!=='trainingPayrollClosures'||raw.trainingOnly!==true||raw.canAffectRealFinance!==false||!Array.isArray(raw.months)||raw.months.length>240||raw.revision!==raw.months.length)throw Error('Учебные закрытия повреждены');
+ const months=new Set(),ids=new Set();let last='';
+ const records=raw.months.map(c=>{
+  if(!c||Object.keys(c).some(k=>!['id','month','at','ownerId','reason','sourceRevision','accruals'].includes(k))||!id(c.id)||ids.has(c.id)||!payrollMonthOk(c.month)||months.has(c.month)||!stamp(c.at)||c.at<last||financeBusinessDate(c.at).slice(0,7)<=c.month||c.ownerId!==actor.id||typeof c.reason!=='string'||!c.reason.trim()||c.reason.trim().length>250||!Array.isArray(c.accruals)||!Number.isSafeInteger(c.sourceRevision)||c.sourceRevision<c.accruals.length)throw Error('Проверьте закрытие месяца');
+  trainingAccrualSettlement({accruals:c.accruals,payments:[]},actor);
+  if(c.accruals.some(a=>a.costGroup!=='wages'||financeBusinessDate(a.acceptedAt).slice(0,7)!==c.month))throw Error('Начисление вне расчётного месяца');
+  months.add(c.month);ids.add(c.id);last=c.at;
+  return {...c,reason:c.reason.trim(),accruals:closingRows(c.accruals).sort((a,b)=>settlementKey(a).localeCompare(settlementKey(b)))};
+ });
+ return {...newTrainingPayrollClosures(),revision:records.length,months:records};
+}
+export function closeTrainingPayrollMonth(raw,settlement,{expectedRevision,expectedSettlementRevision,event},actor){
+ const old=restoreTrainingPayrollClosures(raw,actor),ledger=restoreTrainingSettlement(settlement,actor);
+ if(old.revision!==expectedRevision||ledger.revision!==expectedSettlementRevision)throw Error('Начисления или закрытия изменились. Обновите данные');
+ if(!event||Object.keys(event).some(k=>!['id','month','at','reason','confirmed'].includes(k))||event.confirmed!==true||!payrollMonthOk(event.month)||!stamp(event.at)||financeBusinessDate(event.at).slice(0,7)<=event.month||old.months.some(c=>c.month===event.month))throw Error('Закрытие доступно после окончания месяца и сверки работ');
+ const record={id:event.id,month:event.month,at:event.at,ownerId:actor.id,reason:event.reason,sourceRevision:ledger.revision,accruals:closingRows(monthAccruals(ledger,event.month))};
+ return restoreTrainingPayrollClosures({...old,revision:old.revision+1,months:[...old.months,record]},actor);
+}
+export function trainingPayrollClosureStatus(raw,settlement,month,asOf,actor){
+ if(!payrollMonthOk(month)||!date(asOf))throw Error('Проверьте месяц');
+ const closures=restoreTrainingPayrollClosures(raw,actor),ledger=restoreTrainingSettlement(settlement,actor);
+ const c=closures.months.find(c=>c.month===month&&financeBusinessDate(c.at)<=asOf);
+ const open={status:'open',closureId:null,closedAt:null,approvedAccruedKop:null,approvedRemainingKop:null,payees:[]};
+ if(!c)return open;
+ const visible=monthAccruals(ledger,month).filter(a=>financeBusinessDate(a.acceptedAt)<=asOf);
+ const matches=JSON.stringify(visible)===JSON.stringify(c.accruals);
+ // Late imported work or a changed source requires an explicit future correction workflow.
+ // Never silently reapprove or hide the discrepancy.
+ if(!matches)return {...open,status:'requiresReview',closureId:c.id,closedAt:c.at};
+ const keys=new Set(c.accruals.map(settlementKey));
+ const rows=trainingAccrualSettlement({accruals:c.accruals,payments:ledger.payments.filter(p=>keys.has(settlementKey(p))&&financeBusinessDate(p.paidAt)<=asOf)},actor).rows;
+ const payees=new Map();
+ for(const r of rows){
+  const g=payees.get(r.payeeId)??{payeeId:r.payeeId,approvedAccruedKop:0,paidKop:0,approvedRemainingKop:0};
+  g.approvedAccruedKop=sum(g.approvedAccruedKop,r.amountKop);g.paidKop=sum(g.paidKop,r.paidKop);g.approvedRemainingKop=sum(g.approvedRemainingKop,r.remainingKop);payees.set(r.payeeId,g);
+ }
+ const groups=[...payees.values()];
+ return {status:'closed',closureId:c.id,closedAt:c.at,approvedAccruedKop:groups.reduce((n,g)=>sum(n,g.approvedAccruedKop),0),approvedRemainingKop:groups.reduce((n,g)=>sum(n,g.approvedRemainingKop),0),payees:groups};
 }

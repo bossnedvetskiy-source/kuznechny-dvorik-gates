@@ -3748,3 +3748,34 @@ test('owner payroll calendar saves editable individual advance targets offline w
   expect(result).toEqual({revision:3,ledgerRevision:0,other:null,approved:null});
  }finally{await context.setOffline(false)}
 });
+
+
+test('payroll closing freezes accepted wage totals and flags late work instead of reapproving',async({page})=>{
+ await login(page,'admin');
+ const data=await page.evaluate(async()=>{
+  const {newTrainingSettlement,mergeTrainingAccruals,postTrainingSettlementPayment,newTrainingPayrollClosures,closeTrainingPayrollMonth,trainingPayrollClosureStatus,newTrainingPayrollPlans,trainingPayrollCalendar}=await import('./v2-finance-training.js');
+  const actor={role:'owner',id:'owner-demo'},month='2026-11',at='2026-12-01T10:00:00.000Z';
+  const a=(operationId,payeeId,costGroup,amountKop)=>({trainingOnly:true,instanceId:'route',operationId,payeeId,targetId:'order',costGroup,costTarget:'product',acceptedAt:'2026-11-20T10:00:00.000Z',tariffRevision:amountKop===null?null:'training',amountKop});
+  const w=a('w','training-master','wages',650000),c=a('c','training-contractor','installation',300000);
+  let ledger=mergeTrainingAccruals(newTrainingSettlement(),[w,c],actor),closures=newTrainingPayrollClosures();
+  const pay=(id,paidAt,amountKop)=>{ledger=postTrainingSettlementPayment(ledger,{expectedRevision:ledger.revision,payment:{trainingOnly:true,id,instanceId:w.instanceId,operationId:w.operationId,payeeId:w.payeeId,paidAt,amountKop}},actor)};
+  pay('adv','2026-11-25T10:00:00.000Z',250000);
+  const event={id:'close',month,at,reason:'Сверены принятые работы',confirmed:true};
+  const close=(e=event,l=ledger,revision=closures.revision)=>closeTrainingPayrollMonth(closures,l,{expectedRevision:revision,expectedSettlementRevision:l.revision,event:e},actor);
+  let denied=0;for(const f of [()=>close({...event,confirmed:false}),()=>close({...event,at:'2026-11-30T10:00:00.000Z'}),()=>close(event,ledger,1),()=>close(event,mergeTrainingAccruals(ledger,[a('unknown','training-painter','wages',null)],actor)),()=>closeTrainingPayrollMonth(closures,ledger,{expectedRevision:0,expectedSettlementRevision:0,event},actor)])try{f()}catch{denied++}
+  closures=close();
+  const initial=trainingPayrollClosureStatus(closures,ledger,month,'2026-12-01',actor);
+  const before=trainingPayrollClosureStatus(closures,ledger,month,'2026-11-30',actor);
+  try{close({...event,id:'again'})}catch{denied++}
+  pay('final','2026-12-10T10:00:00.000Z',400000);
+  const paid=trainingPayrollClosureStatus(closures,ledger,month,'2026-12-10',actor);
+  const calendar=trainingPayrollCalendar({plans:newTrainingPayrollPlans(),settlement:ledger,closures,month:'2026-12',asOf:'2026-12-10'},actor);
+  const late=mergeTrainingAccruals(ledger,[a('late','training-painter','wages',100000)],actor),changed=trainingPayrollClosureStatus(closures,late,month,'2026-12-10',actor);
+  return {initial,before,paid,changed,calendar,denied,count:closures.months[0].accruals.length};
+ });
+ expect(data.initial).toMatchObject({status:'closed',approvedAccruedKop:650000,approvedRemainingKop:400000});
+ expect(data.before.status).toBe('open');expect(data.paid).toMatchObject({approvedAccruedKop:650000,approvedRemainingKop:0});
+ expect(data.calendar.entries[0]).toMatchObject({closureStatus:'closed',approvedDueKop:0});
+ expect(data.changed).toMatchObject({status:'requiresReview',approvedRemainingKop:null});
+ expect(data.denied).toBe(6);expect(data.count).toBe(1);
+});
