@@ -220,3 +220,54 @@ export function draftFinanceOverview(queue,actor,today){
  }
  return {...unavailable,status:invalid?'partial':'available',orderCount:rows.length,ordersWithoutPlan:rows.filter(r=>r.status==='noPlan').length,ordersWithMissingAmounts:rows.filter(r=>r.missingAmounts>0).length,ordersWithMissingDates:rows.filter(r=>r.missingDates>0).length,ordersToReview:rows.filter(r=>r.needsReview).length,knownPlanKop:knownCount?known:null,knownTodayKop:counts.today?sums.today:null,knownPastPlanKop:counts.pastPlanDate?sums.pastPlanDate:null,knownFutureKop:counts.planned?sums.planned:null,knownUndatedKop:counts.unscheduled?sums.unscheduled:null,unknownAmountCount:unknown,invalidOrderCount:invalid,rows};
 }
+
+
+// Date-filtered current draft plans, not historical versions of forecasts.
+export function financePeriod({from,to}){
+ if(!date(from)||!date(to)||from>to)throw Error('Проверьте период');
+ return {from,to};
+}
+
+export function draftFinanceByPeriod(queue,actor,today,period){
+ const {from,to}=financePeriod(period),overview=draftFinanceOverview(queue,actor,today);
+ if(overview.status==='unavailable')return {status:'unavailable',from,to,months:[],knownPlanKop:null,unknownAmountCount:null,undatedKnownKop:null,invalidOrderCount:null,confirmedRevenueKop:null,confirmedDebtKop:null,profitKop:null};
+ const validIds=new Set(overview.rows.filter(r=>r.status!=='invalid').map(r=>r.orderId)),byMonth=new Map();
+ let total=0,count=0,unknown=0;
+ for(const r of queue)if(validIds.has(r.orderId))for(const p of r.plannedPayments){
+  if(p.dueDate===null||p.dueDate<from||p.dueDate>to)continue;
+  const month=p.dueDate.slice(0,7);
+  if(!byMonth.has(month))byMonth.set(month,{month,knownPlanKop:null,unknownAmountCount:0,plannedPaymentCount:0});
+  const m=byMonth.get(month);m.plannedPaymentCount++;
+  if(p.amountKop===null){unknown++;m.unknownAmountCount++;continue}
+  total=sum(total,p.amountKop);count++;m.knownPlanKop=sum(m.knownPlanKop??0,p.amountKop);
+ }
+ return {status:overview.status,from,to,months:[...byMonth.values()].sort((a,b)=>a.month.localeCompare(b.month)),knownPlanKop:count?total:null,unknownAmountCount:unknown,undatedKnownKop:overview.knownUndatedKop,invalidOrderCount:overview.invalidOrderCount,confirmedRevenueKop:null,confirmedDebtKop:null,profitKop:null};
+}
+
+export function trainingPayrollMonth(raw,actor,month,asOf){
+ if(typeof month!=='string'||!/^\d{4}-\d{2}$/.test(month)||!date(month+'-01')||!date(asOf))throw Error('Проверьте расчётный месяц');
+ const [year,m]=month.split('-').map(Number);
+ if(year<1000||year>=9999)throw Error('Месяц вне диапазона');
+ const next=m===12?String(year+1)+'-01':String(year)+'-'+String(m+1).padStart(2,'0');
+ const advanceDate=month+'-25',finalDate=next+'-10';
+ const ledger=restoreTrainingSettlement(raw,actor),rows=ledger.accruals.filter(a=>a.costGroup==='wages'&&financeBusinessDate(a.acceptedAt).slice(0,7)===month&&financeBusinessDate(a.acceptedAt)<=asOf);
+ const groups=new Map(),lookup=new Map();
+ for(const a of rows){
+  if(!groups.has(a.payeeId))groups.set(a.payeeId,{payeeId:a.payeeId,knownAccruedKop:0,unknownCount:0,paidForMonthKop:0,paidInWorkMonthKop:0,paidAfterWorkMonthKop:0});
+  const g=groups.get(a.payeeId);lookup.set(settlementKey(a),g);
+  if(a.amountKop===null)g.unknownCount++;else g.knownAccruedKop=sum(g.knownAccruedKop,a.amountKop);
+ }
+ let cashPaidInMonthKop=0;
+ const wages=new Set(ledger.accruals.filter(a=>a.costGroup==='wages').map(settlementKey));
+ for(const p of ledger.payments){
+  const day=financeBusinessDate(p.paidAt);
+  if(day>asOf||!wages.has(settlementKey(p)))continue;
+  if(day.slice(0,7)===month)cashPaidInMonthKop=sum(cashPaidInMonthKop,p.amountKop);
+  const g=lookup.get(settlementKey(p));if(!g)continue;
+  g.paidForMonthKop=sum(g.paidForMonthKop,p.amountKop);
+  if(day.slice(0,7)===month)g.paidInWorkMonthKop=sum(g.paidInWorkMonthKop,p.amountKop);
+  else g.paidAfterWorkMonthKop=sum(g.paidAfterWorkMonthKop,p.amountKop);
+ }
+ const payees=[...groups.values()].map(g=>({...g,totalAccruedKop:g.unknownCount?null:g.knownAccruedKop,remainingKop:g.unknownCount?null:g.knownAccruedKop-g.paidForMonthKop,advancePlanKop:null,finalPlanKop:null}));
+ return {trainingOnly:true,canAffectRealFinance:false,month,asOf,advanceDate,finalDate,advancePlanKop:null,finalPlanKop:null,monthClosed:false,payees,knownAccruedKop:payees.reduce((n,g)=>sum(n,g.knownAccruedKop),0),paidForMonthKop:payees.reduce((n,g)=>sum(n,g.paidForMonthKop),0),cashPaidInMonthKop,unknownCount:payees.reduce((n,g)=>sum(n,g.unknownCount),0),contractorExcluded:true};
+}

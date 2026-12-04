@@ -3617,3 +3617,28 @@ test('owner finance overview sums known draft amounts without declaring revenue 
  expect(data.unavailable).toMatchObject({status:'unavailable',orderCount:null,knownPlanKop:null});
  expect(data.tampered).toMatchObject({status:'partial',knownPlanKop:null,invalidOrderCount:1});expect(data.denied).toBe(3);
 });
+
+
+test('finance period and payroll month separate work month from payment month',async({page})=>{
+ await login(page,'admin');
+ const data=await page.evaluate(async()=>{
+  const {draftFinanceQueue,draftFinanceByPeriod,newTrainingSettlement,mergeTrainingAccruals,postTrainingSettlementPayment,trainingPayrollMonth}=await import('./v2-finance-training.js');
+  const actor={role:'owner',id:'owner-demo'},today='2027-01-11';
+  const p=(id,amountKop,dueDate)=>({id,label:id,amountKop,dueDate});
+  const q=draftFinanceQueue([{id:'order',configurationRevision:1,finance:{plannedPayments:[p('dec',10000,'2026-12-31'),p('jan',20000,'2027-01-01'),p('future',30000,'2027-02-01'),p('unknown',null,'2027-01-15'),p('undated',40000,null)]}}],actor,today);
+  const period=draftFinanceByPeriod(q,actor,today,{from:'2026-12-01',to:'2027-01-31'});
+  let s=newTrainingSettlement();
+  const a=(operationId,payeeId,costGroup,acceptedAt,amountKop)=>({trainingOnly:true,instanceId:'route',operationId,payeeId,targetId:'order',costGroup,costTarget:'product',acceptedAt,tariffRevision:'training',amountKop});
+  const w=a('w','training-master','wages','2026-12-24T10:00:00.000Z',100000),j=a('j','training-master','wages','2026-12-31T20:00:00.000Z',50000),c=a('c','training-contractor','installation','2026-12-24T10:00:00.000Z',30000);
+  s=mergeTrainingAccruals(s,[w,j,c],actor);
+  const pay=(id,a,paidAt,amountKop)=>{s=postTrainingSettlementPayment(s,{expectedRevision:s.revision,payment:{trainingOnly:true,id,instanceId:a.instanceId,operationId:a.operationId,payeeId:a.payeeId,paidAt,amountKop}},actor)};
+  pay('adv',w,'2026-12-25T10:00:00.000Z',40000);pay('final',w,'2027-01-10T10:00:00.000Z',60000);pay('contract',c,'2027-01-10T10:00:00.000Z',30000);
+  return {period,dec:trainingPayrollMonth(s,actor,'2026-12',today),jan:trainingPayrollMonth(s,actor,'2027-01',today),past:trainingPayrollMonth(s,actor,'2026-12','2026-12-31'),future:trainingPayrollMonth(s,actor,'2027-02',today)};
+ });
+ expect(data.period).toMatchObject({knownPlanKop:30000,unknownAmountCount:1,undatedKnownKop:40000,confirmedRevenueKop:null,profitKop:null});
+ expect(data.period.months.map(m=>m.month)).toEqual(['2026-12','2027-01']);
+ expect(data.dec).toMatchObject({advanceDate:'2026-12-25',finalDate:'2027-01-10',knownAccruedKop:100000,paidForMonthKop:100000,cashPaidInMonthKop:40000,advancePlanKop:null,finalPlanKop:null});
+ expect(data.jan).toMatchObject({knownAccruedKop:50000,paidForMonthKop:0,cashPaidInMonthKop:60000});
+ expect(data.past.payees[0].remainingKop).toBe(60000);expect(data.dec.payees[0].remainingKop).toBe(0);
+ expect(data.dec.payees).toHaveLength(1);expect(data.future.finalDate).toBe('2027-03-10');
+});
