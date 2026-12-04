@@ -6,7 +6,7 @@ const actions={receipt:'Поступление',expense:'Расход',refund:'�
 const categories={materials:'Материалы',wages:'Зарплата',processing:'Обработка',overhead:'Накладные',installation:'Монтаж',delivery:'Доставка',other:'Прочее'};
 const methods={cash:'Наличные',bank:'Банк',card:'Карта'};
 const amount=v=>{const s=v.trim().replace(',','.');if(!/^\d+(\.\d{1,2})?$/.test(s))throw Error('Введите сумму в рублях');const [w,f='']=s.split('.'),n=Number(w)*100+Number(f.padEnd(2,'0'));if(!Number.isSafeInteger(n)||n<=0)throw Error('Проверьте сумму');return n};
-export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrder,initialTab='delivery'}){
+export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrder,openSheetPurchase,initialTab='delivery'}){
  if(actor?.role!=='owner')throw Error('Раздел недоступен');
  const add=(p,t,s)=>{const e=document.createElement(t);if(s!==undefined)e.textContent=s;p.append(e);return e};
  const button=(p,s,key,fn)=>{const e=add(p,'button',s);e.type='button';e.className='kd-v2-action';e.dataset[key]='';e.onclick=fn;return e};
@@ -210,6 +210,21 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
   try{const saved=await store.loadEconomics();if(!dialog.isConnected||t!==epoch)return;economics=saved;busy=false;render();status.textContent=''}
   catch(e){if(dialog.isConnected&&t===epoch){busy=false;status.textContent=e.message;button(body,'Повторить','financeRetry',loadEconomics)}}
  }
+ function renderEconomicsAmounts(c,p,archived=false){
+   const table=add(c,'table'),header=add(table,'tr');
+   for(const name of ['Статья','План','Факт'])add(header,'th',name);
+   for(const [key,label] of [['revenue','Выручка'],...Object.entries(categories),['cost','Себестоимость'],['result','Результат до налогов']]){
+    const row=add(table,'tr');if(!archived)row.dataset.linkedEconomicsRow=key;
+    add(row,'th',label);
+    for(const period of ['planned','actual']){
+     const value=Object.hasOwn(categories,key)?p[period].costs[key]:p[period][key];
+     const cell=add(row,'td',money(value));if(!archived)cell.dataset.linkedEconomicsPeriod=period;
+    }
+   }
+   if(!archived)add(c,'p','Отклонение себестоимости: '+money(p.varianceCostKop)).dataset.linkedEconomicsVariance='';
+   add(c,'p','Закуплено листов на: '+money(p.knownSheetPurchaseKop)+' · Отнесено на изделие: '+money(p.usedSheetCostKop));
+   add(c,'p','Принятые начисления: '+money(p.knownWagesKop)+' · Монтаж: '+money(p.knownInstallationKop));
+ }
  function renderEconomics(){
   add(body,'h3','Экономика заказа · учебный пример');
   add(body,'p','Не реальные тарифы или прибыль. Связь создаётся только между учебной закупкой профнастила и текущим учебным маршрутом с подрядчиком.').className='kd-v2-note';
@@ -229,7 +244,14 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
    sourceCard(d,record.source,record.link);
    add(d,'p',record.sheetUse?'Ранее подтверждённое использование: '+record.sheetUse.usedQuantity+' шт.; партии: '+record.sheetUse.batchIds.join(', '):'Использование листов не подтверждалось.');
    for(const [k,l] of [['revenue','Выручка'],['otherMaterials','Прочие материалы'],['processing','Обработка'],['overhead','Накладные'],['delivery','Доставка'],['other','Прочее']])add(d,'p',l+': '+money(record.actualInputs[k]??null));
-   add(d,'small','Архив исходных данных; не включается в текущую себестоимость. Итог прежней версии не пересчитывается по новым источникам.');
+   const snapshot=record.snapshot;
+   if(snapshot?.version===1){
+    const archived=add(d,'section');archived.dataset.economicsSnapshot='';
+    const savedAt=new Date(snapshot.savedAt);
+    add(archived,'h5','Последнее подтверждённое сохранение · '+new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Moscow'}).format(savedAt)+' МСК');
+    renderEconomicsAmounts(archived,snapshot,true);
+   }else add(d,'p','Исторические суммы не определены: подтверждённый снимок отсутствует.').dataset.economicsSnapshotMissing='';
+   add(d,'small','Архив исключён из текущих итогов.');
   };
   if(v.status==='stale'){
    add(body,'p','Связанный маршрут или комплектация изменились. Старая карточка сохранена; новая привязка требует сверки.').dataset.economicsLinkStale='';
@@ -242,6 +264,7 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
      commit(()=>store.saveEconomics({action:'relink',expected:v.versions,confirmRelink:true}),'economics');
     }).classList.add('primary');
     else add(c,'p','Сначала сверка текущей комплектации на складе.');
+    if(openSheetPurchase&&!v.canRelink)button(c,'Открыть закупку УЧ-001','linkedEconomicsPurchase',()=>openSheetPurchase(loadEconomics));
    }else add(body,'p','Для новой привязки нужны учебная закупка и маршрут с подрядчиком.');
   }
   if(v.history?.length){const h=add(body,'details');h.dataset.economicsLinkHistory='';add(h,'summary','История связей · '+v.history.length);for(const previous of v.history.slice().reverse())oldCard(h,previous);}
@@ -249,19 +272,7 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
   if(p){
    const c=add(body,'section');c.className='kd-v2-card';c.dataset.linkedEconomics='';
    add(c,'h4','УЧ-001 · Учебный объект 1');
-   const table=add(c,'table'),header=add(table,'tr');
-   for(const name of ['Статья','План','Факт'])add(header,'th',name);
-   for(const [key,label] of [['revenue','Выручка'],...Object.entries(categories),['cost','Себестоимость'],['result','Результат до налогов']]){
-    const row=add(table,'tr');row.dataset.linkedEconomicsRow=key;
-    add(row,'th',label);
-    for(const period of ['planned','actual']){
-     const value=Object.hasOwn(categories,key)?p[period].costs[key]:p[period][key];
-     const cell=add(row,'td',money(value));cell.dataset.linkedEconomicsPeriod=period;
-    }
-   }
-   add(c,'p','Отклонение себестоимости: '+money(p.varianceCostKop)).dataset.linkedEconomicsVariance='';
-   add(c,'p','Закуплено листов на: '+money(p.knownSheetPurchaseKop)+' · Отнесено на изделие: '+money(p.usedSheetCostKop));
-   add(c,'p','Принятые начисления: '+money(p.knownWagesKop)+' · Монтаж: '+money(p.knownInstallationKop));
+   renderEconomicsAmounts(c,p);
    if(!p.actual.complete)add(c,'p','Фактический результат не определён: не все расходы или выручка подтверждены.').dataset.linkedEconomicsMissing='';
   }
   if(['linked','unlinked'].includes(v.status)){
@@ -272,7 +283,31 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
     const n=v.actualInputs[key];const i=field(form,label+', ₽','linkedEconomicsInput','text',n===null?'':String(n/100));i.inputMode='decimal';i.dataset.linkedEconomicsInput=key;fields[key]=i;
    }
    const l=add(form,'label'),use=add(l,'input');use.type='checkbox';use.checked=v.confirmedUse;use.disabled=!v.canConfirmUse;use.dataset.linkedEconomicsUse='';use.onchange=()=>{dirty=true};add(l,'span',' Все полученные листы использованы в этом изделии');
-   if(!v.canConfirmUse)add(form,'small','Подтверждение использования доступно после полного получения и сверки.');
+   if(!v.canConfirmUse&&v.sheetProgress){
+    const {received,required,reviewed}=v.sheetProgress;
+    const message=reviewed?'Получено '+received+' из '+required+' листов, не хватает '+(required-received)+'.':'Сверьте текущую комплектацию УЧ-001 на складе.';
+    add(form,'p',message).dataset.linkedEconomicsSheetWarning='';
+    if(openSheetPurchase)button(form,'Открыть закупку УЧ-001','linkedEconomicsPurchase',()=>openSheetPurchase(async()=>{
+     if(!dialog.open)return;
+     // Keep the draft in the underlying dialog while procurement is open.
+     const draft=Object.fromEntries(Object.entries(fields).map(([k,i])=>[k,i.value]));
+     const wasDirty=dirty;
+     try{
+      const latest=await store.loadEconomics();
+      if(!dialog.open||economics!==v||busy)return;
+      if(latest.status!==v.status||Object.keys(v.versions).some(k=>k!=='sheetRevision'&&latest.versions[k]!==v.versions[k])){
+       status.textContent='Связь или другие источники изменились. Обновите экономику перед сохранением.';
+       return;
+      }
+      economics=latest;render();
+      const nextForm=body.querySelector('[data-linked-economics-save]').closest('details');
+      nextForm.open=true;
+      for(const [key,value] of Object.entries(draft))nextForm.querySelector('[data-linked-economics-input="'+key+'"]').value=value;
+      dirty=wasDirty;
+      status.textContent='';
+     }catch(e){if(dialog.open)status.textContent=e.message}
+    }));
+   }
    button(form,p?'Сохранить данные':'Связать и сохранить','linkedEconomicsSave',()=>{
     try{
      if(!p&&!confirm('Связать текущую учебную закупку и производственный маршрут с одним учебным заказом?'))return;

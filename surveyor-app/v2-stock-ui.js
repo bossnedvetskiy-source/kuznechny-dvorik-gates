@@ -4,13 +4,13 @@ import {preliminarySheetProcurement} from './v2-material-quantities.js';
 import {PRODUCT_TYPES} from './v2-product-editor.js';
 const actions={count:'Инвентаризация',plan:'Запланировать закупку',receive:'Принять поставку',reserve:'Создать резерв',release:'Снять резерв',issue:'Выдать в цех',return:'Вернуть на склад'};
 const quantity=(n,unit)=>n===null?'Не определено':new Intl.NumberFormat('ru-RU',{maximumFractionDigits:6}).format(n)+' '+unit;
-export function mountStockBoard(dialog,{store,orderStore,actor,openOrder}){
+export function mountStockBoard(dialog,{store,orderStore,actor,openOrder,initialTab='demand'}){
  if(actor?.role!=='owner')throw Error('Склад недоступен');
  const add=(p,t,s)=>{const e=document.createElement(t);if(s!==undefined)e.textContent=s;p.append(e);return e};
  const button=(p,s,key,fn)=>{const e=add(p,'button',s);e.type='button';e.className='kd-v2-action';e.dataset[key]='';e.onclick=fn;return e};
  const root=add(dialog,'div');root.className='sheet kd-v2-sales';root.dataset.stockBoard='';
  const head=add(root,'header');head.className='sheet-head';add(head,'h2','Склад и закупки');
- let state=null,inputs=null,sheetTraining=null,demand=[],orders=[],sheetOrders=null,sheetQuery='',sheetFilter='all',busy=false,epoch=0,identities=new Map(),materialId=TRAINING_MATERIALS[0].id,tab='demand';
+ let state=null,inputs=null,sheetTraining=null,demand=[],orders=[],sheetOrders=null,sheetQuery='',sheetFilter='all',busy=false,epoch=0,identities=new Map(),materialId=TRAINING_MATERIALS[0].id,tab=initialTab;
  const close=()=>{if(!busy)dialog.close()};
  button(head,'Закрыть','stockClose',close);dialog.addEventListener('cancel',e=>{e.preventDefault();close()});
  add(root,'p','DEV · предварительная потребность и отдельный учебный склад. Реальные остатки и движения не подтверждены.').className='kd-v2-note';

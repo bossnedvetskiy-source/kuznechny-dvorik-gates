@@ -3558,18 +3558,27 @@ test('linked synthetic order economics separates consumption, accruals and payme
 
 
 test('owner linked economics reads existing training sources and refreshes offline without double counting',async({page,context})=>{
+ await page.setViewportSize({width:320,height:740});
  await login(page,'admin');
- await page.evaluate(async()=>{
+ await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller))).toBe(true);
+ const dbName=await page.evaluate(async()=>{
   const {createTrainingStockStore}=await import('./v2-stock-store.js'),{createTrainingStore}=await import('./v2-production-store.js'),{createTrainingFinanceStore}=await import('./v2-finance-store.js'),{mountFinanceDeliveryBoard}=await import('./v2-finance-ui.js'),{TRAINING_ACTORS:a}=await import('./v2-production-training.js');
   const db=await new Promise((ok,err)=>{const r=indexedDB.open('kd-linked-economics-'+crypto.randomUUID(),1);r.onupgradeneeded=()=>r.result.createObjectStore('meta',{keyPath:'key'});r.onsuccess=()=>ok(r.result);r.onerror=()=>err(r.error)});
   const actor={role:'owner',id:'owner-demo'},now='2026-12-04T05:30:00.000Z',stock=createTrainingStockStore(db,actor,()=>true),production=createTrainingStore(db,actor,()=>true),finance=createTrainingFinanceStore(db,actor,()=>true);
+  const {mountStockBoard}=await import('./v2-stock-ui.js');
+  const orderStore={list:async()=>[]};
   let sheets=await stock.loadSheetTraining();
-  async function step(id,action,fields={}){sheets=await stock.saveSheetTraining({instanceId:sheets.instanceId,expectedRevision:sheets.revision,event:{id,lineId:'training-profile',action,configurationRevision:1,...fields}})}
+  async function step(id,action,fields={}){sheets=await stock.saveSheetTraining({instanceId:sheets.instanceId,expectedRevision:sheets.revision,event:{id,lineId:'training-profile',action,configurationRevision:sheets.rows[0].configurationRevision,...fields}})}
   await step('estimate','estimate',{unitKop:55000});await step('review','review');await step('batch','order',{quantity:12});await step('invoice','actualCost',{batchId:'batch',totalKop:696000,reason:'Учебный счёт'});await step('receive','receive',{quantity:12});
   let route=await production.create('filledContractor',now);
   for(const task of route.tasks){const assignee=task.role==='swing'?a.master.id:a[task.role].id;for(const action of ['assign','start','complete','accept'])route=await production.transition({instanceId:route.instanceId,expectedRevision:route.revision,taskId:task.id,actor:a.owner,action,now,...(action==='assign'?{assignee,dueDate:null}:{})})}
   window.trainingEconomicsTest={finance,stock,production,route,actor,db,step,now};
-  const dialog=document.createElement('dialog');document.body.append(dialog);mountFinanceDeliveryBoard(dialog,{store:finance,orderStore:{list:async()=>[]},actor,initialTab:'economics'});dialog.showModal();
+  const dialog=document.createElement('dialog');dialog.className='kd-v2-sales-dialog';document.body.append(dialog);mountFinanceDeliveryBoard(dialog,{store:finance,orderStore,actor,initialTab:'economics',openSheetPurchase:onClose=>{
+   const purchase=document.createElement('dialog');purchase.className='kd-v2-sales-dialog';document.body.append(purchase);
+   mountStockBoard(purchase,{store:stock,orderStore,actor,initialTab:'sheetTraining'});
+   purchase.addEventListener('close',onClose,{once:true});purchase.showModal();
+  }});dialog.showModal();
+  return db.name;
  });
  const board=page.locator('[data-finance-board]'),metric=k=>board.locator('[data-linked-economics-row="'+k+'"] [data-linked-economics-period="actual"]');
  const rub=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n);
@@ -3587,18 +3596,37 @@ test('owner linked economics reads existing training sources and refreshes offli
    let rejected=false;try{await t.finance.saveEconomics({expected:old.versions,actualInputs:old.actualInputs,confirmUse:true})}catch{rejected=true}
    const fresh=await t.finance.loadEconomics();
    const {createTrainingFinanceStore}=await import('./v2-finance-store.js');
+   let workerDenied=false;try{createTrainingFinanceStore(t.db,{id:'worker',role:'welder'},()=>true)}catch{workerDenied=true}
+   await t.step('revise','revise',{configurationRevision:2});
    const other=await createTrainingFinanceStore(t.db,{id:'other-owner',role:'owner'},()=>true).loadEconomics();
    await t.production.reset(t.route.instanceId,t.route.revision,'filledContractor',t.now);
-   return {rejected,cost:fresh.projection.actual.cost,other:other.status,stale:(await t.finance.loadEconomics()).status};
+   return {rejected,workerDenied,cost:fresh.projection.actual.cost,other:other.status,stale:(await t.finance.loadEconomics()).status};
   });
-  expect(result).toEqual({rejected:true,cost:2269300,other:'missingSources',stale:'stale'});
+  expect(result).toEqual({rejected:true,workerDenied:true,cost:2269300,other:'missingSources',stale:'stale'});
   await board.locator('[data-linked-economics-refresh]').click();await expect(board.locator('[data-economics-link-stale]')).toBeVisible();await expect(metric('cost')).toHaveCount(0);
   await expect(board.locator('[data-economics-previous-link]')).toHaveCount(1);
+  await board.locator('[data-economics-previous-link] > summary').click();
+  const snapshot=board.locator('[data-economics-snapshot]');
+  await expect(snapshot).toContainText('Последнее подтверждённое сохранение');
+  await expect(snapshot).toContainText(rub(22813));
+  await expect(snapshot).toContainText(rub(6960));
+  await expect(snapshot).not.toContainText(rub(22693));
+  await expect(snapshot).toContainText(rub(0));
+  expect(await snapshot.evaluate(el=>el.closest('dialog').scrollWidth<=el.closest('dialog').clientWidth)).toBe(true);
+  await expect(board).toContainText('Сначала сверка текущей комплектации на складе.');
+  await expect(board.locator('[data-linked-economics-sheet-warning]')).toHaveCount(0);
+  await board.locator('[data-linked-economics-purchase]').click();
+  const stock=page.locator('[data-stock-board]'),profile=stock.locator('[data-sheet-training-line="training-profile"]');
+  await profile.locator('[data-sheet-training-review]').click();
+  await stock.locator('[data-stock-close]').click();
+  await expect(board.locator('[data-linked-economics-relink]')).toBeVisible();
   const old=await page.evaluate(async()=>{
    const t=window.trainingEconomicsTest,v=await t.finance.loadEconomics(),ledger=await t.finance.loadSettlement(),sheets=await t.stock.loadSheetTraining();
    let denied=0;for(const input of [{action:'relink',expected:v.versions,confirmRelink:false},{action:'relink',expected:{...v.versions,routeRevision:-1},confirmRelink:true},{action:'relink',expected:v.versions,confirmRelink:true,confirmUse:true}])try{await t.finance.saveEconomics(input)}catch{denied++}
    return {denied,ledgerRevision:ledger.revision,sheetRevision:sheets.revision,previous:v.previousLink};
   });
+  expect(old.previous.snapshot).toMatchObject({version:1,versions:{linkRevision:old.previous.revision,sheetRevision:5},actual:{cost:2281300,costs:{processing:0}},knownSheetPurchaseKop:696000,usedSheetCostKop:696000,knownWagesKop:166500,knownInstallationKop:88800});
+  expect(Date.parse(old.previous.snapshot.savedAt)).toBeGreaterThan(0);
   expect(old.denied).toBe(3);expect(old.previous.actualInputs.revenue).toBe(5600000);expect(old.previous.sheetUse.batchIds).toEqual(['batch']);
   page.once('dialog',d=>d.dismiss());await board.locator('[data-linked-economics-relink]').click();await expect(board.locator('[data-economics-link-stale]')).toBeVisible();
   page.once('dialog',d=>d.accept());await board.locator('[data-linked-economics-relink]').click();
@@ -3614,7 +3642,55 @@ test('owner linked economics reads existing training sources and refreshes offli
   expect(next.v.history[0].link).toEqual(old.previous.link);expect(next.v.history[0].actualInputs).toEqual(old.previous.actualInputs);expect(next.v.history[0].sheetUse).toEqual(old.previous.sheetUse);
   expect(next.v.history[0].link.routeInstanceId).not.toBe(next.v.source.routeInstanceId);
   expect(Object.values(next.v.actualInputs).every(x=>x===null)).toBe(true);expect(next.v.confirmedUse).toBe(false);expect(next.v.projection.usedSheetCostKop).toBeNull();expect(next.v.projection.knownWagesKop).toBe(0);
+  expect(next.v.history[0].snapshot).toEqual(old.previous.snapshot);
   expect(next.ledgerRevision).toBe(old.ledgerRevision);expect(next.sheetRevision).toBe(old.sheetRevision);
+  await board.getByText('Уточнить фактические данные',{exact:true}).click();
+  await expect(board.locator('[data-linked-economics-sheet-warning]')).toHaveText('Получено 12 из 14 листов, не хватает 2.');
+  await expect(board.locator('[data-linked-economics-use]')).toBeDisabled();
+  await board.locator('[data-linked-economics-input="revenue"]').fill('56000');
+  await board.locator('[data-linked-economics-purchase]').click();
+  await profile.locator('[data-sheet-training-order]').click();
+  await expect(stock.locator('[data-stock-status]')).toHaveText('Сохранено');
+  await profile.locator('[data-sheet-training-receive]').click();
+  await expect(profile.locator('[data-sheet-training-counts]')).toContainText('получено 14');
+  await stock.locator('[data-stock-close]').click();
+  await expect(board.locator('[data-linked-economics-sheet-warning]')).toHaveCount(0);
+  await expect(board.locator('[data-linked-economics-use]')).toBeEnabled();
+  await expect(board.locator('[data-linked-economics-input="revenue"]')).toHaveValue('56000');
+  await board.locator('[data-linked-economics-save]').click();
+  await expect(metric('cost')).toHaveText('Не определено');
+
+  // A pre-upgrade history entry has saved inputs but no monetary snapshot.
+  await page.evaluate(async()=>{
+   const {db,actor}=window.trainingEconomicsTest;
+   await new Promise((ok,err)=>{
+    const tx=db.transaction('meta','readwrite'),meta=tx.objectStore('meta'),read=meta.get('kd-v2-training-economics:'+actor.id);
+    tx.oncomplete=ok;tx.onabort=()=>err(tx.error);
+    read.onsuccess=()=>{
+     const row=read.result,{snapshot,...legacy}=row.value.history[0];
+     if(row.value.snapshot?.actual.cost!==null){tx.abort();return}
+     row.value.history.push({...legacy,revision:0});meta.put(row);
+    };
+   });
+   db.close();
+  });
+  await page.reload();
+  await expect(page.locator('#v2HomeScreen')).toBeVisible();
+  await page.evaluate(async name=>{
+   const db=await new Promise((ok,err)=>{const r=indexedDB.open(name);r.onsuccess=()=>ok(r.result);r.onerror=()=>err(r.error)});
+   const {createTrainingFinanceStore}=await import('./v2-finance-store.js'),{mountFinanceDeliveryBoard}=await import('./v2-finance-ui.js');
+   const actor={role:'owner',id:'owner-demo'},dialog=document.createElement('dialog');
+   dialog.className='kd-v2-sales-dialog';document.body.append(dialog);mountFinanceDeliveryBoard(dialog,{store:createTrainingFinanceStore(db,actor,()=>true),orderStore:{list:async()=>[]},actor,initialTab:'economics'});dialog.showModal();
+  },dbName);
+  await board.locator('[data-economics-link-history] > summary').click();
+  const history=board.locator('[data-economics-previous-link]');
+  await expect(history).toHaveCount(2);
+  for(const entry of await history.all())await entry.locator('summary').click();
+  await expect(board.locator('[data-economics-snapshot-missing]')).toContainText('Исторические суммы не определены');
+  await expect(board.locator('[data-economics-snapshot]')).toContainText(rub(22813));
+  await expect(board.locator('[data-economics-snapshot]')).not.toContainText(rub(22693));
+  await expect(metric('revenue')).toHaveText(rub(56000));
+  await expect(metric('cost')).toHaveText('Не определено');
  }finally{await context.setOffline(false)}
 });
 

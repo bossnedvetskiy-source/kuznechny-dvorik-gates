@@ -32,7 +32,7 @@ export function createTrainingFinanceStore(db,actor,isActive){
   });
  }
  // Read a consistent snapshot of existing owner-scoped training sources.
- // Only the explicit link and manual scenario inputs are written here.
+ // Only explicit saves write the link, manual inputs and confirmed snapshot.
  function economics(input=null){
   return new Promise((resolve,reject)=>{
    let tx,result,problem;
@@ -61,6 +61,10 @@ export function createTrainingFinanceStore(db,actor,isActive){
      // purchase, payroll entry or consumption movement. Old facts stay read-only.
      const source=sourceReady?{orderNumber:row.orderNumber,address:row.address,sheetInstanceId:sheets.instanceId,routeInstanceId:route.instanceId,configurationRevision:row.configurationRevision,spec:{...row.spec},batchIds:row.batches.map(b=>b.id),sheetStatus:row.status}:null;
      const canRelink=Boolean(old&&!linked&&sourceReady&&row.reviewedRevision===row.configurationRevision);
+     const sheetProgress=sourceReady?{
+      received:row.received,required:row.spec.quantity,
+      reviewed:row.reviewedRevision===row.configurationRevision
+     }:null;
      let record=old??null;
      if(input){
       if(!input.expected||Object.keys(versions).some(k=>input.expected[k]!==versions[k]))throw Error('Источники изменились. Обновите данные');
@@ -69,25 +73,29 @@ export function createTrainingFinanceStore(db,actor,isActive){
        const {history:previousHistory=[],...previous}=old;
        const link={trainingOnly:true,orderId:'training-economics-order',sheetLineId:'training-profile',sheetInstanceId:sheets.instanceId,routeInstanceId:route.instanceId,configurationRevision:row.configurationRevision};
        record={version:1,revision:versions.linkRevision+1,link,actualInputs:{...initial},sheetUse:null,source,history:[...previousHistory,previous]};
-       // No old inputs or material usage are carried to a replacement.
-       trainingOrderEconomics({link,sheets,route,settlement:ledger,sheetUse:null,planned,actualInputs:record.actualInputs},actor);
-       const put=meta.put({key:linkKey,value:record});put.onsuccess=guard(()=>{});
-       versions.linkRevision=record.revision;
       }else{
       if(input.action!==undefined||!sourceReady||old&&!linked)throw Error('Связь источников недоступна или устарела');
       if(!input.actualInputs||Object.keys(input.actualInputs).length!==allowed.length||Object.keys(input.actualInputs).some(k=>!allowed.includes(k))||Object.values(input.actualInputs).some(v=>v!==null&&(!Number.isSafeInteger(v)||v<0))||typeof input.confirmUse!=='boolean')throw Error('Проверьте суммы учебного заказа');
       const link=old?.link??{trainingOnly:true,orderId:'training-economics-order',sheetLineId:'training-profile',sheetInstanceId:sheets.instanceId,routeInstanceId:route.instanceId,configurationRevision:row.configurationRevision};
       const use=input.confirmUse?{trainingOnly:true,configurationRevision:row.configurationRevision,batchIds:row.batches.map(b=>b.id),usedQuantity:row.spec.quantity}:null;
       record={version:1,revision:versions.linkRevision+1,link,actualInputs:{...input.actualInputs},sheetUse:use,source,history:old?.history??[]};
-      // Validate before writing; no financial journal or source is modified.
-      trainingOrderEconomics({link,sheets,route,settlement:ledger,sheetUse:use,planned,actualInputs:record.actualInputs},actor);
-      const put=meta.put({key:linkKey,value:record});put.onsuccess=guard(()=>{});
-      versions.linkRevision=record.revision;
       }
      }
      const active=Boolean(record&&(input||linked));
      const projection=active?trainingOrderEconomics({link:record.link,sheets,route,settlement:ledger,sheetUse:record.sheetUse,planned,actualInputs:record.actualInputs},actor):null;
-     result={trainingOnly:true,status:active?'linked':record?'stale':sourceReady?'unlinked':'missingSources',versions,planned,actualInputs:record?.actualInputs??initial,confirmedUse:Boolean(record?.sheetUse),canConfirmUse:sourceReady&&row.status==='received',sheetPurchaseKop:sourceReady?row.knownActualKop:null,projection,source,canRelink:!input&&canRelink,previousLink:record&&!active?{link:record.link,revision:record.revision,source:record.source??null,actualInputs:record.actualInputs,sheetUse:record.sheetUse}:null,history:record?.history??[]};
+     if(input){
+      // Capture the validated projection in the same transaction as the inputs.
+      // A replacement link starts without a confirmed monetary snapshot.
+      if(input.action!=='relink'){
+       const {planned,actual,knownSheetPurchaseKop,usedSheetCostKop,knownWagesKop,knownInstallationKop}=projection;
+       record.snapshot={version:1,savedAt:new Date().toISOString(),versions:{...versions,linkRevision:record.revision},
+        planned,actual,knownSheetPurchaseKop,usedSheetCostKop,knownWagesKop,knownInstallationKop};
+      }
+      const put=meta.put({key:linkKey,value:record});put.onsuccess=guard(()=>{});
+      versions.linkRevision=record.revision;
+     }
+     const {history=[],...previous}=record??{};
+     result={trainingOnly:true,status:active?'linked':record?'stale':sourceReady?'unlinked':'missingSources',versions,planned,actualInputs:record?.actualInputs??initial,confirmedUse:Boolean(record?.sheetUse),canConfirmUse:sourceReady&&row.status==='received',sheetProgress,sheetPurchaseKop:sourceReady?row.knownActualKop:null,projection,source,canRelink:!input&&canRelink,previousLink:record&&!active?previous:null,history};
     };
     keys.forEach((key,i)=>{const req=meta.get(key);req.onsuccess=guard(()=>{records[i]=req.result?.value??null;if(!--waiting)finish()})});
    }catch(e){fail(e)}
