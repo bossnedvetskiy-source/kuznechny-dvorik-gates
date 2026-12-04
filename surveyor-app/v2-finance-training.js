@@ -189,3 +189,34 @@ export function trainingPersonalSettlement(raw,owner,trainingActor){
  const personalPaymentFields=['id','instanceId','operationId','paidAt','amountKop'];
  return {trainingOnly:true,canAffectRealFinance:false,rows:s.rows.map(r=>pickFields(r,personalFields)),payments:payments.map(p=>pickFields(p,personalPaymentFields)),totalAccruedKop:s.totalAccruedKop,paidKop:s.paidKop,totalRemainingKop:s.totalRemainingKop,unknownCount:s.unknownCount};
 }
+
+
+// Read-only draft payment coverage, never recognized revenue, cash or receivables.
+export function draftFinanceOverview(queue,actor,today){
+ if(actor?.role!=='owner'||typeof actor.id!=='string'||!actor.id)throw Error('Раздел недоступен');
+ if(!date(today))throw Error('Проверьте дату');
+ const unavailable={status:'unavailable',orderCount:null,ordersWithoutPlan:null,ordersWithMissingAmounts:null,ordersWithMissingDates:null,ordersToReview:null,knownPlanKop:null,knownTodayKop:null,knownPastPlanKop:null,knownFutureKop:null,knownUndatedKop:null,unknownAmountCount:null,invalidOrderCount:null,rows:[],confirmedRevenueKop:null,confirmedDebtKop:null,actualCostKop:null,profitKop:null};
+ if(!Array.isArray(queue))return unavailable;
+ const ids=new Set(),rows=[];
+ let known=0,knownCount=0,unknown=0,invalid=0;
+ const sums={today:0,pastPlanDate:0,planned:0,unscheduled:0},counts={today:0,pastPlanDate:0,planned:0,unscheduled:0};
+ for(const r of queue){
+  if(!id(r?.orderId)||ids.has(r.orderId)||!Number.isSafeInteger(r.configurationRevision)||r.configurationRevision<1||r.status!=='draft'||r.canPostPayment!==false||['approvedTotalKop','actualPaidKop','debtKop','overdueKop','profitKop'].some(k=>r[k]!==null))throw Error('Некорректный финансовый источник');
+  ids.add(r.orderId);
+  let payments,plan;
+  if(r.error){invalid++;rows.push({orderId:r.orderId,status:'invalid',paymentCount:null,missingAmounts:null,missingDates:null,knownPlanKop:null,needsReview:true});continue}
+  try{
+   if(!Array.isArray(r.plannedPayments))throw Error('Нет графика');
+   payments=r.plannedPayments;
+   plan=normalizePaymentPlan(payments.map(({scheduleState,...p})=>p));
+   if(plan.knownSubtotalKop!==r.knownPlanSubtotalKop||payments.some(p=>p.scheduleState!==(p.dueDate===null?'unscheduled':p.dueDate<today?'pastPlanDate':p.dueDate===today?'today':'planned')))throw Error('График изменился');
+  }catch{invalid++;rows.push({orderId:r.orderId,status:'invalid',paymentCount:null,missingAmounts:null,missingDates:null,knownPlanKop:null,needsReview:true});continue}
+  const missingAmounts=payments.filter(p=>p.amountKop===null).length,missingDates=payments.filter(p=>p.dueDate===null).length;
+  for(const p of payments){
+   if(p.amountKop===null){unknown++;continue}
+   known=sum(known,p.amountKop);knownCount++;sums[p.scheduleState]=sum(sums[p.scheduleState],p.amountKop);counts[p.scheduleState]++;
+  }
+  rows.push({orderId:r.orderId,status:payments.length?'draftPlan':'noPlan',paymentCount:payments.length,missingAmounts,missingDates,knownPlanKop:plan.knownSubtotalKop,needsReview:!payments.length||missingAmounts>0||missingDates>0||payments.some(p=>p.scheduleState==='pastPlanDate')});
+ }
+ return {...unavailable,status:invalid?'partial':'available',orderCount:rows.length,ordersWithoutPlan:rows.filter(r=>r.status==='noPlan').length,ordersWithMissingAmounts:rows.filter(r=>r.missingAmounts>0).length,ordersWithMissingDates:rows.filter(r=>r.missingDates>0).length,ordersToReview:rows.filter(r=>r.needsReview).length,knownPlanKop:knownCount?known:null,knownTodayKop:counts.today?sums.today:null,knownPastPlanKop:counts.pastPlanDate?sums.pastPlanDate:null,knownFutureKop:counts.planned?sums.planned:null,knownUndatedKop:counts.unscheduled?sums.unscheduled:null,unknownAmountCount:unknown,invalidOrderCount:invalid,rows};
+}

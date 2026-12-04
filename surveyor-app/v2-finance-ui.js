@@ -1,4 +1,4 @@
-import {draftFinanceQueue,trainingFinanceSummary,financeBusinessDate,trainingSettlementPayees} from './v2-finance-training.js';
+import {draftFinanceQueue,trainingFinanceSummary,financeBusinessDate,trainingSettlementPayees,draftFinanceOverview} from './v2-finance-training.js';
 import {draftFulfillmentQueue,FULFILLMENT_MODES,orderIdentityLabels} from './v2-order-draft.js';
 const money=n=>n===null?'Не определено':new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n/100);
 const actions={receipt:'Поступление',expense:'Расход',refund:'Возврат клиенту',expenseReturn:'Возврат расхода'};
@@ -163,7 +163,12 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
   }
   if(tab==='plans'){
    add(body,'h3','Планы платежей');add(body,'p','Сумма договора, фактические оплаты, долг и прибыль не определены. Дата в прошлом не означает просроченную задолженность.');
-   const queue=draftFinanceQueue(orders,actor,today());if(!queue.length)add(body,'p','Нет сохранённых заказов.');
+   const date=today(),queue=draftFinanceQueue(orders,actor,date),overview=draftFinanceOverview(queue,actor,date);
+   const card=add(body,'section');card.className='kd-v2-card';card.dataset.draftFinanceOverview='';
+   add(card,'h4','Сводка черновых графиков');
+   for(const [key,label,value] of [['knownPlan','Известная сумма планов',money(overview.knownPlanKop)],['today','План на сегодня',money(overview.knownTodayKop)],['past','Прошедшие плановые даты',money(overview.knownPastPlanKop)],['future','Будущие плановые даты',money(overview.knownFutureKop)],['undated','Без даты',money(overview.knownUndatedKop)],['review','Заказов требуют уточнения',overview.ordersToReview],['invalid','Недоступных графиков',overview.invalidOrderCount]]){const line=add(card,'div');line.className='kd-product-row';add(line,'span',label);add(line,'b',String(value)).dataset.draftFinanceMetric=key}
+   add(card,'small','Известная часть черновиков, без подтверждения договора. Не задолженность и не выручка.');
+   if(!queue.length)add(body,'p','Нет сохранённых заказов.');
    for(const row of queue){const c=add(body,'details');c.className='kd-v2-card';c.dataset.financeOrder=row.orderId;add(c,'summary',(identities.get(row.orderId)||'Заказ '+row.orderId)+' · версия '+row.configurationRevision).dataset.orderIdentity='';add(c,'p','Известная часть плана: '+money(row.knownPlanSubtotalKop));if(row.error)add(c,'p',row.error);
     for(const p of row.plannedPayments)add(c,'p',p.label+' · '+money(p.amountKop)+' · '+(p.dueDate||'Без даты')+(p.scheduleState==='pastPlanDate'?' · Уточнить дату':''));
     if(openOrder)button(c,'Открыть заказ','financeOpenOrder',()=>openOrder(row.orderId));

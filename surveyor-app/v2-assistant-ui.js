@@ -84,6 +84,14 @@ export function mountAssistantBoard(dialog,{actor,readAgenda,manualStore,initial
    add(body,'h3','Локальная управленческая сводка');
    const metrics=[['Заявки (включая закрытые)',agenda?.sources.sales.recordCount??null],['Черновики заказов',agenda?.sources.fulfillment.recordCount??null],['Заказы без допуска',agenda?.sources.production.recordCount??null],['Личные открытые задачи',manual===null?null:manual.filter(t=>t.status==='open').length],['Фактическая выручка',null],['Подтверждённая задолженность',null],['Чистая прибыль',null]];
    for(const [label,value] of metrics){const c=add(body,'div');c.className='kd-v2-card';add(c,'small',label);add(c,'b',value===null?'Нет данных':String(value))}
+   const f=agenda?.financeOverview;
+   if(f&&f.status!=='unavailable'){
+    const c=add(body,'section');c.className='kd-v2-card';c.dataset.assistantFinanceOverview='';
+    add(c,'h4','Полнота планов платежей');
+    const rub=n=>n===null?'Нет данных':new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n/100);
+    for(const [key,label,value] of [['knownPlan','Известная сумма черновых планов',rub(f.knownPlanKop)],['review','Заказы требуют уточнения',f.ordersToReview],['noPlan','Без графика',f.ordersWithoutPlan],['invalid','Недоступных графиков',f.invalidOrderCount]]){const line=add(c,'p',label+': '+value);line.dataset.assistantFinanceMetric=key}
+    add(c,'small','Это не выручка, не задолженность и не прогноз поступлений.');
+   }
    btn(body,'Источники обращений','assistantMarketing',()=>section('marketing'));btn(body,'Планы платежей','assistantFinance',()=>section('finance'));btn(body,'Потребность в материалах','assistantStock',()=>section('stock'));
    return;
   }

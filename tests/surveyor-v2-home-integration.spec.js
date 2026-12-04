@@ -3595,3 +3595,25 @@ test('owner linked economics reads existing training sources and refreshes offli
   await board.locator('[data-linked-economics-refresh]').click();await expect(board.locator('[data-economics-link-stale]')).toBeVisible();await expect(metric('cost')).toHaveCount(0);
  }finally{await context.setOffline(false)}
 });
+
+
+test('owner finance overview sums known draft amounts without declaring revenue or debt',async({page})=>{
+ await login(page,'admin');
+ const data=await page.evaluate(async()=>{
+  const {draftFinanceQueue,draftFinanceOverview}=await import('./v2-finance-training.js');
+  const actor={role:'owner',id:'owner-demo'},today='2026-12-04';
+  const p=(id,amountKop,dueDate)=>({id,label:id,amountKop,dueDate});
+  const o=(id,plannedPayments)=>({id,configurationRevision:1,finance:{plannedPayments}});
+  const orders=[o('a',[p('a1',10000,today),p('a2',20000,'2026-12-03'),p('a3',null,null)]),o('b',[p('b1',30000,'2026-12-05'),p('b2',40000,null)]),o('c',[]),o('d',[p('d1',-1,today)])];
+  const q=draftFinanceQueue(orders,actor,today),overview=draftFinanceOverview(q,actor,today);
+  let denied=0;for(const rows of [[q[0],q[0]],[{...q[0],debtKop:100}]])try{draftFinanceOverview(rows,actor,today)}catch{denied++}
+  try{draftFinanceOverview(q,{role:'welder',id:'w'},today)}catch{denied++}
+  const empty=draftFinanceOverview([],actor,today),unavailable=draftFinanceOverview(null,actor,today);
+  const tampered=draftFinanceOverview([{...q[0],knownPlanSubtotalKop:1}],actor,today);
+  return {overview,empty,unavailable,tampered,denied};
+ });
+ expect(data.overview).toMatchObject({status:'partial',orderCount:4,ordersWithoutPlan:1,ordersWithMissingAmounts:1,ordersWithMissingDates:2,ordersToReview:4,knownPlanKop:100000,knownTodayKop:10000,knownPastPlanKop:20000,knownFutureKop:30000,knownUndatedKop:40000,unknownAmountCount:1,invalidOrderCount:1,confirmedRevenueKop:null,confirmedDebtKop:null,actualCostKop:null,profitKop:null});
+ expect(data.empty).toMatchObject({status:'available',orderCount:0,knownPlanKop:null,profitKop:null});
+ expect(data.unavailable).toMatchObject({status:'unavailable',orderCount:null,knownPlanKop:null});
+ expect(data.tampered).toMatchObject({status:'partial',knownPlanKop:null,invalidOrderCount:1});expect(data.denied).toBe(3);
+});
