@@ -728,6 +728,7 @@ export function mount3DCalculator(root) {
   let previousLineGeometries = [];
   let previousDimensionTextures = [];
   let sharedDimensionLabelMaterials = new Map();
+  delete root.dataset.webglUnavailable;
   let webglOk = false;
   try {
     renderer = new THREE.WebGLRenderer({ antialias:true, alpha:false, powerPreference:'low-power' });
@@ -768,7 +769,9 @@ export function mount3DCalculator(root) {
     webglOk = true;
   } catch (e) {
     error.hidden = false;
-    error.textContent = 'На этом устройстве 3D недоступно. Параметры и комплектация продолжают работать.';
+    root.dataset.webglUnavailable='true';
+    error.textContent = 'На этом устройстве 3D недоступно. Изменяйте параметры в форме или откройте комплектацию.';
+    const fallback=document.createElement('button');fallback.type='button';fallback.dataset.webglFallback='';fallback.textContent='Открыть комплектацию';fallback.addEventListener('click',()=>find('[data-mode="parts"]').click());error.append(fallback);
     console.warn('KD surveyor 3D WebGL unavailable:', e);
   }
   const FILL_NAMES={
@@ -1957,7 +1960,7 @@ export function mount3DCalculator(root) {
   root.querySelectorAll('[data-mode]').forEach(button=>button.addEventListener('click',()=>{
     const isScene=button.dataset.mode==='scene';
     root.querySelectorAll('[data-mode]').forEach(b=>b.classList.toggle('active',b===button));
-    sceneHost.hidden=!isScene;parts.hidden=isScene;
+    sceneHost.hidden=!isScene;parts.hidden=isScene;if(!webglOk)error.hidden=!isScene;
 
     root.querySelector('[data-scene-slide-controls]').hidden=!isScene||productMode()||
       !(config.openings[config.activeSide].gate.enabled&&

@@ -871,3 +871,6 @@
  #threeDScreen .kd3d-view-gallery strong{font-size:10px}
  #threeDScreen .kd3d-side-visual-panel{padding:10px}
 }
+
+#kd3dRoot[data-webgl-unavailable="true"] :is([data-tap-hint],.kd3d-scene-controls,[data-scene-slide-controls],[data-slide-legend]){display:none!important}
+#kd3dRoot [data-webgl-fallback]{display:block;margin-top:8px;min-height:44px;width:100%;font:inherit;border:1px solid currentColor;border-radius:8px;background:transparent;color:inherit}

@@ -1384,11 +1384,11 @@ test('compact redesign keeps dimensions accessible and technical data collapsed 
   await home.locator('[data-v2-action="frames"]').click();
   await expect(home.locator('[data-swing-advanced]')).not.toHaveAttribute('open','');
   await expect(home.locator('[data-swing-field="gateWidthMm"]')).toBeVisible();
-  await expect(home.locator('[data-swing-field="gapMode"]')).toBeHidden();
+  await expect(home.locator('[data-swing-field="gapMode"]')).toBeVisible();await expect(home.locator('[data-swing-field="profile"]')).toBeHidden();
   await expect(home.locator('[data-kd-material-details]')).not.toHaveAttribute('open','');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await home.locator('[data-swing-advanced]>summary').click();
-  await expect(home.locator('[data-swing-field="gapMode"]')).toBeVisible();
+  await expect(home.locator('[data-swing-field="profile"]')).toBeVisible();
   await home.locator('[data-swing-advanced]>summary').click();
   await home.locator('[data-kd-material-details]>summary').click();
   await expect(home.locator('[data-swing-plan]')).toBeVisible();
@@ -4069,4 +4069,33 @@ test('owner period report reads saved financial sources offline and separates fu
   await period.locator('[data-finance-period-mode]').selectOption('year');await period.locator('[data-finance-period-year]').fill('2027');await period.locator('[data-finance-period-apply]').click();
   await expect(period.locator('[data-finance-period-metric="known"]')).toHaveText(rub(4000));await expect(sources.getByText('Будущий период: только планы, фактические данные ещё отсутствуют.')).toBeVisible();await expect(metric('receipts')).toHaveCount(0);await expect(metric('profit')).toHaveText('Не определено');
  }finally{await context.setOffline(false)}
+});
+
+
+test('dot F01 F02: legacy wicket explicitly leads to serial position and universal profile without hidden mode',async({page})=>{
+ await login(page,'zamer');const h=page.locator('#v2HomeScreen'),f=k=>h.locator('[data-swing-field="'+k+'"]');
+ await h.locator('[data-v2-action="catalog"]').click();await h.locator('[data-v2-action="frames"]').click();
+ await expect(f('gapMode')).toBeVisible();await f('gapMode').selectOption('excel');
+ await f('gateWidthMm').fill('3.92');await f('gateHeightMm').fill('1.93');await f('wicketWidthMm').fill('1.08');await f('wicketHeightMm').fill('1.73');await f('wicketType').selectOption('builtIn');
+ await expect(h.locator('[data-swing-use-serial]')).toBeVisible();await expect(f('wicketSide')).toBeHidden();
+ await h.locator('[data-swing-use-serial]').click();await expect(f('gapMode')).toHaveValue('serialConstructionV2');await expect(f('wicketSide')).toBeVisible();
+ await f('wicketSide').selectOption('right');await f('wicketPositionMode').selectOption('manual');await f('wicketOffsetMm').fill('0.15');
+ await expect(h.locator('[data-swing-sketch] [data-built-in-preview]')).toHaveCount(1);await expect(h.locator('[data-swing-live-leaf]')).toHaveCount(2);
+ await f('wicketType').selectOption('separate');await expect(f('purpose')).toBeVisible();await f('purpose').selectOption('universal');await expect(f('profile')).toHaveValue('40x20x2');await expect(f('includeReceivers')).not.toBeChecked();
+});
+test('dot F04: incomplete contact pair shows inline focused error and saves once when fixed',async({page})=>{
+ await login(page,'admin');const h=page.locator('#v2HomeScreen');await h.locator('[data-v2-action="sales"]').click();
+ const b=page.locator('[data-sales-board]'),f=k=>b.locator('[data-sales-field="'+k+'"]');await b.locator('[data-sales-new]').click();
+ await f('description').fill('Учебная заявка QA');await f('nextAction').fill('Позвонить');await expect(f('nextContactDate')).toHaveAttribute('required','');
+ await b.locator('[data-sales-save]').click();await expect(f('nextContactDate')).toBeFocused();await expect(b.locator('[data-sales-field-error="nextContactDate"]')).toHaveText('Укажите дату следующего контакта.');
+ await f('nextContactDate').fill('2026-12-07');await expect(b.locator('[data-sales-field-error="nextContactDate"]')).toBeHidden();await b.locator('[data-sales-save]').click();await expect(b.locator('[data-sales-record]')).toHaveCount(1);
+});
+test('dot F05: procurement cost is a primary visible tab and labels do not touch',async({page})=>{
+ await login(page,'admin');const h=page.locator('#v2HomeScreen');await h.locator('[data-v2-action="stock"]').click();const b=page.locator('[data-stock-board]'),tab=b.locator('[data-stock-tab="sheetTraining"]');
+ await expect(tab).toBeVisible();await tab.click();const line=b.locator('[data-sheet-training-line="training-profile"]');await expect(line).toBeVisible();
+ const metric=line.locator('.kd-product-row').first();await expect(metric).toHaveCSS('display','grid');await expect(metric).toHaveCSS('column-gap','12px');
+});
+test('dot F06: no WebGL shows an actionable fallback instead of scene instructions',async({page})=>{
+ await page.addInitScript(()=>{const original=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(type,...args){if(String(type).toLowerCase().includes('webgl'))return null;return original.call(this,type,...args)}});
+ await login(page,'zamer');await page.locator('#v2HomeScreen [data-v2-action="threeD"]').click();const root=page.locator('#kd3dRoot');await expect(root).toHaveAttribute('data-webgl-unavailable','true',{timeout:20000});await expect(root.locator('[data-tap-hint]')).toBeHidden();await expect(root.locator('[data-webgl-fallback]')).toBeVisible();await root.locator('[data-webgl-fallback]').click();await expect(root.locator('[data-parts]')).toBeVisible();await expect(root.locator('[data-error]')).toBeHidden();
 });

@@ -212,9 +212,10 @@ export function mountStockBoard(dialog,{store,orderStore,actor,openOrder}){
   for(const [key,label] of [['demand','Потребность'],['simple','Материалы и закупки'],['sheets','Заказные листы']]){
    const b=button(tabs,label,'stockTab',()=>{if(!busy){tab=key;status.textContent='';if(tab==='sheets')loadSheets();else render()}});b.dataset.stockTab=key;b.setAttribute('aria-pressed',String(tab===key));if(tab===key)b.classList.add('primary');
   }
+  if(typeof store.loadSheetTraining==='function'){const b=button(tabs,'Стоимость партий · учебная','stockTab',()=>{if(!busy){tab='sheetTraining';loadSheetTraining()}});b.dataset.stockTab='sheetTraining';b.setAttribute('aria-pressed',String(tab==='sheetTraining'));if(tab==='sheetTraining')b.classList.add('primary')}
   const advanced=add(body,'details');add(advanced,'summary','Дополнительный учебный сценарий');
-  const legacy=button(advanced,'Учебный склад','stockTab',()=>{if(!busy){tab='training';status.textContent='';render()}});legacy.dataset.stockTab='training';legacy.setAttribute('aria-pressed',String(tab==='training'));if(tab==='training'||tab==='sheetTraining')advanced.open=true;
-  if(typeof store.loadSheetTraining==='function'){const b=button(advanced,'Учебные закупки листов','stockTab',()=>{if(!busy){tab='sheetTraining';loadSheetTraining()}});b.dataset.stockTab='sheetTraining';b.setAttribute('aria-pressed',String(tab==='sheetTraining'))}
+  const legacy=button(advanced,'Учебный склад','stockTab',()=>{if(!busy){tab='training';status.textContent='';render()}});legacy.dataset.stockTab='training';legacy.setAttribute('aria-pressed',String(tab==='training'));if(tab==='training')advanced.open=true;
+
   if(tab==='sheetTraining'){renderSheetTraining();return}
   if(tab==='sheets'){renderSheets();return}
   if(tab==='simple'){renderSimple();return}

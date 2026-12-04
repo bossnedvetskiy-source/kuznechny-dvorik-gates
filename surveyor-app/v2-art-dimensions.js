@@ -43,6 +43,7 @@ export function mountArtDimensionSheet(root,kind,draft,{live=false}={}){
   const m=kind==='artGates'?artGateDimensionModel(draft):kind==='artFences'?artFenceDimensionModel(draft):null;
   if(!m)throw Error('Неизвестный вид изделия');
   element(root,'h4',m.article||'Модель секции не указана');
+  const drawing=element(root,'p','Чертёж артикула для цеха: утверждённый файл не подключён. ТЗ заблокировано.','kd-v2-note');drawing.dataset.artProductionDrawing='missing';
   element(root,'p',(live?'Предварительные габариты по текущим размерам, м. ':'Предварительные габариты по сохранённому замеру, м. ')+'Рисунок ковки, раскрой и монтажные зазоры не утверждены. Не для производства.','kd-v2-note');
   if(kind==='artGates'){
    // The catalogue reference is separate from the drawing and never resized

@@ -61,9 +61,26 @@ export function mountSalesBoard(dialog,{store,listLinks,openSurvey,createOrder,i
   stage.value=record?.stage||(fromSurvey?'measurement':'new');
   const date=field('Следующий контакт · дата','nextContactDate','date');date.value=record?.nextContactDate||'';
   const action=textField('Что сделать','nextAction',250),reason=textField('Причина отказа','lostReason',250);
+  const contactHelp=add(action.parentElement,'small','Для следующего контакта укажите и дату, и действие. Если контакт не запланирован, оба поля можно оставить пустыми.');
+  contactHelp.id='kd-sales-contact-help';
+  const errors=new Map();
+  for(const field of [date,action]){
+   const message=add(field.parentElement,'small');message.dataset.salesFieldError=field.dataset.salesField;message.id='kd-sales-error-'+field.dataset.salesField;message.hidden=true;message.setAttribute('role','alert');errors.set(field,message);
+  }
+  function contactRequirements(){
+   const active=stage.value!=='lost';date.required=active&&Boolean(action.value.trim());action.required=active&&Boolean(date.value);
+   date.parentElement.querySelector('span').textContent='Следующий контакт · дата'+(date.required?' *':'');
+   action.parentElement.querySelector('span').textContent='Что сделать'+(action.required?' *':'');
+   for(const [field,message] of errors){message.hidden=true;message.textContent='';field.removeAttribute('aria-invalid');field.setAttribute('aria-describedby',field===action?contactHelp.id:contactHelp.id)}
+  }
+  function contactError(){
+   contactRequirements();const field=date.required&&!date.value?date:action.required&&!action.value.trim()?action:null;if(!field)return false;
+   const message=errors.get(field);message.hidden=false;message.textContent=field===date?'Укажите дату следующего контакта.':'Укажите действие следующего контакта.';
+   field.setAttribute('aria-invalid','true');field.setAttribute('aria-describedby',message.id+' '+contactHelp.id);status.textContent=message.textContent;field.focus();field.scrollIntoView({block:'nearest'});return true;
+  }
   const syncStage=()=>{reason.parentElement.hidden=stage.value!=='lost';if(stage.value==='lost'){date.value='';action.value='';date.disabled=true;action.disabled=true}else{reason.value='';date.disabled=false;action.disabled=false}};
-  stage.onchange=syncStage;syncStage();
-  form.oninput=()=>{dirty=true};form.onchange=()=>{dirty=true};
+  stage.onchange=()=>{syncStage();contactRequirements()};syncStage();contactRequirements();
+  form.oninput=()=>{dirty=true;contactRequirements()};form.onchange=()=>{dirty=true;contactRequirements()};
   const id=record?.id||crypto.randomUUID(),revision=record?.revision||0;
   const save=add(form,'button','Сохранить заявку');save.type='submit';save.className='kd-v2-action primary';save.dataset.salesSave='';
   const back=button(form,fromSurvey?'Закрыть без сохранения':'К списку','salesBack',()=>{if(busy||dirty&&!window.confirm('Вернуться без сохранения заявки?'))return;if(fromSurvey){dialog.close();return}load()});
@@ -73,7 +90,7 @@ export function mountSalesBoard(dialog,{store,listLinks,openSurvey,createOrder,i
   if(linked?.proposalAvailable&&record.stage!=='lost'&&createOrder)button(form,'Создать / открыть черновик заказа','salesCreateOrder',async()=>{if(busy||dirty){status.textContent='Сначала сохраните заявку';return}busy=true;try{await createOrder(record.id)}catch(e){status.textContent=e.message}finally{busy=false}});
   if(linked?.proposalAvailable)add(form,'small','Предложение использует сохранённую смету. Цена и выпуск КП не утверждены.');
   form.onsubmit=async e=>{
-   e.preventDefault();if(busy)return;busy=true;save.disabled=true;back.disabled=true;status.textContent='Сохранение…';
+   e.preventDefault();if(busy||contactError())return;busy=true;save.disabled=true;back.disabled=true;status.textContent='Сохранение…';
    try{
     await store.save({id,expectedRevision:revision,now:new Date().toISOString(),...(fromSurvey?{fromSurveyId:fromSurvey.id}:{}),patch:{description:description.value,source:source.value,clientId:client.value,surveyId:survey.value,stage:stage.value,nextContactDate:date.value||null,nextAction:action.value,lostReason:reason.value}});
     dirty=false;busy=false;await load(initialSurveyId?id:null);

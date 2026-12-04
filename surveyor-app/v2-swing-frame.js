@@ -317,7 +317,7 @@ function diagram(model){
   const f=v=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1}).format(v);
   const panels=leaves.map((l,i)=>{
     const cx=cell*(i+.5),w=l.widthMm*scale,h=l.heightMm*scale;
-    const label=l.kind==='gate'?'Створка '+l.index:l.kind==='embeddedWicket'?'Встроенная':'Калитка';
+    const label=l.kind==='gate'?'Створка '+l.index:l.kind==='embeddedWicket'?'Без позиции':'Калитка';
     return '<g data-swing-live-leaf="'+l.index+'" data-width-mm="'+l.widthMm+'" data-height-mm="'+l.heightMm+'">'+
       '<text x="'+cx+'" y="15" text-anchor="middle" font-size="12" fill="#000" stroke="none">'+label+'</text>'+
       '<rect x="'+(cx-w/2)+'" y="'+(100-h)+'" width="'+w+'" height="'+h+'" fill="#f5f5f5" stroke="#20262d" stroke-width="1.6"/>'+
@@ -335,14 +335,15 @@ export function mountSwingFrameEditor(root,{draft,onDraft,onBack,onReset,onQuote
     '<div class="kd-v2-card"><div class="kd-product-sketch" data-swing-sketch></div><div class="kd-product-grid">'+
     '<label><span>Изделие</span><select data-swing-field="product"><option value="set">Ворота с калиткой</option><option value="gate">Только ворота</option><option value="wicket">Только калитка</option></select></label>'+
     '<label data-swing-wicket-type><span>Тип калитки</span><select data-swing-field="wicketType"><option value="separate">Отдельная</option><option value="builtIn">Встроенная</option></select></label>'+
-    '</div><div class="kd-product-grid" data-swing-gate>'+num('gateWidthMm','Проём ворот, мм')+num('gateHeightMm','Высота ворот, мм')+'</div>'+
+    '</div><div class="kd-product-grid">'+
+    '<label><span>Конструкция и зазоры</span><select data-swing-field="gapMode"><option value="serialConstructionV2">Серийные каркасы · новая конструкция</option><option value="receiverV1">Ответные профили · прежний расчёт</option><option value="sideClearance">Прежняя схема: 60 / 40 мм</option><option value="excel">Из Excel: 20 / 10 мм</option></select></label>'+
+    '<label data-swing-purpose><span>Назначение каркаса</span><select data-swing-field="purpose">'+Object.entries(SERIAL_PURPOSE_LABELS).map(([v,n])=>'<option value="'+v+'">'+n+(v==='universal'?' · 40×20×2':'')+'</option>').join('')+'</select></label>'+
+    '</div><div data-swing-placement-notice hidden><p class="kd-v2-note">Прежняя схема сохраняет габариты, но не положение встроенной калитки.</p><button type="button" class="kd-v2-action" data-swing-use-serial>Указать створку и отступ · серийная схема</button></div><div class="kd-product-grid" data-swing-gate>'+num('gateWidthMm','Проём ворот, мм')+num('gateHeightMm','Высота ворот, мм')+'</div>'+
     '<div class="kd-product-grid" data-swing-wicket>'+num('wicketWidthMm','Проём калитки, мм')+num('wicketHeightMm','Высота калитки, мм')+'</div><div class="kd-product-grid" data-built-in-controls hidden>'+
     '<label><span>Створка (вид спереди)</span><select data-swing-field="wicketSide"><option value="left">Левая</option><option value="right">Правая</option></select></label>'+
     '<label><span>Положение калитки</span><select data-swing-field="wicketPositionMode"><option value="center">По центру</option><option value="manual">Со смещением</option></select></label>'+
     num('wicketOffsetMm','От наружного края со стороны петель, мм')+'</div><details data-swing-advanced><summary>Профиль и зазоры</summary><div class="kd-product-grid">'+
     '<label><span>Основной профиль</span><select data-swing-field="profile"><option value="40x20x2">40×20×2</option><option value="40x25x2">40×25×2</option><option value="40x40x2">40×40×2</option><option value="60x40x2">60×40×2</option></select></label>'+
-    '<label><span>Зазоры</span><select data-swing-field="gapMode"><option value="serialConstructionV2">Серийные каркасы · новая конструкция</option><option value="receiverV1">Ответные профили · прежний расчёт</option><option value="sideClearance">Прежняя схема: 60 / 40 мм</option><option value="excel">Из Excel: 20 / 10 мм</option></select></label>'+
-    '<label data-swing-purpose><span>Назначение каркаса</span><select data-swing-field="purpose">'+Object.entries(SERIAL_PURPOSE_LABELS).map(([v,n])=>'<option value="'+v+'">'+n+'</option>').join('')+'</select></label>'+
     '<label><span>Схема диагонали</span><select data-swing-field="diagonal"><option value="40x25x2">По Excel / основной профиль</option><option value="25x25x1.5">25×25×1,5 (предварительно)</option></select></label>'+
     '</div></details><details data-swing-live-details><summary>Размерный чертёж · 2D / 3D</summary><div data-swing-live-sheet></div></details></div>'+
     '<div class="kd-v2-card"><h3>Комплектация</h3><div class="kd-product-checks">'+check('includeReceivers','Ответные профили')+check('includeRearClosure','Задняя закрывашка 40×20')+check('paint','Покраска')+check('hinges','Петли')+check('lock','Замок с ручками')+check('bolts','Задние засовы и штыри')+check('posts','Столбы 80×80×3')+'</div></div>'+
@@ -385,6 +386,7 @@ export function mountSwingFrameEditor(root,{draft,onDraft,onBack,onReset,onQuote
     const built=state.wicketType==='builtIn';
     root.querySelector('[data-swing-wicket-type]').hidden=!complete||state.gapMode===SWING_RECEIVER_MODE;
     root.querySelector('[data-built-in-controls]').hidden=!serial||!built;
+    root.querySelector('[data-swing-placement-notice]').hidden=!built||serial;
     root.querySelector('[data-swing-field="wicketOffsetMm"]').closest('label').hidden=state.wicketPositionMode!=='manual';
     const widthLabel=root.querySelector('[data-swing-field="wicketWidthMm"]').closest('label').querySelector('span');
     widthLabel.textContent=serial&&built?'Запрошенная ширина калитки, м':'Проём калитки, м';
@@ -480,6 +482,7 @@ export function mountSwingFrameEditor(root,{draft,onDraft,onBack,onReset,onQuote
     }
 if(state.sheetSpec&&state.sheetSpec.material!==sheetMaterialFor('frames',state))delete state.sheetSpec;refreshSheetSpec();    onDraft?.({...state});show();
   });
+  root.querySelector('[data-swing-use-serial]').onclick=()=>{const control=root.querySelector('[data-swing-field="gapMode"]');control.value=SERIAL_SWING_CONSTRUCTION_VERSION;control.dispatchEvent(new Event('input',{bubbles:true}));root.querySelector('[data-swing-field="wicketSide"]').focus()};
   root.querySelector('[data-swing-back]').onclick=()=>onBack?.();
   root.querySelector('[data-swing-reset]').onclick=()=>{if(window.confirm('Сбросить параметры каркаса?'))onReset?.()};
   show();
