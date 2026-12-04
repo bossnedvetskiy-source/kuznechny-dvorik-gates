@@ -161,3 +161,31 @@ export function trainingSettlementStorageKey(ownerId){
  if(!id(ownerId))throw Error('Учебный реестр недоступен');
  return 'kd-v2-training-settlement:'+ownerId;
 }
+
+// Owner-only read projection from the existing isolated archive.
+export function trainingSettlementPayees(raw,actor){
+ const ledger=restoreTrainingSettlement(raw,actor),summary=trainingAccrualSettlement(ledger,actor),byPayee=new Map();
+ for(const r of summary.rows){
+  const k=JSON.stringify([r.payeeId,r.costGroup]);
+  if(!byPayee.has(k))byPayee.set(k,{payeeId:r.payeeId,costGroup:r.costGroup,rows:[],knownAccruedKop:0,paidKop:0,knownRemainingKop:0,unknownCount:0});
+  const g=byPayee.get(k);g.rows.push(r);g.paidKop+=r.paidKop;
+  if(r.amountKop===null)g.unknownCount++;else{g.knownAccruedKop+=r.amountKop;g.knownRemainingKop+=r.remainingKop}
+ }
+ const groups=[...byPayee.values()].map(g=>({...g,totalAccruedKop:g.unknownCount?null:g.knownAccruedKop,totalRemainingKop:g.unknownCount?null:g.knownRemainingKop}));
+ return {trainingOnly:true,canAffectRealFinance:false,revision:ledger.revision,groups,summary,payments:ledger.payments};
+}
+
+// Preview for the owner's training role switch, not authentication or a real employee API.
+export function trainingPersonalSettlement(raw,owner,trainingActor){
+ const roles={master:'training-master',painter:'training-painter',sheather:'training-sheather',contractor:'training-contractor',welder:'training-welder',installer:'training-installer'};
+ if(!Object.hasOwn(roles,trainingActor?.role)||roles[trainingActor.role]!==trainingActor.id)throw Error('Учебный кабинет недоступен');
+ const ledger=restoreTrainingSettlement(raw,owner);
+ const costGroup=trainingActor.role==='contractor'?'installation':'wages';
+ const accruals=ledger.accruals.filter(a=>a.payeeId===trainingActor.id&&a.costGroup===costGroup);
+ const allowed=new Set(accruals.map(settlementKey));
+ const payments=ledger.payments.filter(p=>allowed.has(settlementKey(p)));
+ const s=trainingAccrualSettlement({accruals,payments},owner);
+ const personalFields=['instanceId','operationId','acceptedAt','amountKop','paidKop','remainingKop'];
+ const personalPaymentFields=['id','instanceId','operationId','paidAt','amountKop'];
+ return {trainingOnly:true,canAffectRealFinance:false,rows:s.rows.map(r=>pickFields(r,personalFields)),payments:payments.map(p=>pickFields(p,personalPaymentFields)),totalAccruedKop:s.totalAccruedKop,paidKop:s.paidKop,totalRemainingKop:s.totalRemainingKop,unknownCount:s.unknownCount};
+}

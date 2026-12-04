@@ -11,7 +11,7 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
  const button=(p,s,key,fn)=>{const e=add(p,'button',s);e.type='button';e.className='kd-v2-action';e.dataset[key]='';e.onclick=fn;return e};
  const root=add(dialog,'div');root.className='sheet kd-v2-sales';root.dataset.productionBoard='';
  const head=add(root,'header');head.className='sheet-head';add(head,'h2','Цех');
- let state=null,role='owner',busy=false,epoch=0,queue=[],identities=new Map();
+ let state=null,role='owner',busy=false,epoch=0,renderVersion=0,queue=[],identities=new Map();
  const close=()=>{if(!busy)dialog.close()};
  button(head,'Закрыть','productionClose',close);dialog.addEventListener('cancel',e=>{e.preventDefault();close()});
  const note=add(root,'p','DEV · реальные задания заблокированы. Учебные действия не учитываются в производстве, оплате или складе.');note.className='kd-v2-note';
@@ -34,8 +34,31 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
   const l=add(p,'label');l.className='field';add(l,'span',label);const e=add(l,'select');e.dataset[key]='';
   for(const [id,name] of Object.entries(options))e.add(new Option(name,id));e.value=value;return e;
  }
+ function renderPersonal(){
+  const selected=role,version=renderVersion,card=add(body,'section');card.className='kd-v2-card';card.dataset.productionPersonalSettlement='';
+  add(card,'h3',selected==='contractor'?'Мои расчёты · учебные':'Мои выплаты · учебные');
+  add(card,'small','Архив современных учебных маршрутов, не реальная зарплата. Старые учебные маршруты не включены.');
+  const content=add(card,'div');content.setAttribute('role','status');
+  const currentView=()=>dialog.isConnected&&card.isConnected&&version===renderVersion&&role===selected;
+  const money=n=>n===null?'Не определено':new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n/100);
+  const title=r=>{const m=/^training-(?:masterBatch|filledContractor)-([a-z]+):\d+$/.exec(r.operationId);return m?({elements:'Элементы ковки',truss:'Фермы навеса',sliding:'Откатные ворота',swing:'Распашные ворота',painter:'Покраска',sheather:'Зашивка',contractor:'Монтаж'}[m[1]]||r.operationId):r.operationId};
+  async function refresh(){
+   content.replaceChildren();add(content,'p','Загрузка…');
+   try{
+    const s=await store.loadPersonalSettlement(TRAINING_ACTORS[selected]);if(!currentView())return;content.replaceChildren();
+    for(const [k,l] of [['totalAccruedKop','Начислено'],['paidKop','Выплачено'],['totalRemainingKop','Осталось получить']]){const row=add(content,'p',l+': ');add(row,'b',money(s[k])).dataset.personalMetric=k}
+    if(!s.rows.length)add(content,'p','Нет начислений в архиве.');
+    if(s.unknownCount)add(content,'p','Есть начисления с неизвестной суммой: '+s.unknownCount);
+    const history=add(content,'details');history.dataset.personalAccruals='';add(history,'summary','Начисления · '+s.rows.length);
+    for(const r of s.rows){const row=add(history,'p',title(r)+' · '+eventTime.format(new Date(r.acceptedAt))+' · '+money(r.amountKop)+' · остаток '+money(r.remainingKop));row.dataset.personalAccrual=r.operationId}
+    const paid=add(content,'details');paid.dataset.personalPayments='';add(paid,'summary','Выплаты · '+s.payments.length);
+    for(const p of s.payments.slice().reverse())add(paid,'p',title(p)+' · '+eventTime.format(new Date(p.paidAt))+' · '+money(p.amountKop));
+   }catch(e){if(currentView()){content.replaceChildren();add(content,'p','Не удалось получить историю. Обновите данные.')}} 
+  }
+  button(card,'Обновить','personalRefresh',refresh);refresh();
+ }
  function render(){
-  body.replaceChildren();
+  renderVersion++;body.replaceChildren();
   if(role==='owner'){
    const orders=add(body,'details');orders.dataset.productionBlockedOrders='';add(orders,'summary','Заказы без допуска · '+queue.length);
    if(!queue.length)add(orders,'p','Нет сохранённых заказов.');
@@ -51,6 +74,7 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
     const now=new Date().toISOString();commit(()=>state?store.reset(state.instanceId,state.revision,scenario.value,now):store.create(scenario.value,now))
    });if(!state)reset.classList.add('primary');
   }
+  if(role!=='owner')renderPersonal();
   if(!state){add(body,'p','Учебных заданий пока нет.');return}
   add(body,'p',scenarios[state.scenario]);
   const tasks=visibleTrainingTasks(state,TRAINING_ACTORS[role]);

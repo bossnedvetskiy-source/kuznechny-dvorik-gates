@@ -3386,3 +3386,67 @@ test('gate sheet choices are optional and never fabricate a purchase layout',asy
  expect(r.art.sheetSpec).toMatchObject({color:'Учебный цвет',thicknessMm:0.5});expect(r.fence.sheetSpec).toEqual(r.art.sheetSpec);expect(r.sliding.sheetSpec).toEqual(r.art.sheetSpec);
  expect(r.rows).toHaveLength(3);expect(r.rows.every(x=>x.material==='profileSheet'&&x.quantity===null&&x.color==='Учебный цвет'&&x.needsDetails&&!x.canPurchase)).toBe(true);
 });
+
+test('owner settlement board registers a partial synthetic payment and preserves archive offline',async({page,context})=>{
+ await login(page,'admin');
+ await page.evaluate(async()=>{
+  const {createTrainingStore}=await import('./v2-production-store.js'),{createTrainingFinanceStore}=await import('./v2-finance-store.js'),{TRAINING_ACTORS:a}=await import('./v2-production-training.js'),{mountFinanceDeliveryBoard}=await import('./v2-finance-ui.js');
+  const db=await new Promise((ok,err)=>{const r=indexedDB.open('kd-settlement-board-'+crypto.randomUUID(),1);r.onupgradeneeded=()=>r.result.createObjectStore('meta',{keyPath:'key'});r.onsuccess=()=>ok(r.result);r.onerror=()=>err(r.error)});
+  const actor={id:'owner-demo',role:'owner'},now='2026-12-04T05:30:00.000Z',p=createTrainingStore(db,actor,()=>true),store=createTrainingFinanceStore(db,actor,()=>true);let route=await p.create('masterBatch',now);
+  for(const action of ['assign','start','complete','accept'])route=await p.transition({instanceId:route.instanceId,expectedRevision:route.revision,taskId:route.tasks[0].id,actor:a.owner,action,now,...(action==='assign'?{assignee:a.master.id,dueDate:null}:action==='accept'?{acceptedQuantity:200}:{})});
+  const dialog=document.createElement('dialog');document.body.append(dialog);mountFinanceDeliveryBoard(dialog,{store,orderStore:{list:async()=>[]},actor,initialTab:'settlement'});dialog.showModal();
+ });
+ const board=page.locator('[data-finance-board]');const value=key=>board.locator('[data-settlement-metric="'+key+'"]');
+ const rub=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n);
+ await expect(value('totalAccruedKop')).toHaveText(rub(3000));await expect(board.locator('[data-settlement-payee="training-master"]')).toContainText('Универсальный мастер');
+ await context.setOffline(true);try{
+  await board.locator('[data-settlement-amount]').fill('5000');await board.locator('[data-settlement-submit]').click();await expect(board.locator('[data-finance-status]')).toContainText('превышает остаток');
+  await board.locator('[data-settlement-amount]').fill('500');await board.locator('[data-settlement-submit]').click();await expect(board.locator('[data-finance-status]')).toHaveText('Сохранено');await expect(value('paidKop')).toHaveText(rub(500));await expect(value('totalRemainingKop')).toHaveText(rub(2500));await expect(board.locator('[data-settlement-history] summary')).toHaveText('История выплат · 1');
+  await board.locator('[data-settlement-refresh]').click();await expect(value('paidKop')).toHaveText(rub(500));await expect(board.locator('[data-settlement-history] summary')).toHaveText('История выплат · 1');
+ }finally{await context.setOffline(false)}
+});
+
+test('training personal settlement returns only own archived payments and hides other totals',async({page})=>{
+ await login(page,'admin');
+ const r=await page.evaluate(async()=>{
+  const {newTrainingSettlement,mergeTrainingAccruals,postTrainingSettlementPayment,trainingPersonalSettlement}=await import('./v2-finance-training.js'),{TRAINING_ACTORS:a}=await import('./v2-production-training.js');
+  const owner={role:'owner',id:'owner-demo'},at='2026-12-04T05:30:00.000Z';
+  const mk=(role,group,n)=>({trainingOnly:true,instanceId:'same',operationId:'op:'+role,payeeId:a[role].id,targetId:'private-target',costGroup:group,costTarget:'product',acceptedAt:at,tariffRevision:'test',amountKop:n});
+  let ledger=mergeTrainingAccruals(newTrainingSettlement(),[mk('master','wages',10000),mk('contractor','installation',20000),mk('painter','wages',30000)],owner);
+  ledger=postTrainingSettlementPayment(ledger,{expectedRevision:ledger.revision,payment:{trainingOnly:true,id:'p',instanceId:'same',operationId:'op:master',payeeId:a.master.id,paidAt:at,amountKop:5000}},owner);
+  let denied=0;for(const actor of [{role:'master',id:a.painter.id},a.owner,{role:'surveyor',id:'fake'}])try{trainingPersonalSettlement(ledger,owner,actor)}catch{denied++}
+  return {master:trainingPersonalSettlement(ledger,owner,a.master),contractor:trainingPersonalSettlement(ledger,owner,a.contractor),sheather:trainingPersonalSettlement(ledger,owner,a.sheather),denied};
+ });
+ expect(r.master).toMatchObject({totalAccruedKop:10000,paidKop:5000,totalRemainingKop:5000});expect(r.master.rows).toHaveLength(1);expect(r.master.payments).toHaveLength(1);
+ expect(r.contractor).toMatchObject({totalAccruedKop:20000,paidKop:0,totalRemainingKop:20000,payments:[]});expect(r.sheather).toMatchObject({totalAccruedKop:0,rows:[],payments:[]});expect(r.denied).toBe(3);
+ expect(JSON.stringify(r.master)).not.toContain('private-target');expect(JSON.stringify(r.master)).not.toContain('contractor');expect(r.master.summary).toBeUndefined();expect(r.master.revision).toBeUndefined();
+});
+
+test('training role switch reads only own archive after reset and refresh offline',async({page,context})=>{
+ await login(page,'admin');
+ await page.evaluate(async()=>{
+  const {createTrainingStore}=await import('./v2-production-store.js'),{createTrainingFinanceStore}=await import('./v2-finance-store.js'),{TRAINING_ACTORS:a}=await import('./v2-production-training.js'),{mountProductionBoard}=await import('./v2-production-ui.js');
+  const db=await new Promise((ok,err)=>{const r=indexedDB.open('kd-personal-board-'+crypto.randomUUID(),1);r.onupgradeneeded=()=>r.result.createObjectStore('meta',{keyPath:'key'});r.onsuccess=()=>ok(r.result);r.onerror=()=>err(r.error)});
+  const actor={id:'owner-demo',role:'owner'},now='2026-12-04T05:30:00.000Z',store=createTrainingStore(db,actor,()=>true),finance=createTrainingFinanceStore(db,actor,()=>true);
+  let route=await store.create('filledContractor',now);
+  for(const task of route.tasks){
+   const assignee=task.role==='swing'?a.master.id:a[task.role].id;
+   for(const action of ['assign','start','complete','accept'])route=await store.transition({instanceId:route.instanceId,expectedRevision:route.revision,taskId:task.id,actor:a.owner,action,now,...(action==='assign'?{assignee,dueDate:null}:{})});
+  }
+  const ledger=await finance.loadSettlement(),row=ledger.accruals.find(x=>x.payeeId===a.contractor.id);
+  await finance.paySettlement({expectedRevision:ledger.revision,payment:{trainingOnly:true,id:'demo-payment',instanceId:row.instanceId,operationId:row.operationId,payeeId:row.payeeId,paidAt:now,amountKop:10000}});
+  await store.reset(route.instanceId,route.revision,'masterBatch',now);
+  const dialog=document.createElement('dialog');document.body.append(dialog);mountProductionBoard(dialog,{store,orderStore:{list:async()=>[]},actor});dialog.showModal();
+ });
+ const board=page.locator('[data-production-board]'),role=board.locator('[data-production-role]'),personal=board.locator('[data-production-personal-settlement]');
+ const rub=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n);
+ const metric=k=>personal.locator('[data-personal-metric="'+k+'"]');
+ await context.setOffline(true);try{
+  await role.selectOption('contractor');await expect(metric('totalAccruedKop')).toHaveText(rub(888));await expect(metric('paidKop')).toHaveText(rub(100));await expect(metric('totalRemainingKop')).toHaveText(rub(788));
+  await expect(personal.locator('[data-personal-accruals] summary')).toHaveText('Начисления · 1');await expect(personal.locator('[data-personal-payments] summary')).toHaveText('Выплаты · 1');
+  await role.selectOption('sheather');await expect(metric('totalAccruedKop')).toHaveText(rub(777));await expect(metric('paidKop')).toHaveText(rub(0));await expect(personal.locator('[data-personal-payments] summary')).toHaveText('Выплаты · 0');
+  await role.selectOption('master');await expect(metric('totalAccruedKop')).toHaveText(rub(666));await expect(personal.locator('[data-personal-accruals] summary')).toHaveText('Начисления · 1');
+  await personal.locator('[data-personal-refresh]').click();await expect(metric('totalRemainingKop')).toHaveText(rub(666));
+  await role.selectOption('owner');await expect(personal).toHaveCount(0);
+ }finally{await context.setOffline(false)}
+});
