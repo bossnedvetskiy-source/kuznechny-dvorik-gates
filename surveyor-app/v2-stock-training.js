@@ -124,3 +124,47 @@ export function appendTrainingMaterialInput(raw,{expectedRevision,event},actor){
  validateTrainingMaterialInputs({...raw,events,revision:events.length},actor);
  return {...raw,events,revision:events.length};
 }
+
+
+// Fixed synthetic sheet-order lifecycle. No actual order or supplier API is reachable.
+export function trainingSheetLifecycle(raw,actor){
+ if(actor?.role!=='owner'||typeof actor.id!=='string'||!actor.id)throw Error('Учебные закупки недоступны');
+ if(raw?.version!==1||raw.kind!=='trainingSheetLifecycle'||raw.trainingOnly!==true||raw.canPurchase!==false||!Array.isArray(raw.events)||raw.events.length>500||raw.revision!==raw.events.length)throw Error('Учебные закупки повреждены');
+ const specs={
+  'training-profile':[{material:'profileSheet',color:'Учебный RAL 7024',lengthMm:2000,widthMm:1150,quantity:12},{material:'profileSheet',color:'Учебный RAL 7024',lengthMm:2000,widthMm:1150,quantity:14},{material:'profileSheet',color:'Учебный RAL 6005',lengthMm:2000,widthMm:1150,quantity:14}],
+  'training-poly':[{material:'polycarbonate',color:'Учебный прозрачный',lengthMm:6000,widthMm:2100,quantity:4},{material:'polycarbonate',color:'Учебный прозрачный',lengthMm:6000,widthMm:2100,quantity:3}]
+ };
+ const rows=Object.entries(specs).map(([id,versions],i)=>({id,orderNumber:'УЧ-00'+(i+1),address:'Учебный объект '+(i+1),configurationRevision:1,reviewedRevision:null,ordered:0,received:0,spec:{...versions[0]},purchasedSpec:null}));
+ const ids=new Set(),allowed=['id','lineId','action','configurationRevision','quantity'];
+ const positive=n=>Number.isSafeInteger(n)&&n>0;
+ const compatible=(a,b)=>a.material===b.material&&a.color===b.color&&a.lengthMm===b.lengthMm&&a.widthMm===b.widthMm;
+ for(const e of raw.events){
+  if(!e||Object.keys(e).some(k=>!allowed.includes(k))||typeof e.id!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(e.id)||ids.has(e.id)||!positive(e.configurationRevision))throw Error('Недопустимое или повторное движение');
+  const row=rows.find(r=>r.id===e.lineId);
+  if(!row)throw Error('Только фиксированные учебные позиции');
+  const q=e.quantity;
+  if(e.action==='revise'){
+   if(q!==undefined||e.configurationRevision!==row.configurationRevision+1||!specs[row.id][e.configurationRevision-1])throw Error('Недоступная версия комплектации');
+   row.configurationRevision=e.configurationRevision;row.spec={...specs[row.id][row.configurationRevision-1]};
+  }else{
+   if(e.configurationRevision!==row.configurationRevision)throw Error('Комплектация изменилась');
+   if(e.action==='review'){
+    if(q!==undefined||row.reviewedRevision===row.configurationRevision||row.ordered>row.spec.quantity||row.purchasedSpec&&!compatible(row.purchasedSpec,row.spec))throw Error('Требуется ручная сверка прежней закупки');
+    row.reviewedRevision=row.configurationRevision;
+   }else if(e.action==='order'){
+    if(row.reviewedRevision!==row.configurationRevision||!positive(q)||q>row.spec.quantity-row.ordered)throw Error('Сначала сверка комплектации; количество превышает потребность');
+    row.ordered+=q;row.purchasedSpec={...row.spec};
+   }else if(e.action==='receive'){
+    if(!positive(q)||q>row.ordered-row.received)throw Error('Приход превышает заказанное количество');
+    row.received+=q;
+   }else throw Error('Недопустимое движение');
+  }
+  ids.add(e.id);
+ }
+ return {version:1,kind:'trainingSheetLifecycle',trainingOnly:true,canPurchase:false,revision:raw.revision,events:raw.events.map(e=>({...e})),rows:rows.map(r=>({...r,remainingToReceive:r.ordered-r.received,remainingToOrder:r.reviewedRevision===r.configurationRevision?r.spec.quantity-r.ordered:null,status:r.reviewedRevision!==r.configurationRevision?(r.reviewedRevision===null&&r.configurationRevision===1?'draft':'needsReview'):r.received===r.spec.quantity?'received':r.received>0?'partiallyReceived':r.ordered>0?'ordered':'ready'}))};
+}
+export function appendTrainingSheetLifecycle(raw,{expectedRevision,event},actor){
+ const old=trainingSheetLifecycle(raw,actor);
+ if(old.revision!==expectedRevision)throw Error('Учебные закупки изменились. Обновите данные');
+ return trainingSheetLifecycle({...old,revision:old.revision+1,events:[...old.events,event]},actor);
+}
