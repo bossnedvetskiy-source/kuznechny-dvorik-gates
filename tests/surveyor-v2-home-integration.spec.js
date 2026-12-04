@@ -3890,3 +3890,32 @@ test('advance credit preview separates cash before work from cost and never nets
  expect(data.complete).toMatchObject({knownAccruedKop:850000,remainingKop:600000,unappliedAdvanceKop:0,paidForMonthKop:250000});
  expect(data.denied).toBe(6);expect(data.ledgerPayments).toBe(0);
 });
+
+
+test('unified payroll account rejects paying the same advance twice through either payment path',async({page})=>{
+ await login(page,'admin');
+ const data=await page.evaluate(async()=>{
+  const {newTrainingPayrollAccount,changeTrainingPayrollAccount,trainingPayrollAccountMonth}=await import('./v2-finance-training.js');
+  const actor={role:'owner',id:'owner-demo'},payeeId='training-master',month='2026-11';
+  let account=newTrainingPayrollAccount();
+  const apply=(action,event,revision=account.revision)=>changeTrainingPayrollAccount(account,{expectedRevision:revision,action,event},actor);
+  const view=asOf=>trainingPayrollAccountMonth(account,actor,month,asOf);
+  account=apply('advanceCredit',{id:'credit',month,payeeId,paidAt:'2026-11-05T10:00:00.000Z',amountKop:250000});
+  const a={trainingOnly:true,instanceId:'route',operationId:'w',payeeId,targetId:'order',costGroup:'wages',costTarget:'product',acceptedAt:'2026-11-20T10:00:00.000Z',tariffRevision:'training',amountKop:650000};
+  account=apply('accrue',[a]);
+  const before=view('2026-11-25');
+  const monthly={id:'monthly',month,payeeId,kind:'advance',paidAt:'2026-11-25T10:00:00.000Z',amountKop:400001};
+  const operation={trainingOnly:true,id:'manual',instanceId:a.instanceId,operationId:a.operationId,payeeId,paidAt:monthly.paidAt,amountKop:400001};
+  let denied=0;for(const f of [()=>apply('monthlyPayment',monthly),()=>apply('operationPayment',operation),()=>apply('operationPayment',{...operation,amountKop:100},0)])try{f()}catch{denied++}
+  account=apply('close',{id:'close',month,at:'2026-12-01T10:00:00.000Z',reason:'Сверка',confirmed:true});
+  const approved=view('2026-12-01');
+  account=apply('monthlyPayment',{...monthly,id:'final',kind:'final',paidAt:'2026-12-10T10:00:00.000Z',amountKop:400000});
+  const after=view('2026-12-10');
+  try{apply('operationPayment',{...operation,id:'again',paidAt:'2026-12-10T10:00:00.000Z',amountKop:1})}catch{denied++}
+  return {before,approved,after,denied,accruals:account.settlement.accruals.length,credits:account.credits.events.length};
+ });
+ expect(data.before).toMatchObject({knownAccruedKop:650000,paidForMonthKop:250000,remainingKop:400000});
+ expect(data.approved).toMatchObject({closureStatus:'closed',approvedRemainingKop:400000});
+ expect(data.after).toMatchObject({knownAccruedKop:650000,paidForMonthKop:650000,approvedRemainingKop:0,unappliedAdvanceKop:0});
+ expect(data.denied).toBe(4);expect(data.accruals).toBe(1);expect(data.credits).toBe(1);
+});

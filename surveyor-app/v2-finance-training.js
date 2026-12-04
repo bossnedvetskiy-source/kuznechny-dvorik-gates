@@ -473,3 +473,53 @@ export function recordTrainingAdvanceCredit(raw,settlement,closures,{expectedRev
  trainingAdvanceCreditOverview({credits:next,settlement:ledger,month:event.month,asOf:day},actor);
  return next;
 }
+
+
+export function newTrainingPayrollAccount(){
+ return {version:1,kind:'trainingPayrollAccount',trainingOnly:true,canAffectRealFinance:false,revision:0,settlement:newTrainingSettlement(),credits:newTrainingAdvanceCredits(),closures:newTrainingPayrollClosures()};
+}
+export function restoreTrainingPayrollAccount(raw,actor){
+ payrollOwner(actor);
+ if(raw?.version!==1||raw.kind!=='trainingPayrollAccount'||raw.trainingOnly!==true||raw.canAffectRealFinance!==false)throw Error('Учебный счёт повреждён');
+ const settlement=restoreTrainingSettlement(raw.settlement,actor),credits=restoreTrainingAdvanceCredits(raw.credits,actor),closures=restoreTrainingPayrollClosures(raw.closures,actor);
+ if(raw.revision!==settlement.revision+credits.revision+closures.revision)throw Error('Учебный счёт повреждён');
+ for(const month of new Set(credits.events.map(e=>e.month))){
+  const v=trainingAdvanceCreditOverview({credits,settlement,month,asOf:'9998-12-31'},actor);
+  if(!v.trainingOnly)throw Error('Ошибка сверки авансов');
+ }
+ return {...newTrainingPayrollAccount(),revision:raw.revision,settlement,credits,closures};
+}
+export function trainingPayrollAccountMonth(raw,actor,month,asOf){
+ const a=restoreTrainingPayrollAccount(raw,actor),v=trainingAdvanceCreditOverview({credits:a.credits,settlement:a.settlement,month,asOf},actor),closure=trainingPayrollClosureStatus(a.closures,a.settlement,month,asOf,actor);
+ const payees=v.payees.map(p=>({...p,approvedRemainingKop:closure.status==='closed'?p.remainingKop:null}));
+ return {...v,revision:a.revision,closureStatus:closure.status,approvedRemainingKop:closure.status==='closed'?v.remainingKop:null,payees};
+}
+export function changeTrainingPayrollAccount(raw,{expectedRevision,action,event},actor){
+ const a=restoreTrainingPayrollAccount(raw,actor);
+ if(a.revision!==expectedRevision)throw Error('Счёт изменился. Обновите данные');
+ if(action==='accrue'){
+  a.settlement=mergeTrainingAccruals(a.settlement,event,actor);
+ }else if(action==='advanceCredit'){
+  a.credits=recordTrainingAdvanceCredit(a.credits,a.settlement,a.closures,{expectedRevision:a.credits.revision,expectedSettlementRevision:a.settlement.revision,expectedClosureRevision:a.closures.revision,event},actor);
+ }else if(action==='close'){
+  a.closures=closeTrainingPayrollMonth(a.closures,a.settlement,{expectedRevision:a.closures.revision,expectedSettlementRevision:a.settlement.revision,event},actor);
+  const v=trainingAdvanceCreditOverview({credits:a.credits,settlement:a.settlement,month:event.month,asOf:financeBusinessDate(event.at)},actor);
+  if(v.payees.some(p=>p.unappliedAdvanceKop===null||p.unappliedAdvanceKop>0))throw Error('Сначала сверните незачтённые авансы');
+ }else if(action==='monthlyPayment'||action==='operationPayment'){
+  if(!event||!stamp(event.paidAt)||!amount(event.amountKop))throw Error('Проверьте выплату');
+  const source=action==='operationPayment'?a.settlement.accruals.find(p=>settlementKey(p)===settlementKey(event)):null;
+  if(action==='operationPayment'&&!source)throw Error('Нет основания выплаты');
+  const month=action==='monthlyPayment'?event.month:financeBusinessDate(source.acceptedAt).slice(0,7);
+  const day=financeBusinessDate(event.paidAt);
+  // Use the entire current archive to stop a backdated payment from consuming already spent money.
+  if(a.settlement.payments.some(p=>p.payeeId===event.payeeId&&p.paidAt>event.paidAt)||a.credits.events.some(p=>p.payeeId===event.payeeId&&p.paidAt>event.paidAt))throw Error('Сначала сверните более поздние выплаты');
+  if(action==='monthlyPayment'||source.costGroup==='wages'){
+   const v=trainingAdvanceCreditOverview({credits:a.credits,settlement:a.settlement,month,asOf:day},actor),p=v.payees.find(p=>p.payeeId===event.payeeId);
+   if(p?.remainingKop==null||event.amountKop>p.remainingKop)throw Error('Выплата превышает остаток с учётом аванса');
+   if(action==='operationPayment'&&trainingPayrollClosureStatus(a.closures,a.settlement,month,day,actor).status==='requiresReview')throw Error('Месяц требует сверки');
+  }
+  a.settlement=action==='monthlyPayment'?postTrainingMonthlyPayment(a.settlement,a.closures,{expectedRevision:a.settlement.revision,expectedClosureRevision:a.closures.revision,event},actor):postTrainingSettlementPayment(a.settlement,{expectedRevision:a.settlement.revision,payment:event},actor);
+ }else throw Error('Неизвестная операция');
+ a.revision=a.settlement.revision+a.credits.revision+a.closures.revision;
+ return restoreTrainingPayrollAccount(a,actor);
+}
