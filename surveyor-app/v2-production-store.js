@@ -1,11 +1,12 @@
-import {newTrainingRoute,restoreTrainingRoute,transitionTrainingRoute,TRAINING_ACTORS} from './v2-production-training.js';
+import {newTrainingRoute,restoreTrainingRoute,transitionTrainingRoute,TRAINING_ACTORS,trainingRouteAccrualSnapshots} from './v2-production-training.js';
+import {newTrainingSettlement,mergeTrainingAccruals,trainingSettlementStorageKey} from './v2-finance-training.js';
 // Training session per authenticated local owner. Never touches orders, jobs,
-// stock, wages or the legacy productionJobs field.
+// real stock, real wages or the legacy productionJobs field. Modern accepted snapshots are archived in the isolated training settlement.
 export function createTrainingStore(db,owner,isActive){
  if(owner?.role!=='owner'||typeof owner.id!=='string'||!owner.id||typeof isActive!=='function')throw Error('Учебный цех недоступен');
  const key='kd-v2-training-production:'+owner.id;
  const check=()=>{if(!isActive())throw Error('Войдите повторно')};
- function run(mode,operation){
+ function run(mode,operation,archive=false){
   return new Promise((resolve,reject)=>{
    let tx,result,error;
    try{check();tx=db.transaction(['meta'],mode)}catch(e){reject(e);return}
@@ -22,7 +23,18 @@ export function createTrainingStore(db,owner,isActive){
      const old=saved?{...restoreTrainingRoute(saved),instanceId:saved.instanceId}:null;
      const next=operation(old);
      result=next===null?null:structuredClone(next);
-     if(mode==='readwrite'&&next!==null){const write=meta.put({key,value:next});write.onsuccess=guard(()=>{})}
+     if(mode==='readwrite'&&next!==null){
+      const writeRoute=()=>{const write=meta.put({key,value:next});write.onsuccess=guard(()=>{})};
+      const snapshots=archive?trainingRouteAccrualSnapshots(old&&old.instanceId!==next.instanceId?old:next):[];
+      if(!snapshots.length){writeRoute();return}
+      const ledgerKey=trainingSettlementStorageKey(owner.id),get=meta.get(ledgerKey);
+      get.onsuccess=guard(()=>{
+       const ledger=get.result?.value??newTrainingSettlement();
+       const merged=mergeTrainingAccruals(ledger,snapshots,owner);
+       if(merged.revision!==ledger.revision){const put=meta.put({key:ledgerKey,value:merged});put.onsuccess=guard(()=>{})}
+       writeRoute();
+      });
+     }
     });
    }catch(e){fail(e)}
   });
@@ -30,7 +42,7 @@ export function createTrainingStore(db,owner,isActive){
  return {
   load:()=>run('readonly',old=>old),
   create:(scenario,now)=>run('readwrite',old=>{if(old)throw Error('Учебный маршрут уже существует');return {...newTrainingRoute(scenario,TRAINING_ACTORS.owner,now),instanceId:crypto.randomUUID()}}),
-  transition:input=>run('readwrite',old=>{if(!old||old.instanceId!==input.instanceId)throw Error('Маршрут изменился. Обновите данные');return {...transitionTrainingRoute(old,input),instanceId:old.instanceId}}),
-  reset:(instanceId,expectedRevision,scenario,now)=>run('readwrite',old=>{if(!old||old.instanceId!==instanceId||old.revision!==expectedRevision)throw Error('Маршрут изменился. Обновите данные');return {...newTrainingRoute(scenario,TRAINING_ACTORS.owner,now),instanceId:crypto.randomUUID()}})
+  transition:input=>run('readwrite',old=>{if(!old||old.instanceId!==input.instanceId)throw Error('Маршрут изменился. Обновите данные');return {...transitionTrainingRoute(old,input),instanceId:old.instanceId}},true),
+  reset:(instanceId,expectedRevision,scenario,now)=>run('readwrite',old=>{if(!old||old.instanceId!==instanceId||old.revision!==expectedRevision)throw Error('Маршрут изменился. Обновите данные');return {...newTrainingRoute(scenario,TRAINING_ACTORS.owner,now),instanceId:crypto.randomUUID()}},true)
  };
 }

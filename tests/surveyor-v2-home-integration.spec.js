@@ -3256,3 +3256,47 @@ test('simple material inputs are isolated, persistent offline and reject duplica
  await board.locator('details').filter({has:page.locator('[data-stock-tab="training"]')}).first().locator('summary').click();
  await board.locator('[data-stock-tab="training"]').click();await expect(board.locator('[data-stock-create]')).toBeVisible();
 });
+
+test('synthetic accrual settlement separates accepted costs, payments, stock batches and unknown tariffs',async({page})=>{
+ await login(page,'admin');
+ const r=await page.evaluate(async()=>{
+  const {trainingAccrualSettlement}=await import('./v2-finance-training.js');
+  const actor={role:'owner',id:'demo'},at='2026-12-04T05:30:00.000Z';
+  const a=(instanceId,amountKop,costGroup='wages',costTarget='product',payeeId='worker')=>({trainingOnly:true,instanceId,operationId:'same-task:5',payeeId,targetId:'demo-target',costGroup,costTarget,acceptedAt:at,tariffRevision:amountKop===null?null:'training-test-v1',amountKop});
+  const entries=[a('one',1000),a('two',2000),a('three',3000,'installation','product','contractor'),a('four',4000,'wages','stockBatch')];
+  const p={trainingOnly:true,id:'payment-1',instanceId:'two',operationId:'same-task:5',payeeId:'worker',paidAt:at,amountKop:500};
+  const run=(accruals,payments=[],who=actor)=>trainingAccrualSettlement({accruals,payments},who);
+  let rejected=0;for(const f of [()=>run([...entries,entries[0]]),()=>run(entries,[p,p]),()=>run(entries,[{...p,amountKop:2001}]),()=>run(entries,[{...p,payeeId:'other'}]),()=>run(entries,[],{role:'welder',id:'worker'})])try{f()}catch{rejected++}
+  return {before:run(entries),after:run(entries,[p]),unknown:run([...entries,a('unknown',null)],[p]),rejected};
+ });
+ expect(r.before).toMatchObject({totalAccruedKop:10000,totalRemainingKop:10000,paidKop:0,knownProductWagesKop:3000,knownInstallationKop:3000,knownBatchWagesKop:4000});
+ expect(r.after).toMatchObject({totalAccruedKop:10000,totalRemainingKop:9500,paidKop:500,knownProductWagesKop:3000,knownInstallationKop:3000,knownBatchWagesKop:4000,profitKop:null,canAffectRealFinance:false});
+ expect(r.unknown).toMatchObject({totalAccruedKop:null,totalRemainingKop:null,knownAccruedKop:10000,unknownCount:1});
+ expect(r.rejected).toBe(5);
+});
+
+test('modern training acceptance archives accruals atomically and reset keeps partial settlement',async({page})=>{
+ await login(page,'admin');
+ const r=await page.evaluate(async()=>{
+  const {createTrainingStore}=await import('./v2-production-store.js'),{createTrainingFinanceStore}=await import('./v2-finance-store.js'),{TRAINING_ACTORS:a}=await import('./v2-production-training.js'),{trainingAccrualSettlement:summary}=await import('./v2-finance-training.js');
+  const name='kd-settlement-test-'+crypto.randomUUID(),owner={id:'owner-a',role:'owner'},now='2026-12-04T05:30:00.000Z';
+  const open=()=>new Promise((resolve,reject)=>{const r=indexedDB.open(name,1);r.onupgradeneeded=()=>r.result.createObjectStore('meta',{keyPath:'key'});r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
+  let db=await open(),p=createTrainingStore(db,owner,()=>true),f=createTrainingFinanceStore(db,owner,()=>true),route=await p.create('masterBatch',now);
+  const step=async(action,extra={})=>{route=await p.transition({instanceId:route.instanceId,expectedRevision:route.revision,taskId:route.tasks[0].id,actor:a.owner,action,now,...extra})};
+  const prepare=async()=>{await step('assign',{assignee:a.master.id,dueDate:null});await step('start');await step('complete')};
+  await prepare();const before=await f.loadSettlement();
+  const input={instanceId:route.instanceId,expectedRevision:route.revision,taskId:route.tasks[0].id,actor:a.owner,action:'accept',acceptedQuantity:200,now};
+  const competing=await Promise.allSettled([p.transition(input),p.transition(input)]);route=await p.load();
+  let ledger=await f.loadSettlement(),first=ledger.accruals[0],payment={trainingOnly:true,id:'payment-1',instanceId:first.instanceId,operationId:first.operationId,payeeId:first.payeeId,paidAt:now,amountKop:50000};
+  const paid=await f.paySettlement({expectedRevision:ledger.revision,payment});
+  let rejected=0;try{await f.paySettlement({expectedRevision:paid.revision,payment})}catch{rejected++}
+  route=await p.reset(route.instanceId,route.revision,'masterBatch',now);await prepare();await step('accept',{acceptedQuantity:200});
+  const other=await createTrainingFinanceStore(db,{id:'owner-b',role:'owner'},()=>true).loadSettlement();
+  const oldFinance=await f.load();db.close();db=await open();f=createTrainingFinanceStore(db,owner,()=>true);
+  ledger=await f.loadSettlement();const final=summary(ledger,owner);db.close();indexedDB.deleteDatabase(name);
+  return {before,competing:competing.filter(x=>x.status==='fulfilled').length,rejected,other,oldFinance,ledger,final};
+ });
+ expect(r).toMatchObject({before:{revision:0},competing:1,rejected:1,other:{revision:0},oldFinance:null,ledger:{revision:3},final:{totalAccruedKop:600000,paidKop:50000,totalRemainingKop:550000,knownBatchWagesKop:600000,knownProductWagesKop:0,profitKop:null}});
+ expect(new Set(r.ledger.accruals.map(a=>a.instanceId)).size).toBe(2);
+ expect(r.ledger.accruals[0].operationId).toBe(r.ledger.accruals[1].operationId);
+});

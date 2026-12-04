@@ -93,3 +93,71 @@ export function trainingFinanceSummary(raw,today){
  if(!date(today))throw Error('Проверьте дату');
  return metrics(restoreTrainingFinance(raw),today);
 }
+
+// Pure isolated settlement projection from synthetic accepted snapshots. Not linked to real routes, cash or payroll.
+export function trainingAccrualSettlement({accruals,payments},actor){
+ const valid=v=>typeof v==='string'&&/^[a-zA-Z0-9:_-]{1,160}$/.test(v);
+ const time=v=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
+ const money=v=>Number.isSafeInteger(v)&&v>=0;
+ const add=(a,b)=>{const n=a+b;if(!money(n))throw Error('Сумма вне диапазона');return n};
+ const key=(instanceId,operationId,payeeId)=>JSON.stringify([instanceId,operationId,payeeId]);
+ if(actor?.role!=='owner'||!valid(actor.id)||!Array.isArray(accruals)||!Array.isArray(payments)||accruals.length>500||payments.length>500)throw Error('Учебные расчёты недоступны');
+ const rows=new Map(),paidIds=new Set();
+ for(const a of accruals){
+  if(!a||a.trainingOnly!==true||!valid(a.instanceId)||!valid(a.operationId)||!valid(a.payeeId)||!valid(a.targetId)||!time(a.acceptedAt)||!['wages','installation'].includes(a.costGroup)||!['product','stockBatch'].includes(a.costTarget)||a.costTarget==='stockBatch'&&a.costGroup!=='wages'||!(a.amountKop===null&&a.tariffRevision===null||money(a.amountKop)&&valid(a.tariffRevision)))throw Error('Проверьте снимок начисления');
+  const k=key(a.instanceId,a.operationId,a.payeeId);
+  if(rows.has(k))throw Error('Повтор начисления');
+  rows.set(k,{instanceId:a.instanceId,operationId:a.operationId,payeeId:a.payeeId,targetId:a.targetId,costGroup:a.costGroup,costTarget:a.costTarget,acceptedAt:a.acceptedAt,tariffRevision:a.tariffRevision,amountKop:a.amountKop,paidKop:0,remainingKop:a.amountKop});
+ }
+ for(const p of payments){
+  if(!p||p.trainingOnly!==true||!valid(p.id)||paidIds.has(p.id)||!valid(p.instanceId)||!valid(p.operationId)||!valid(p.payeeId)||!time(p.paidAt)||!money(p.amountKop)||p.amountKop===0)throw Error('Проверьте учебную выплату');
+  const row=rows.get(key(p.instanceId,p.operationId,p.payeeId));
+  if(!row||row.remainingKop===null||p.paidAt<row.acceptedAt||p.amountKop>row.remainingKop)throw Error('Нет основания или выплата превышает остаток');
+  paidIds.add(p.id);row.paidKop=add(row.paidKop,p.amountKop);row.remainingKop-=p.amountKop;
+ }
+ let knownAccruedKop=0,paidKop=0,knownRemainingKop=0,unknownCount=0,knownProductWagesKop=0,knownInstallationKop=0,knownBatchWagesKop=0;
+ for(const r of rows.values()){
+  paidKop=add(paidKop,r.paidKop);
+  if(r.amountKop===null){unknownCount++;continue}
+  knownAccruedKop=add(knownAccruedKop,r.amountKop);knownRemainingKop=add(knownRemainingKop,r.remainingKop);
+  if(r.costGroup==='installation')knownInstallationKop=add(knownInstallationKop,r.amountKop);
+  else if(r.costTarget==='stockBatch')knownBatchWagesKop=add(knownBatchWagesKop,r.amountKop);
+  else knownProductWagesKop=add(knownProductWagesKop,r.amountKop);
+ }
+ return {trainingOnly:true,canAffectRealFinance:false,rows:[...rows.values()],knownAccruedKop,paidKop,knownRemainingKop,unknownCount,totalAccruedKop:unknownCount?null:knownAccruedKop,totalRemainingKop:unknownCount?null:knownRemainingKop,knownProductWagesKop,knownInstallationKop,knownBatchWagesKop,profitKop:null};
+}
+
+const settlementKey=a=>JSON.stringify([a.instanceId,a.operationId,a.payeeId]);
+const accrualFields=['trainingOnly','instanceId','operationId','payeeId','targetId','costGroup','costTarget','acceptedAt','tariffRevision','amountKop'];
+const paymentFields=['trainingOnly','id','instanceId','operationId','payeeId','paidAt','amountKop'];
+const pickFields=(a,fields)=>Object.fromEntries(fields.map(k=>[k,a[k]]));
+export function newTrainingSettlement(){
+ return {version:1,kind:'trainingSettlementOnly',canAffectRealFinance:false,revision:0,accruals:[],payments:[]};
+}
+export function restoreTrainingSettlement(raw,actor){
+ if(raw?.version!==1||raw.kind!=='trainingSettlementOnly'||raw.canAffectRealFinance!==false||!Array.isArray(raw.accruals)||!Array.isArray(raw.payments)||raw.revision!==raw.accruals.length+raw.payments.length)throw Error('Учебный реестр повреждён');
+ trainingAccrualSettlement(raw,actor);
+ return {...newTrainingSettlement(),revision:raw.revision,accruals:raw.accruals.map(a=>pickFields(a,accrualFields)),payments:raw.payments.map(p=>pickFields(p,paymentFields))};
+}
+export function mergeTrainingAccruals(raw,incoming,actor){
+ const s=restoreTrainingSettlement(raw,actor);
+ trainingAccrualSettlement({accruals:incoming,payments:[]},actor);
+ const known=new Map(s.accruals.map(a=>[settlementKey(a),a]));
+ for(const source of incoming){
+  const a=pickFields(source,accrualFields),k=settlementKey(a),old=known.get(k);
+  if(old){if(JSON.stringify(old)!==JSON.stringify(a))throw Error('Начисление изменилось');continue}
+  s.accruals.push(a);known.set(k,a);s.revision++;
+ }
+ return restoreTrainingSettlement(s,actor);
+}
+export function postTrainingSettlementPayment(raw,{expectedRevision,payment},actor){
+ const s=restoreTrainingSettlement(raw,actor);
+ if(s.revision!==expectedRevision)throw Error('Учебный реестр изменился. Обновите данные');
+ if(!payment||Object.keys(payment).some(k=>!paymentFields.includes(k)))throw Error('Проверьте учебную выплату');
+ s.payments.push(pickFields(payment,paymentFields));s.revision++;
+ return restoreTrainingSettlement(s,actor);
+}
+export function trainingSettlementStorageKey(ownerId){
+ if(!id(ownerId))throw Error('Учебный реестр недоступен');
+ return 'kd-v2-training-settlement:'+ownerId;
+}

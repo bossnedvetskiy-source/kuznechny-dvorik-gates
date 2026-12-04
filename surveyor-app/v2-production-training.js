@@ -123,3 +123,11 @@ export function blockedOrderQueue(orders,actor){
  if(actor?.role!=='owner'||typeof actor.id!=='string'||!actor.id||!Array.isArray(orders))return [];
  return orders.filter(o=>typeof o?.id==='string'&&Number.isSafeInteger(o.configurationRevision)&&o.configurationRevision>0).map(o=>({orderId:o.id,configurationRevision:o.configurationRevision,itemCount:Array.isArray(o.source?.items)?o.source.items.length:null,status:'blocked',canReleaseProduction:false,reason:'Нет проверенного допуска по договору и техническим данным'}));
 }
+
+// Only modern synthetic routes. No inference of legacy installer pay categories.
+export function trainingRouteAccrualSnapshots(raw){
+ if(!['masterBatch','filledContractor'].includes(raw?.scenario))return [];
+ if(typeof raw.instanceId!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(raw.instanceId))throw Error('Нет учебного экземпляра');
+ const s=trainingWageSummary(raw,TRAINING_ACTORS.owner);
+ return s.entries.map(e=>({trainingOnly:true,instanceId:raw.instanceId,operationId:e.id,payeeId:e.payeeId,targetId:raw.scenario==='masterBatch'?raw.instanceId+':'+e.taskId:raw.instanceId,costGroup:e.costGroup,costTarget:e.costTarget==='stockBatch'?'stockBatch':'product',acceptedAt:e.acceptedAt,tariffRevision:e.tariffRevision,amountKop:e.amountKop}));
+}
