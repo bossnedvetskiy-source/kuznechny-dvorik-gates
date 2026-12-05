@@ -219,16 +219,21 @@ export function calculateForgedCoreScenario(transfer,request,book){
  return costForgedProjection(projectForgedImportedArticle(transfer,request),book);
 }
 
-function costForgedProjection(p,book){
- const identity={article:p.article,product:p.product,quantity:p.quantity,cardRevision:p.cardRevision,geometryStatus:p.geometryStatus,hardware:p.hardware};
- const blocked={canQuote:false,canIssue:false,canReleaseProduction:false};
- if(p.status!=='scenario')return {...identity,status:'needsVerification',directKop:null,knownDirectKop:null,...blocked};
+function forgedRateIndex(book){
  if(book?.version!==1||book.status!=='draft'||!Number.isSafeInteger(book.revision)||book.revision<1||!Array.isArray(book.entries)||book.entries.length>500)throw Error('Нужна версия справочника ставок собственника');
  const index=new Map();
  for(const e of book.entries){
   if(!e||typeof e.code!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(e.code)||index.has(e.code)||!Number.isSafeInteger(e.rateKop)||e.rateKop<0||e.rateKop>100000000000)throw Error('Некорректная или повторная ставка');
   index.set(e.code,e);
  }
+ return index;
+}
+
+function costForgedProjection(p,book){
+ const identity={article:p.article,product:p.product,quantity:p.quantity,cardRevision:p.cardRevision,geometryStatus:p.geometryStatus,hardware:p.hardware};
+ const blocked={canQuote:false,canIssue:false,canReleaseProduction:false};
+ if(p.status!=='scenario')return {...identity,status:'needsVerification',directKop:null,knownDirectKop:null,...blocked};
+ const index=forgedRateIndex(book);
  const articleKey=p.article.slice(4).replaceAll('С','C');
  const lines=[],missing=[];
  function add(code,group,unit,quantity){
@@ -257,8 +262,9 @@ function costForgedProjection(p,book){
 // establish opening basis explicitly. Do not expose this adapter as an endpoint.
 export function calculateForgedDraftScenario(transfer,draft,book,settings={}){
  const plain=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
- if(!plain(settings)||Object.keys(settings).some(k=>!['dimensionBasis','quantity'].includes(k)))throw Error('Проверьте параметры расчёта');
+ if(!plain(settings)||Object.keys(settings).some(k=>!['dimensionBasis','quantity','paintPlan'].includes(k)))throw Error('Проверьте параметры расчёта');
  const {dimensionBasis,quantity=1}=settings;
+ const hasPaintPlan=Object.hasOwn(settings,'paintPlan');
  if(!Number.isSafeInteger(quantity)||quantity<1||quantity>100)throw Error('Проверьте количество');
  if(!plain(draft)||Object.keys(draft).some(k=>!['article','dimensions','options','forgedFrame','fill','sheetSpec'].includes(k))||!plain(draft.dimensions)||!plain(draft.options)||Object.keys(draft.options).some(k=>!['installation','posts'].includes(k))||typeof draft.options.installation!=='boolean'||typeof draft.options.posts!=='boolean'||!['open','sheet'].includes(draft.fill))throw Error('Требуется нормализованный черновик каркаса');
  const frame=normalizeForgedFrame(draft.forgedFrame),{product,hardware,paint}=frame;
@@ -281,11 +287,35 @@ export function calculateForgedDraftScenario(transfer,draft,book,settings={}){
   const expected=hardware[side+'Hinges']==='installed'?reference[side].installedWidthMm:reference[side].bareWidthMm;
   if(dimensions[side+'WidthMm']!==expected||dimensions[side+'HeightMm']!==1800)return unavailable('nonstandardOpening');
  }
- if(paint||draft.fill!=='open'||draft.sheetSpec!=null||validated.installation||validated.posts)return unavailable('unsupportedOperations');
+ if(hasPaintPlan&&!paint)throw Error('Покраска не выбрана');
+ if(paint&&!hasPaintPlan||draft.fill!=='open'||draft.sheetSpec!=null||validated.installation||validated.posts)return unavailable('unsupportedOperations');
  const p=projectForgedImportedArticle(transfer,{article:validated.article,product,quantity,hardware});
  const source={cardRevision:p.cardRevision,geometryStatus:p.geometryStatus};
  if(p.status!=='scenario')return unavailable('unverifiedArticle',source);
  // A different card with the same catalogue identity is not interchangeable.
  if(p.dimensions.heightMm!==1800||active.includes('gate')&&p.dimensions.leafMm!==1665||active.includes('wicket')&&p.dimensions.wicketMm!==940)return unavailable('cardGeometryMismatch',source);
+ if(paint)return {...unavailable('paintAllocationMissing',source),paintConsumables:forgedPaintConsumables(p,settings.paintPlan,book)};
  return {...costForgedProjection(p,book),configuration,...blocked};
+}
+
+// Trusted private surface evidence for the entire selected lot, not opening
+// area, blank length or purchased stock. The caller must review actual finished
+// contours, decor, joints and painted hardware before supplying this plan.
+// MASTER §7: 0.2 kg/m² for each selected layer, losses already included.
+// Partial coating material estimate only; no allocation of gas, prep or wages.
+function forgedPaintConsumables(p,plan,book){
+ const keys=['version','sourceRevision','cardRevision','article','product','quantity','hardware','areaMilliM2','finish'];
+ if(!plan||typeof plan!=='object'||Array.isArray(plan)||Object.keys(plan).some(k=>!keys.includes(k))||plan.version!==1||typeof plan.sourceRevision!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(plan.sourceRevision)||plan.cardRevision!==p.cardRevision||plan.article!==p.article||plan.product!==p.product||plan.quantity!==p.quantity||!plan.hardware||JSON.stringify(normalizeForgedHardware(p.product,plan.hardware))!==JSON.stringify(p.hardware)||!Number.isSafeInteger(plan.areaMilliM2)||plan.areaMilliM2<=0||plan.areaMilliM2>100000000||!['powder','powderAndLacquer'].includes(plan.finish))throw Error('Нет проверяемой площади для выбранной комплектации');
+ const index=forgedRateIndex(book);
+ const quantityKg=plan.areaMilliM2/5000;
+ const codes=plan.finish==='powder'?['paint-powder']:['paint-powder','paint-lacquer'];
+ const lines=codes.map(code=>{
+  const rate=index.get(code);
+  if(rate&&(rate.group!=='materials'||rate.unit!=='kg'))throw Error('Единица или группа ставки не совпадает: '+code);
+  return {code,group:'materials',unit:'kg',quantityKg,costKop:purchaseScenarioCost({referenceOnly:false,unit:'кг',buy:quantityKg},rate?.rateKop??null)};
+ });
+ const missing=lines.filter(x=>x.costKop===null).map(x=>x.code);
+ const coatingMaterialKop=missing.length?null:lines.reduce((n,x)=>n+x.costKop,0);
+ if(coatingMaterialKop!==null&&!Number.isSafeInteger(coatingMaterialKop))throw Error('Сумма превышает допустимую точность');
+ return {version:1,status:'partialScenario',sourceRevision:plan.sourceRevision,tariffRevision:book.revision,finish:plan.finish,areaMilliM2:plan.areaMilliM2,quantity:p.quantity,lines,missing,coatingMaterialKop,paintTotalKop:null,missingOperations:['gasAllocation','prepAllocation','laborAllocation'],canQuote:false,canIssue:false,canReleaseProduction:false};
 }
