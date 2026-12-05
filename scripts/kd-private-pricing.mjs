@@ -2,7 +2,7 @@
 // The caller is responsible for authorization, approved tariff storage and revision lookup.
 // This module contains no real rates and must not receive them in a browser.
 import {ART_GATE_CATALOG,artGateRequest,normalizeForgedFrame,normalizeForgedHardware} from '../surveyor-app/v2-art-gates.js';
-import {purchaseScenarioCost} from '../surveyor-app/v2-scenario-pricing.js';
+import {purchaseScenarioCost,capacityCostScenario} from '../surveyor-app/v2-scenario-pricing.js';
 import {packStock} from '../surveyor-app/simple-gate-engine.js';
 import {swingFramePlan} from '../surveyor-app/v2-swing-frame.js';
 import {makeSwingQuote} from '../surveyor-app/simple-gate-quote.js';
@@ -294,7 +294,10 @@ export function calculateForgedDraftScenario(transfer,draft,book,settings={}){
  if(p.status!=='scenario')return unavailable('unverifiedArticle',source);
  // A different card with the same catalogue identity is not interchangeable.
  if(p.dimensions.heightMm!==1800||active.includes('gate')&&p.dimensions.leafMm!==1665||active.includes('wicket')&&p.dimensions.wicketMm!==940)return unavailable('cardGeometryMismatch',source);
- if(paint)return {...unavailable('paintAllocationMissing',source),paintConsumables:forgedPaintConsumables(p,settings.paintPlan,book)};
+ if(paint){
+  const paintConsumables=forgedPaintConsumables(p,settings.paintPlan,book);
+  return {...unavailable(paintConsumables.paintTotalKop===null?'paintAllocationMissing':'paintCoreIntegrationPending',source),paintConsumables};
+ }
  return {...costForgedProjection(p,book),configuration,...blocked};
 }
 
@@ -302,9 +305,10 @@ export function calculateForgedDraftScenario(transfer,draft,book,settings={}){
 // area, blank length or purchased stock. The caller must review actual finished
 // contours, decor, joints and painted hardware before supplying this plan.
 // MASTER §7: 0.2 kg/m² for each selected layer, losses already included.
-// Partial coating material estimate only; no allocation of gas, prep or wages.
+// Coat consumption and optional explicitly sourced normal-capacity pools.
+// Never infer a production cycle count, a mixed load or a monthly wage tariff.
 function forgedPaintConsumables(p,plan,book){
- const keys=['version','sourceRevision','cardRevision','article','product','quantity','hardware','areaMilliM2','finish'];
+ const keys=['version','sourceRevision','cardRevision','article','product','quantity','hardware','areaMilliM2','finish','allocation'];
  if(!plan||typeof plan!=='object'||Array.isArray(plan)||Object.keys(plan).some(k=>!keys.includes(k))||plan.version!==1||typeof plan.sourceRevision!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(plan.sourceRevision)||plan.cardRevision!==p.cardRevision||plan.article!==p.article||plan.product!==p.product||plan.quantity!==p.quantity||!plan.hardware||JSON.stringify(normalizeForgedHardware(p.product,plan.hardware))!==JSON.stringify(p.hardware)||!Number.isSafeInteger(plan.areaMilliM2)||plan.areaMilliM2<=0||plan.areaMilliM2>100000000||!['powder','powderAndLacquer'].includes(plan.finish))throw Error('Нет проверяемой площади для выбранной комплектации');
  const index=forgedRateIndex(book);
  const quantityKg=plan.areaMilliM2/5000;
@@ -317,5 +321,33 @@ function forgedPaintConsumables(p,plan,book){
  const missing=lines.filter(x=>x.costKop===null).map(x=>x.code);
  const coatingMaterialKop=missing.length?null:lines.reduce((n,x)=>n+x.costKop,0);
  if(coatingMaterialKop!==null&&!Number.isSafeInteger(coatingMaterialKop))throw Error('Сумма превышает допустимую точность');
- return {version:1,status:'partialScenario',sourceRevision:plan.sourceRevision,tariffRevision:book.revision,finish:plan.finish,areaMilliM2:plan.areaMilliM2,quantity:p.quantity,lines,missing,coatingMaterialKop,paintTotalKop:null,missingOperations:['gasAllocation','prepAllocation','laborAllocation'],canQuote:false,canIssue:false,canReleaseProduction:false};
+ const {pools,missingOperations,plannedKop,actualKop,varianceKop}=forgedPaintAllocation(p,plan.allocation);
+ const paintTotalKop=coatingMaterialKop===null||plannedKop===null?null:coatingMaterialKop+plannedKop;
+ if(paintTotalKop!==null&&!Number.isSafeInteger(paintTotalKop))throw Error('Сумма превышает допустимую точность');
+ return {version:1,status:paintTotalKop===null?'partialScenario':'plannedScenario',sourceRevision:plan.sourceRevision,tariffRevision:book.revision,finish:plan.finish,areaMilliM2:plan.areaMilliM2,quantity:p.quantity,lines,missing,coatingMaterialKop,paintTotalKop,missingOperations,allocation:{pools,plannedKop,actualKop,varianceKop,canPost:false},canQuote:false,canIssue:false,canReleaseProduction:false};
+}
+
+// Each supplied pool has the selected lot as numerator and a separately
+// established comparable-unit denominator. Gas, prep and labor may have
+// different periods. actualLotKop is a verified allocation to THIS lot,
+// not an entire monthly payroll. Never infer any pool from another.
+function forgedPaintAllocation(p,allocation){
+ const names=['gasAllocation','prepAllocation','laborAllocation'];
+ if(allocation!==undefined&&(!allocation||typeof allocation!=='object'||Array.isArray(allocation)||Object.keys(allocation).some(k=>!names.includes(k))))throw Error('Проверьте источники затрат покраски');
+ const pools=[],missingOperations=[];
+ const sumOrNull=(rows,key)=>{
+  if(rows.some(r=>r[key]===null))return null;
+  let n=0;for(const r of rows){n+=r[key];if(!Number.isSafeInteger(n))throw Error('Сумма превышает допустимую точность')}return n;
+ };
+ const ids=new Set();
+ for(const name of names){
+  const row=allocation?.[name];
+  if(row===undefined){missingOperations.push(name);pools.push({name,sourceRevision:null,poolId:null,plannedKop:null,remainingPoolKop:null,actualLotKop:null,varianceKop:null,canPost:false});continue}
+  if(!row||typeof row!=='object'||Array.isArray(row)||Object.keys(row).some(k=>!['poolId','sourceRevision','capacity','normalPoolKop','actualLotKop'].includes(k))||typeof row.poolId!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(row.poolId)||ids.has(row.poolId)||typeof row.sourceRevision!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(row.sourceRevision))throw Error('Нет отдельного источника распределения');
+  ids.add(row.poolId);
+  const a=capacityCostScenario({capacity:row.capacity,loaded:p.quantity,normalPoolKop:row.normalPoolKop,actualLotKop:row.actualLotKop});
+  if(a.plannedKop===null)missingOperations.push(name);
+  pools.push({name,poolId:row.poolId,sourceRevision:row.sourceRevision,capacity:row.capacity,...a});
+ }
+ return {pools,missingOperations,plannedKop:sumOrNull(pools,'plannedKop'),actualKop:sumOrNull(pools,'actualLotKop'),varianceKop:sumOrNull(pools,'varianceKop')};
 }
