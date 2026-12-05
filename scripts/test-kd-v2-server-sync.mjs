@@ -5,6 +5,7 @@ import {mkdtemp,mkdir,writeFile,rm,realpath} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {once} from 'node:events';
+import {chromium} from '@playwright/test';
 
 // This harness has no option for a remote database or real credentials.
 // It runs only in the dedicated ephemeral CI MySQL service.
@@ -17,6 +18,7 @@ const password=randomBytes(24).toString('hex');
 const env={...process.env,HOME:home,KD_CI_TEST_PASSWORD:password};
 const port=18765,origin='http://127.0.0.1:'+port;
 let server=null,serverLog='',checks=0;
+const router=join(home,'ci-router.php');
 function check(value,label){assert.ok(value,label);checks++}
 function eq(actual,expected,label){assert.deepEqual(actual,expected,label);checks++}
 async function request(route,token,body,status=200){
@@ -34,7 +36,7 @@ async function stopServer(){
 }
 async function startServer(serverEnv){
  if(server)throw Error('Stop the previous isolated PHP server first');
- server=spawn('php',['-S','127.0.0.1:'+port,'-t',dist],{env:serverEnv,stdio:['ignore','ignore','pipe']});
+ server=spawn('php',['-S','127.0.0.1:'+port,'-t',dist,router],{env:serverEnv,stdio:['ignore','ignore','pipe']});
  server.stderr.on('data',d=>{serverLog=(serverLog+String(d)).slice(-6000)});
  let ready=false;
  for(let i=0;i<80;i++){
@@ -89,6 +91,22 @@ $paint=['itemId'=>'item-1','operation'=>'painting','eligibleRole'=>'painter','ti
 foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['drawingRevision'=>null])],'bad-order'=>[$paint,$op],'duplicate-operation'=>[$op,$op],'synthetic-old'=>[$op]] as $id=>$ops)$basis->execute([$id,json_encode($ops,JSON_THROW_ON_ERROR)]);
 `;
  execFileSync('php',['-r',seed,dist,resolve('timeweb/migrations/kd-v2-production.sql')],{env,stdio:['ignore','pipe','pipe'],timeout:30000});
+ // CI only: same-origin routing to the existing PHP API. Never part of a build.
+ await writeFile(router,String.raw`<?php
+ $path=parse_url($_SERVER['REQUEST_URI'],PHP_URL_PATH);
+ if($path==='/__kd-ci-production.html'){
+  header('Content-Type: text/html; charset=utf-8');
+  header('Cache-Control: no-store');
+  echo '<!doctype html><meta charset="utf-8"><title>Synthetic production CI</title>';
+  return true;
+ }
+ if(in_array($path,['/api/surveyor/me','/api/surveyor/production-tasks-v2'],true)){
+  $_GET['__route']=substr($path,5);
+  require $_SERVER['DOCUMENT_ROOT'].'/local-api.php';
+  return true;
+ }
+ return false;
+ `,{mode:0o600,flag:'wx'});
  await startServer(env);
  const login=async username=>(await request('surveyor/login',null,{username,password})).token;
  const owner=await login('owner'),first=await login('first'),second=await login('second');
@@ -170,8 +188,77 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
  eq((await tasks(otherToken)).tasks,[],'same role different principal sees none');
  noDisclosure(await action(otherToken,'task-fab',1,'start','foreign-start',{},404),'foreign action denied');
  noDisclosure(await action(painterToken,'task-paint',1,'start','early-paint',{},409),'predecessor not accepted');
- await action(workerToken,'task-fab',1,'start','fab-start');
- await action(workerToken,'task-fab',2,'complete','fab-complete');
+ // Browser -> real transport -> real PHP -> disposable MySQL, with the
+ // same IndexedDB adapter that will be used in the production workspace.
+ const browser=await chromium.launch();
+ let browserCommands;
+ try{
+  const context=await browser.newContext({serviceWorkers:'block'});
+  const page=await context.newPage();
+  await page.goto(origin+'/__kd-ci-production.html');
+  const initial=await page.evaluate(async({workerId,workerToken,otherId,otherToken})=>{
+   const {createProductionTransport}=await import('/surveyor-app/v2-production-transport.js');
+   const {createProductionSyncStore}=await import('/surveyor-app/v2-production-sync.js');
+   const actor={id:workerId,role:'welder'},other={id:otherId,role:'welder'};
+   let active=true;
+   const isActive=()=>active;
+   const worker=createProductionTransport(actor,workerToken,isActive);
+   const otherRequest=createProductionTransport(other,otherToken,()=>true);
+   const wrong=createProductionTransport(actor,otherToken,()=>true);
+   const denied=async(fn,status)=>{try{await fn();return false}catch(e){return e.status===status}};
+   const unverified=await denied(()=>worker('/production-tasks-v2',{method:'GET'}),403);
+   const mismatch=await denied(()=>wrong('/me',{method:'GET'}),403);
+   const mismatchedTask=await denied(()=>wrong('/production-tasks-v2',{method:'GET'}),403);
+   const arbitraryRoute=await denied(()=>worker('/owner-costs',{method:'GET'}),403);
+   const open=()=>new Promise((resolve,reject)=>{
+    const q=indexedDB.open('synthetic-production-e2e',1);
+    q.onupgradeneeded=()=>q.result.createObjectStore('meta',{keyPath:'key'});
+    q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);
+   });
+   let db=await open();
+   const make=()=>createProductionSyncStore(db,actor,{isActive,request:worker});
+   const store=make(),first=await store.refresh();
+   const otherStore=createProductionSyncStore(db,other,{isActive:()=>true,request:otherRequest});
+   const second=await otherStore.refresh();
+   window.__productionCI={store,async reopen(){db.close();db=await open();this.store=make();return this.store.load()},async commands(){
+    return new Promise((resolve,reject)=>{
+     const q=db.transaction('meta').objectStore('meta').get('kd-v2-server-production:welder:'+workerId);
+     q.onsuccess=()=>resolve(q.result.value.pending);q.onerror=()=>reject(q.error);
+    });
+   },async close(){active=false;const stopped=await denied(()=>worker('/me',{method:'GET'}),401);db.close();return stopped}};
+   return {first,second,unverified,mismatch,mismatchedTask,arbitraryRoute};
+  },{workerId,workerToken,otherId,otherToken});
+  eq(ids(initial.first.tasks),['task-fab'],'real browser reads personal tasks');
+  eq(initial.second.tasks,[],'real browser same role account isolated');
+  check(initial.unverified&&initial.mismatch&&initial.mismatchedTask&&initial.arbitraryRoute,'transport rejects wrong account and legacy route');
+  await context.setOffline(true);
+  const local=await page.evaluate(async()=>{
+   const p=window.__productionCI;
+   await p.store.enqueue('task-fab','start');
+   const pending=await p.store.enqueue('task-fab','complete');
+   const reopened=await p.reopen();
+   let offline=false;try{await p.store.flush()}catch(e){offline=e.network===true}
+   return {pending,reopened,offline,commands:await p.commands()};
+  });
+  eq(local.pending.tasks[0].status,'assigned','offline does not pretend server completion');
+  eq(local.pending.tasks[0].localStatus,'completed','offline local work saved');
+  eq(local.reopened.pendingCount,2,'offline reopen retains commands');
+  check(local.offline,'actual browser network failure reported');
+  browserCommands=local.commands;
+  eq(browserCommands.length,2,'two stable command IDs');
+  await context.setOffline(false);
+  const completed=await page.evaluate(()=>window.__productionCI.store.flush());
+  eq(completed.pendingCount,0,'real PHP confirms queued commands');
+  eq(completed.tasks[0].status,'completed','real browser server status');
+  eq(completed.tasks[0].revision,3,'real browser server revision');
+  eq(completed.tasks[0].accrual,null,'no accrual before acceptance');
+  check(await page.evaluate(()=>window.__productionCI.close()),'inactive session cannot send request');
+  await context.close();
+ }finally{await browser.close()}
+ // Preserve the original HTTP checks, now as exact replay after the browser
+ // applied the same two operations; no duplicate transitions are allowed.
+ eq((await action(workerToken,'task-fab',1,'start',browserCommands[0].requestId)).replayed,true,'browser start replay');
+ eq((await action(workerToken,'task-fab',2,'complete',browserCommands[1].requestId)).replayed,true,'browser completion replay');
  noDisclosure(await action(workerToken,'task-fab',3,'accept','self-accept',{},403),'worker cannot accept own work');
  await action(owner,'task-fab',3,'return','fab-return',{reason:'Synthetic rework'});
  await action(workerToken,'task-fab',4,'start','fab-restart');

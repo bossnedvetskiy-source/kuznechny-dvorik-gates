@@ -120,6 +120,11 @@ jobs:
       - name: Verify PHP article quote against all model references
         if: (success() || failure()) && steps.preview.outcome == 'success'
         run: php scripts/test-timeweb-gate-quote.php timeweb-dist
+      - name: Install Chromium for real isolated PHP browser integration
+        if: (success() || failure()) && steps.preview.outcome == 'success'
+        env:
+          PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT: '120000'
+        run: npx playwright install --with-deps chromium
       - name: Verify real PHP sync against disposable MySQL (no production access)
         if: (success() || failure()) && steps.preview.outcome == 'success'
         env:
