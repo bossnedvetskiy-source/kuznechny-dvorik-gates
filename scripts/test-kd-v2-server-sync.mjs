@@ -100,7 +100,7 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
   echo '<!doctype html><meta charset="utf-8"><title>Synthetic production CI</title>';
   return true;
  }
- if(in_array($path,['/api/surveyor/me','/api/surveyor/production-tasks-v2'],true)){
+ if(in_array($path,['/api/surveyor/me','/api/surveyor/production-tasks-v2','/api/surveyor/production-assignees-v2'],true)){
   $_GET['__route']=substr($path,5);
   require $_SERVER['DOCUMENT_ROOT'].'/local-api.php';
   return true;
@@ -189,7 +189,54 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
  noDisclosure(await action(owner,'task-fab',0,'assign','wrong-role',{assigneeId:painterId,dueDate:null},400),'role mismatch');
  noDisclosure(await action(owner,'task-old',0,'assign','old-version',{assigneeId:workerId,dueDate:null},409),'superseded version cannot be edited');
  noDisclosure(await action(owner,'task-fab',0,'assign','bad-price',{assigneeId:workerId,dueDate:null,amountKop:1},400),'client cannot set rate');
- await action(owner,'task-fab',0,'assign','assign-fab',{assigneeId:workerId,dueDate:null});
+ // Exercise the existing owner screen with a separate browser context and
+ // actual authenticated PHP requests. Do not mount the legacy shell.
+ const ownerActor=(await request('surveyor/me',owner)).user;
+ async function withOwnerScreen(fn){
+  const browser=await chromium.launch();
+  try{
+   const ctx=await browser.newContext({serviceWorkers:'block',viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+   const page=await ctx.newPage();
+   await page.goto(origin+'/__kd-ci-production.html');
+   await page.evaluate(async({actor,token})=>{
+    const {createProductionTransport}=await import('/surveyor-app/v2-production-transport.js');
+    const {createProductionSyncStore}=await import('/surveyor-app/v2-production-sync.js');
+    const {mountPersonalProductionQueue}=await import('/surveyor-app/v2-production-ui.js');
+    const db=await new Promise((resolve,reject)=>{
+     const q=indexedDB.open('synthetic-owner-e2e',1);
+     q.onupgradeneeded=()=>q.result.createObjectStore('meta',{keyPath:'key'});
+     q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);
+    });
+    let active=true;const isActive=()=>active;
+    const request=createProductionTransport(actor,token,isActive);
+    const store=createProductionSyncStore(db,actor,{isActive,request});
+    const root=document.createElement('main');root.id='owner-ci-root';document.body.append(root);
+    const view=mountPersonalProductionQueue(root,{store,actor,isActive,loadAssignees:()=>request('/production-assignees-v2',{method:'GET'})});
+    window.__ownerCI={load:()=>store.load(),close(){active=false;view.destroy();db.close()}};
+   },{actor:ownerActor,token:owner});
+   const root=page.locator('#owner-ci-root');
+   await expect(root.getByRole('heading',{name:'Производственные задания'})).toBeVisible();
+   await fn(page,ctx,root);
+   await page.evaluate(()=>window.__ownerCI.close());
+   await expect(root.locator('[data-personal-production-queue]')).toHaveCount(0);
+   await ctx.close();
+  }finally{await browser.close()}
+ }
+ await withOwnerScreen(async(page,ctx,root)=>{
+  const task=root.locator('[data-personal-task="task-fab"]');
+  const select=task.locator('[data-owner-assignee="task-fab"]');
+  await expect(select.locator('option')).toHaveCount(3);
+  eq((await select.locator('option').evaluateAll(rows=>rows.map(r=>r.value))).filter(Boolean).sort(),[workerId,otherId].sort(),'owner UI lists exact qualification');
+  await select.selectOption(workerId);
+  await task.locator('[data-owner-due="task-fab"]').fill('2026-12-10');
+  await task.locator('[data-owner-action="assign"]').click();
+  await expect(task).toContainText('Срок: 2026-12-10');
+  await expect(task).toContainText('Исполнитель: Synthetic worker');
+  const stored=await page.evaluate(()=>window.__ownerCI.load());
+  eq(stored.tasks.find(t=>t.id==='task-fab').revision,1,'assignment UI committed on PHP');
+  eq(stored.pendingCount,0,'assignment UI confirmed');
+  check(true,'owner mobile assignment with real directory and PHP');
+ });
  await action(owner,'task-paint',0,'assign','assign-paint',{assigneeId:painterId,dueDate:null});
  await action(owner,'task-install',0,'assign','assign-install',{assigneeId:contractorId,dueDate:null});
  eq(ids((await tasks(workerToken)).tasks),['task-fab'],'worker sees only own assignment');
@@ -304,13 +351,33 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
  await action(workerToken,'task-fab',5,'block','fab-block',{reason:'Synthetic pause'});
  await action(workerToken,'task-fab',6,'resume','fab-resume');
  await action(workerToken,'task-fab',7,'complete','fab-recomplete');
- const acceptance=await action(owner,'task-fab',8,'accept','fab-accept');
+ let acceptance,acceptCommand;
+ await withOwnerScreen(async(page,ctx,root)=>{
+  const task=root.locator('[data-personal-task="task-fab"]');
+  await expect(task.locator('[data-owner-action="accept"]')).toBeVisible();
+  await expect(root.locator('[data-personal-confirmed-accrual="task-fab"]')).toHaveCount(0);
+  // Capture the real request ID for exact replay of the confirmed acceptance.
+  const posted=page.waitForRequest(r=>r.method()==='POST'&&new URL(r.url()).pathname==='/api/surveyor/production-tasks-v2');
+  await task.locator('[data-owner-action="accept"]').click();
+  acceptCommand=(await posted).postDataJSON();
+  await expect(task).toHaveCount(0);
+  await root.locator('summary').filter({hasText:'Подтверждённые начисления'}).click();
+  await expect(root.locator('[data-personal-confirmed-accrual="task-fab"]')).toContainText('123');
+  const stored=await page.evaluate(()=>window.__ownerCI.load());
+  acceptance={task:stored.tasks.find(t=>t.id==='task-fab')};
+  eq(acceptance.task.revision,9,'owner acceptance UI confirmed on PHP');
+  eq(stored.pendingCount,0,'acceptance UI no pending commands');
+  await ctx.setOffline(true);
+  await expect(root).toContainText('Без интернета: просмотр');
+  await expect(root.locator('[data-owner-action]')).toHaveCount(0);
+  check(true,'owner mobile acceptance and offline read-only verified');
+ });
  eq(acceptance.task.accrual,{costGroup:'wages',amountKop:12300,tariffRevision:'synthetic-rate-1',status:'accrued'},'accepted snapshot');
- const retry=await action(owner,'task-fab',8,'accept','fab-accept');
+ const retry=await action(owner,'task-fab',8,'accept',acceptCommand.requestId);
  eq(retry.replayed,true,'same operation retry');
  eq(retry.appliedRevision,9,'same accepted revision');
  eq(retry.task.acceptedAt,acceptance.task.acceptedAt,'acceptance not duplicated');
- noDisclosure(await action(owner,'task-fab',9,'accept','fab-accept',{},409),'changed payload with same request rejected');
+ noDisclosure(await action(owner,'task-fab',9,'accept',acceptCommand.requestId,{},409),'changed payload with same request rejected');
  noDisclosure(await action(owner,'task-fab',9,'accept','fab-accept-again',{},409),'new duplicate acceptance rejected');
  await action(painterToken,'task-paint',1,'start','paint-start');
  await action(painterToken,'task-paint',2,'complete','paint-complete');
