@@ -476,3 +476,50 @@ console.log('Forged draft bridge: 15 product/hinge cases, exact openings, unchan
  assert.equal(calculateForgedDraftScenario(fullTransfer,draft,book,{dimensionBasis:'opening',quantity:2}).reason,'unsupportedOperations');
 }
 console.log('Forged paint: exact lot surface, two coating modes, shared kg arithmetic, stale plan guards and partial-only costing passed');
+
+
+// Normal-capacity scenarios are not postings. Each input pool needs its own
+// comparable-unit capacity and actual expenditure allocated to this lot.
+{
+ const {capacityCostScenario}=await import('../surveyor-app/v2-scenario-pricing.js');
+ let count=0;
+ for(const capacity of [2,3,4,15,30])for(let loaded=1;loaded<=capacity;loaded++)for(const normalPoolKop of [0,1,2,3,100,100001,100000000000]){
+  const p=capacityCostScenario({capacity,loaded,normalPoolKop,actualLotKop:normalPoolKop});
+  assert.equal(p.plannedKop+p.remainingPoolKop,normalPoolKop);
+  assert.equal(p.plannedKop+p.varianceKop,normalPoolKop);
+  assert(p.plannedKop>=0&&p.remainingPoolKop>=0);assert.equal(p.canPost,false);
+  if(loaded===capacity)assert.equal(p.plannedKop,normalPoolKop);
+  assert.equal(capacityCostScenario({capacity,loaded,normalPoolKop}).varianceKop,null);
+  count++;
+ }
+ assert.equal(count,378);
+ assert.deepEqual(capacityCostScenario({capacity:3,loaded:1,normalPoolKop:100000,actualLotKop:100000}),{plannedKop:33333,remainingPoolKop:66667,actualLotKop:100000,varianceKop:66667,canPost:false});
+ assert.equal(capacityCostScenario({capacity:3,loaded:2,normalPoolKop:100000,actualLotKop:10000}).varianceKop,-56667);
+ assert.equal(capacityCostScenario({capacity:3,loaded:2,normalPoolKop:null,actualLotKop:0}).plannedKop,null);
+ assert.equal(capacityCostScenario({capacity:3,loaded:2,normalPoolKop:0}).plannedKop,0);
+ for(const patch of [{capacity:0},{loaded:0},{loaded:4},{normalPoolKop:-1},{actualLotKop:-1},{normalPoolKop:1.1},{normalPoolKop:undefined},{capacity:1.5}])assert.throws(()=>capacityCostScenario({capacity:3,loaded:1,normalPoolKop:100,...patch}));
+ const {calculateForgedDraftScenario}=await import('./kd-private-pricing.mjs');
+ const card={...forgedCard,dimensions:{leafMm:1665,wicketMm:940,heightMm:1800}};
+ const fullTransfer={...transfer,articles:transfer.articles.map((c,i)=>i===0?{...card,article:c.article}:c)};
+ const article=fullTransfer.articles[0].article;
+ const draft={article,dimensions:{gateWidthMm:3350,gateHeightMm:1800,wicketWidthMm:950,wicketHeightMm:1800},options:{installation:false,posts:false},fill:'open',forgedFrame:{version:1,product:'set',hardware:{},paint:true}};
+ const pool=(poolId,capacity,normalPoolKop,actualLotKop)=>({poolId,sourceRevision:'synthetic-pool-r1',capacity,normalPoolKop,actualLotKop});
+ const allocation={gasAllocation:pool('gas-1',3,100000,100000),prepAllocation:pool('prep-1',6,60000,20000),laborAllocation:pool('labor-1',30,300000,15000)};
+ const plan={version:1,sourceRevision:'synthetic-surface-r1',cardRevision:card.revision,article,product:'set',quantity:1,hardware:{},areaMilliM2:5000,finish:'powder',allocation};
+ const book={version:1,status:'draft',revision:11,entries:[{code:'paint-powder',group:'materials',unit:'kg',rateKop:10000}]};
+ const run=(a=allocation,b=book)=>calculateForgedDraftScenario(fullTransfer,draft,b,{dimensionBasis:'opening',quantity:1,paintPlan:{...plan,allocation:a}});
+ const before=JSON.stringify(allocation),q=run(),p=q.paintConsumables;
+ assert.equal(q.reason,'paintCoreIntegrationPending');assert.equal(q.directKop,null);assert.equal(q.canQuote,false);assert.equal(q.canIssue,false);assert.equal(q.canReleaseProduction,false);
+ assert.equal(p.status,'plannedScenario');assert.equal(p.coatingMaterialKop,10000);
+ assert.equal(p.allocation.plannedKop,53333);assert.equal(p.allocation.actualKop,135000);assert.equal(p.allocation.varianceKop,81667);
+ assert.equal(p.paintTotalKop,63333);assert.equal(p.allocation.canPost,false);assert.deepEqual(p.missingOperations,[]);
+ assert.equal(JSON.stringify(allocation),before);
+ const partial=run({gasAllocation:allocation.gasAllocation}).paintConsumables;
+ assert.equal(partial.paintTotalKop,null);assert.equal(partial.allocation.plannedKop,null);assert.deepEqual(partial.missingOperations,['prepAllocation','laborAllocation']);
+ const unknownActual=run({...allocation,laborAllocation:{...allocation.laborAllocation,actualLotKop:null}}).paintConsumables;
+ assert.equal(unknownActual.paintTotalKop,63333);assert.equal(unknownActual.allocation.actualKop,null);assert.equal(unknownActual.allocation.varianceKop,null);
+ assert.equal(run({...allocation,gasAllocation:{...allocation.gasAllocation,normalPoolKop:null}}).paintConsumables.paintTotalKop,null);
+ assert.equal(run(allocation,{...book,entries:[]}).paintConsumables.paintTotalKop,null);
+ for(const a of [null,{...allocation,extra:{}},{...allocation,laborAllocation:{...allocation.laborAllocation,poolId:'gas-1'}},{...allocation,gasAllocation:{...allocation.gasAllocation,capacity:0}},{...allocation,gasAllocation:{...allocation.gasAllocation,sourceRevision:''}},{...allocation,gasAllocation:{...allocation.gasAllocation,actualLotKop:-1}}])assert.throws(()=>run(a));
+}
+console.log('Paint capacity: 378 normal-capacity cases, actual variance, separate pools and no financial posting passed');
