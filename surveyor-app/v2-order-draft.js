@@ -151,7 +151,11 @@ export function orderDrawingRequirements(order,actor){
    source='generated2D';variant=kind==='frames'?d.product:kind==='sliding'?'sliding':'trusses';
    status='geometryApprovalPending';
   }
-  return {itemId:id,category,article,variant,summary,source,status,drawingId:null,drawingRevision:null,work:draftWorkScope(kind,d),canReleaseProduction:false};
+  const work=draftWorkScope(kind,d);
+  // Structured identity avoids concatenation collisions and binds the prospective
+  // task to exactly one order configuration. Not an issued task or payroll key.
+  for(const op of work.operations){op.operationRef={orderId:order.id,configurationRevision:order.configurationRevision,itemId:id,operation:op.operation};op.costGroup=op.operation==='installation'?'installation':'wages';}
+  return {itemId:id,category,article,variant,summary,source,status,drawingId:null,drawingRevision:null,work,canReleaseProduction:false};
  });
  return {version:1,orderId:order.id,configurationRevision:order.configurationRevision,rows,canReleaseProduction:false};
 }

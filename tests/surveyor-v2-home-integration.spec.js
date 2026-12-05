@@ -2831,7 +2831,10 @@ test('saved order work scope skips unselected operations and keeps assignments a
  const ops=id=>byId[id].operations.map(x=>x.operation);
  expect(ops('bare')).toEqual(['fabrication']);
  expect(ops('full')).toEqual(['fabrication','painting','sheathing','installation']);
- expect(byId.full.operations[3]).toMatchObject({scope:'gate',eligibleRoles:['contractor']});
+ expect(byId.full.operations[3]).toMatchObject({scope:'gate',eligibleRoles:['contractor'],costGroup:'installation',operationRef:{orderId:'work-test',configurationRevision:2,itemId:'full',operation:'installation'}});
+ expect(byId.bare.operations[0]).toMatchObject({costGroup:'wages',operationRef:{orderId:'work-test',configurationRevision:2,itemId:'bare',operation:'fabrication'}});
+ expect(result.next.rows.find(x=>x.itemId==='bare').work.operations[0].operationRef.configurationRevision).toBe(3);
+ expect(new Set(result.p.rows.flatMap(x=>x.work.operations.map(o=>JSON.stringify(o.operationRef)))).size).toBe(result.p.rows.reduce((n,x)=>n+x.work.operations.length,0));
  expect(byId.legacy.needsReview).toEqual(['painting','sheathing']);
  expect(ops('forged')).toEqual(['fabrication']);
  expect(ops('fence')).toEqual(['fabrication','painting','sheathing','installation']);
@@ -3422,6 +3425,43 @@ test('modern training acceptance archives accruals atomically and reset keeps pa
  expect(r).toMatchObject({before:{revision:0},competing:1,rejected:1,other:{revision:0},oldFinance:null,ledger:{revision:3},final:{totalAccruedKop:600000,paidKop:50000,totalRemainingKop:550000,knownBatchWagesKop:600000,knownProductWagesKop:0,profitKop:null}});
  expect(new Set(r.ledger.accruals.map(a=>a.instanceId)).size).toBe(2);
  expect(r.ledger.accruals[0].operationId).toBe(r.ledger.accruals[1].operationId);
+});
+
+
+test('accepted work without a rate reaches the same personal archive exactly once and cannot be paid',async({page,context})=>{
+ await login(page,'admin');
+ const result=await page.evaluate(async()=>{
+  const {createTrainingStore}=await import('./v2-production-store.js'),{createTrainingFinanceStore}=await import('./v2-finance-store.js'),{TRAINING_ACTORS:a,trainingWageSummary,trainingOperationTitle}=await import('./v2-production-training.js'),{trainingAccrualSettlement}=await import('./v2-finance-training.js'),{mountProductionBoard}=await import('./v2-production-ui.js');
+  const name='kd-unknown-rate-'+crypto.randomUUID(),owner={id:'owner-demo',role:'owner'},now='2026-12-05T05:30:00.000Z';
+  const open=()=>new Promise((resolve,reject)=>{const r=indexedDB.open(name,1);r.onupgradeneeded=()=>r.result.createObjectStore('meta',{keyPath:'key'});r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
+  let db=await open(),store=createTrainingStore(db,owner,()=>true),finance=createTrainingFinanceStore(db,owner,()=>true),route=await store.create('unpricedSheathing',now);
+  const step=async(task,action,actor=a.owner,extra={})=>{route=await store.transition({instanceId:route.instanceId,expectedRevision:route.revision,taskId:task.id,actor,action,now,...extra})};
+  const [swing,sheath,mount]=route.tasks;
+  await step(swing,'assign',a.owner,{assignee:a.master.id,dueDate:null});await step(swing,'start',a.master);await step(swing,'complete',a.master);await step(swing,'accept');
+  await step(sheath,'assign',a.owner,{assignee:a.sheather.id,dueDate:null});await step(sheath,'start',a.sheather);await step(sheath,'complete',a.sheather);
+  const before=await finance.loadSettlement();await step(sheath,'return',a.owner,{reason:'Учебная доработка'});await step(sheath,'start',a.sheather);await step(sheath,'complete',a.sheather);
+  const input={instanceId:route.instanceId,expectedRevision:route.revision,taskId:sheath.id,actor:a.owner,action:'accept',now};
+  const competing=await Promise.allSettled([store.transition(input),store.transition(input)]);route=await store.load();
+  let ledger=await finance.loadSettlement(),row=ledger.accruals.find(x=>x.payeeId===a.sheather.id),paymentDenied=false;
+  try{await finance.paySettlement({expectedRevision:ledger.revision,payment:{trainingOnly:true,id:'not-payable',instanceId:row.instanceId,operationId:row.operationId,payeeId:row.payeeId,paidAt:now,amountKop:1}})}catch{paymentDenied=true}
+  await step(mount,'assign',a.owner,{assignee:a.contractor.id,dueDate:null});await step(mount,'start',a.contractor);await step(mount,'complete',a.contractor);await step(mount,'accept');
+  const current=trainingWageSummary(route,a.owner),personal=await store.loadPersonalSettlement(a.sheather),contractor=await store.loadPersonalSettlement(a.contractor);
+  db.close();db=await open();store=createTrainingStore(db,owner,()=>true);finance=createTrainingFinanceStore(db,owner,()=>true);route=await store.load();
+  ledger=await finance.loadSettlement();const restored=trainingAccrualSettlement(ledger,owner),again=await store.loadPersonalSettlement(a.sheather);
+  const dialog=document.createElement('dialog');document.body.append(dialog);mountProductionBoard(dialog,{store,orderStore:{list:async()=>[]},actor:owner});dialog.showModal();
+  return {before,competing:competing.filter(x=>x.status==='fulfilled').length,row,paymentDenied,current,personal,contractor,ledger,restored,again,title:trainingOperationTitle(row.operationId)};
+ });
+ expect(result).toMatchObject({before:{revision:1},competing:1,paymentDenied:true,row:{amountKop:null,tariffRevision:null,costGroup:'wages'},current:{accruedKop:null,wagesKop:null,installationKop:88800,unknownCount:1,knownAccruedKop:155400,canAffectRealPayroll:false},personal:{totalAccruedKop:null,totalRemainingKop:null,paidKop:0,unknownCount:1},contractor:{totalAccruedKop:88800},ledger:{revision:3,payments:[]},restored:{totalAccruedKop:null,unknownCount:1},title:'Зашивка'});
+ expect(result.personal.rows).toHaveLength(1);expect(result.again).toEqual(result.personal);
+ const board=page.locator('[data-production-board]'),role=board.locator('[data-production-role]');
+ await expect(board.locator('[data-production-wage-total]')).toHaveText('Ожидает расценки');
+ await context.setOffline(true);try{
+  await role.selectOption('sheather');
+  await expect(board.locator('[data-production-wage-entry]')).toHaveCount(1);
+  await expect(board.locator('[data-production-wage-entry]')).toContainText('Ожидает расценки');
+  await expect(board.locator('[data-personal-metric="totalAccruedKop"]')).toHaveText('Не определено');
+  await expect(board.locator('[data-production-personal-settlement]')).toContainText('Есть начисления с неизвестной суммой: 1');
+ }finally{await context.setOffline(false)}
 });
 
 test('sheet procurement draft uses existing sheet counts and never invents missing specifications',async({page})=>{
