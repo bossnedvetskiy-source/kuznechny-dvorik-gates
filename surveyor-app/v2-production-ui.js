@@ -94,7 +94,7 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
   button(card,'Обновить','personalRefresh',()=>{refresh();card.querySelector('[data-personal-payroll-apply]')?.click()});refresh();
  }
  function drawingCheck(card,row){
-  const check=add(card,'details');check.dataset.productionDrawingCheck='';add(check,'summary','Чертежи для ТЗ');
+  const check=add(card,'details');check.dataset.productionDrawingCheck='';add(check,'summary','Чертежи для ТЗ и работы');
   const content=add(check,'div');
   check.ontoggle=()=>{
    if(!check.open)return;
@@ -104,11 +104,18 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
     add(content,'small','Сохранённая комплектация · версия '+p.configurationRevision+'. Не производственное ТЗ.');
     const labels={articleDrawing:'Чертёж из базы по артикулу',generated2D:'2D из расчётного ядра',unconfirmed:'Источник ещё не согласован'};
     const states={drawingMissing:'Утверждённый чертёж не подключён',articleMissing:'Укажите артикул в заказе',geometryApprovalPending:'Требуется проверенный производственный 2D-макет',sourcePolicyPending:'Требуется согласовать источник чертежа'};
+    const workLabels={fabrication:'Изготовление',painting:'Покраска',sheathing:'Зашивка',installation:'Монтаж',automation:'Автоматика',roofing:'Кровля'};
+    const qualifications={welder:'сварщик',master:'универсальный мастер',painter:'маляр',sheather:'зашивщик',contractor:'монтажная организация'};
+    const installationScope={set:'ворота и калитка',gate:'ворота',wicket:'калитка',builtIn:'встроенная калитка'};
     for(const line of p.rows){
      const item=add(content,'section');item.dataset.productionDrawingItem=line.itemId;
      add(item,'b',line.summary);
      add(item,'p',labels[line.source]+(line.variant==='trusses'?' · фермы':''));
      add(item,'p',states[line.status]);
+     const work=add(item,'div');work.dataset.productionWork=line.itemId;
+     for(const op of line.work.operations){const row=add(work,'p',workLabels[op.operation]+(op.operation==='installation'&&installationScope[op.scope]?' ('+installationScope[op.scope]+')':'')+' · '+op.eligibleRoles.map(r=>qualifications[r]).join(' / '));row.dataset.productionWorkOperation=op.operation;}
+     if(line.work.needsReview.length)add(work,'small','Уточнить: '+line.work.needsReview.map(k=>workLabels[k]).join(', ')).dataset.productionWorkReview='';
+     add(work,'small','Без назначения и начисления. Порядок операций требует подтверждения.');
     }
     add(content,'p','Выпуск ТЗ заблокирован. Фото и габаритные эскизы не заменяют чертёж.').className='kd-v2-note';
    }catch{add(content,'p','Не удалось проверить сохранённую комплектацию. Выпуск ТЗ заблокирован.')}

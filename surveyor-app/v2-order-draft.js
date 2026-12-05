@@ -76,6 +76,63 @@ export function orderDocumentDrafts(order,actor){
  ],canIssue:false,canReleaseProduction:false};
 }
 
+// Scope preview only: roles are candidate qualifications, not assignees.
+ // Omit unselected operations; explicitly identify unspecified legacy options.
+function draftWorkScope(kind,d){
+ const operations=[],needsReview=[];
+ const include=(operation,eligibleRoles,scope=null)=>operations.push({operation,eligibleRoles,scope,assigneeId:null,tariffRevision:null,amountKop:null});
+ const flag=(selected,operation,eligibleRoles,scope=null)=>{
+  if(selected===true)include(operation,eligibleRoles,scope);
+  else if(selected!==false)needsReview.push(operation);
+ };
+ const filling=v=>v==='open'||v==='none'?false:['sheet','single','chess','horizontal'].includes(v)?true:null;
+ const mount=v=>v==='included'?true:v==='excluded'?false:null;
+ const fabrication=(roles,scope=null)=>include('fabrication',roles,scope);
+ switch(kind){
+ case 'artGates':
+  fabrication(['welder','master'],d.forgedFrame?.product??'set');
+  flag(d.forgedFrame?d.forgedFrame.paint:null,'painting',['painter']);
+  flag(filling(d.fill),'sheathing',['sheather'],d.fill??null);
+  flag(d.options.installation,'installation',['contractor']);
+  break;
+ case 'artFences':
+  fabrication(['welder'],'section');
+  flag(d.paint,'painting',['painter']);
+  flag(filling(d.fill),'sheathing',['sheather'],d.fill);
+  flag(d.install,'installation',['contractor']);
+  break;
+ case 'frames':
+  fabrication(['welder','master'],d.product);
+  flag(d.paint,'painting',['painter']);
+  flag(filling(d.fill),'sheathing',['sheather'],d.fill);
+  flag(['set','gate','wicket','builtIn'].includes(d.installation)?true:d.installation==='none'?false:null,'installation',['contractor'],d.installation);
+  break;
+ case 'sliding':
+  fabrication(['welder','master'],'sliding');
+  flag(d.paint,'painting',['painter']);
+  flag(d.frame==='jalousie'?false:d.fill,'sheathing',['sheather'],d.frame);
+  flag(d.install,'installation',['contractor']);
+  if(d.auto===true)needsReview.push('automation');
+  break;
+ case 'canopy':
+  fabrication(['master'],'trusses');
+  flag(d.paint,'painting',['painter']);
+  if(d.coverage!=='Без покрытия')needsReview.push('roofing');
+  flag(mount(d.installationScope),'installation',['contractor']);
+  break;
+ case 'profileFence':
+  needsReview.push('fabrication','painting','sheathing');
+  flag(mount(d.installationScope),'installation',['contractor']);
+  break;
+ case 'pickets':
+  needsReview.push('fabrication','painting','sheathing','installation');
+  break;
+ }
+ // No inferred sequence for painting/filling or automatic assignment,
+ // acceptance, payroll, stock movement or dispatch.
+ return {operations,needsReview,sequenceConfirmed:false,canAssign:false,canAccrue:false};
+}
+
 // Owner-only DEV readiness preview. A requirement is not an approved drawing,
 // and cannot release an order. Use the saved normalized configuration only.
 export function orderDrawingRequirements(order,actor){
@@ -94,7 +151,7 @@ export function orderDrawingRequirements(order,actor){
    source='generated2D';variant=kind==='frames'?d.product:kind==='sliding'?'sliding':'trusses';
    status='geometryApprovalPending';
   }
-  return {itemId:id,category,article,variant,summary,source,status,drawingId:null,drawingRevision:null,canReleaseProduction:false};
+  return {itemId:id,category,article,variant,summary,source,status,drawingId:null,drawingRevision:null,work:draftWorkScope(kind,d),canReleaseProduction:false};
  });
  return {version:1,orderId:order.id,configurationRevision:order.configurationRevision,rows,canReleaseProduction:false};
 }

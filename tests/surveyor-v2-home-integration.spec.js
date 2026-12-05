@@ -2802,6 +2802,56 @@ test('production drawing requirements follow saved article and geometry sources 
  await expect(check).toContainText('Выпуск ТЗ заблокирован');await expect(check.locator('img, a, button')).toHaveCount(0);
 });
 
+
+test('saved order work scope skips unselected operations and keeps assignments and accruals blocked',async({page})=>{
+ await login(page,'admin');
+ const result=await page.evaluate(async()=>{
+  const {orderDrawingRequirements}=await import('./v2-order-draft.js');
+  const {mountProductionBoard}=await import('./v2-production-ui.js');
+  const actor={id:'a',role:'owner'};
+  const items=[
+   {id:'bare',kind:'frames',draft:{}},
+   {id:'full',kind:'frames',draft:{paint:true,fill:'sheet',installation:'gate'}},
+   {id:'legacy',kind:'artGates',draft:{article:'Арт.6'}},
+   {id:'forged',kind:'artGates',draft:{article:'Арт.6',fill:'open',forgedFrame:{version:1,product:'wicket',paint:false,hardware:{}}}},
+   {id:'fence',kind:'artFences',draft:{article:'Арт.6',paint:true,fill:'sheet',install:true}},
+   {id:'slide',kind:'sliding',draft:{frame:'jalousie',fill:true,paint:false,install:false}},
+   {id:'roof',kind:'canopy',draft:{paint:false,installationScope:'included'}},
+   {id:'fence2',kind:'profileFence',draft:{installationScope:'excluded'}}
+  ];
+  const order={id:'work-test',version:1,createdBy:'a',configurationRevision:2,contractStatus:'draft',productionStatus:'blocked',canIssueContract:false,canReleaseProduction:false,source:{items,clientId:'PRIVATE_CLIENT'},finance:{totalKop:77777,privateMarker:'PRIVATE_COST'}};
+  const before=JSON.stringify(order),p=orderDrawingRequirements(order,actor);
+  const updated=structuredClone(order);updated.configurationRevision=3;updated.source.items[1].draft.paint=false;updated.source.items[1].draft.fill='none';updated.source.items[1].draft.installation='none';
+  const next=orderDrawingRequirements(updated,actor);
+  const dialog=document.createElement('dialog');document.body.append(dialog);dialog.showModal();
+  mountProductionBoard(dialog,{store:{load:async()=>null},orderStore:{list:async()=>[order]},actor,openOrder:()=>{}});
+  return {p,next,unchanged:before===JSON.stringify(order),privateData:JSON.stringify(p).includes('PRIVATE_')};
+ });
+ const byId=Object.fromEntries(result.p.rows.map(x=>[x.itemId,x.work]));
+ const ops=id=>byId[id].operations.map(x=>x.operation);
+ expect(ops('bare')).toEqual(['fabrication']);
+ expect(ops('full')).toEqual(['fabrication','painting','sheathing','installation']);
+ expect(byId.full.operations[3]).toMatchObject({scope:'gate',eligibleRoles:['contractor']});
+ expect(byId.legacy.needsReview).toEqual(['painting','sheathing']);
+ expect(ops('forged')).toEqual(['fabrication']);
+ expect(ops('fence')).toEqual(['fabrication','painting','sheathing','installation']);
+ expect(ops('slide')).toEqual(['fabrication']);
+ expect(ops('roof')).toEqual(['fabrication','installation']);expect(byId.roof.needsReview).toEqual(['roofing']);
+ expect(ops('fence2')).toEqual([]);expect(byId.fence2.needsReview).toContain('fabrication');
+ expect(byId.bare.operations[0].eligibleRoles).toEqual(['welder','master']);
+ expect(Object.values(byId).every(w=>!w.canAssign&&!w.canAccrue&&!w.sequenceConfirmed&&w.operations.every(x=>x.assigneeId===null&&x.tariffRevision===null&&x.amountKop===null))).toBe(true);
+ expect(result.next.rows.find(x=>x.itemId==='full').work.operations.map(x=>x.operation)).toEqual(['fabrication']);
+ expect(result).toMatchObject({unchanged:true,privateData:false,p:{configurationRevision:2,canReleaseProduction:false},next:{configurationRevision:3,canReleaseProduction:false}});
+ const queue=page.locator('[data-production-blocked-orders]');await queue.locator(':scope > summary').click();
+ const check=queue.locator('[data-production-drawing-check]');await check.locator(':scope > summary').click();
+ const bare=check.locator('[data-production-work="bare"]'),full=check.locator('[data-production-work="full"]');
+ await expect(bare.locator('[data-production-work-operation]')).toHaveCount(1);
+ await expect(full.locator('[data-production-work-operation]')).toHaveCount(4);
+ await expect(full.locator('[data-production-work-operation="installation"]')).toContainText('Монтаж (ворота) · монтажная организация');
+ await expect(check.locator('[data-production-work="legacy"] [data-production-work-review]')).toContainText('Покраска');
+ await expect(check.locator('button, a, img')).toHaveCount(0);
+});
+
 test('training production route enforces scope, assignment, dependencies and independent quality acceptance',async({page})=>{
  await login(page,'admin');
  const result=await page.evaluate(async()=>{
