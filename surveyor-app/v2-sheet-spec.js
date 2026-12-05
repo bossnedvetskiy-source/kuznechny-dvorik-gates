@@ -55,3 +55,21 @@ export function mountSheetSpecFields(root,{kind,state,onChange}){
  }
  refresh();return refresh;
 }
+
+
+// A supplied cutting/purchase layout is evidence, not a geometry algorithm.
+// Share the exact normalized sheet identity and quantities between procurement
+// and private cost scenarios. No inference from opening dimensions.
+export function reviewedProfileSheetRows(spec,layout){
+ const normalized=normalizeSheetSpec(spec,'profileSheet');
+ if(!normalized||['color','profile','coating','thicknessMm'].some(k=>!Object.hasOwn(normalized,k)))throw Error('Уточните цвет, толщину, профиль и покрытие листов');
+ if(!Array.isArray(layout)||!layout.length||layout.length>100)throw Error('Нет проверенной раскладки листов');
+ const seen=new Set(),positive=(v,max)=>Number.isSafeInteger(v)&&v>0&&v<=max;
+ return layout.map(r=>{
+  if(!r||typeof r!=='object'||Array.isArray(r)||Object.keys(r).some(k=>!['lengthMm','widthMm','workingWidthMm','quantity'].includes(k))||!positive(r.lengthMm,20000)||!positive(r.widthMm,5000)||!positive(r.workingWidthMm,r.widthMm)||!positive(r.quantity,10000))throw Error('Проверьте размеры и количество листов');
+  const lineKey='gate-fill-'+r.lengthMm+'-'+r.widthMm+'-'+r.workingWidthMm;
+  if(seen.has(lineKey))throw Error('Объедините одинаковые листы в одну строку');
+  seen.add(lineKey);
+  return {lineKey,material:'profileSheet',color:normalized.color,thicknessMm:normalized.thicknessMm,profile:normalized.profile,coating:normalized.coating,polyType:null,lengthMm:r.lengthMm,widthMm:r.widthMm,workingWidthMm:r.workingWidthMm,quantity:r.quantity,cutLengthMm:null,status:'preliminary',needsDetails:false,missing:[],canPurchase:false};
+ });
+}
