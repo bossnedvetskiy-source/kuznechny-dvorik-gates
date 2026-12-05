@@ -306,3 +306,63 @@ console.log('Forged reference review: five anchors, group signatures, nonstandar
  assert.throws(()=>calculateForgedCoreScenario(transfer,{article},{...book,entries:book.entries.map((e,i)=>i===4?{...e,rateKop:-1}:e)}));
 }
 console.log('Forged direct-cost scenario: shared owner book, exact units, missing rates and release locks passed');
+
+
+// Synthetic standard geometry, exact material and operation selection.
+// Exhaust all 81 combinations plus separate products and quantity scaling.
+{
+ const {calculateForgedCoreScenario,projectForgedCoreMaterials,projectForgedImportedArticle}=await import('./kd-private-pricing.mjs');
+ const card={...forgedCard,dimensions:{leafMm:1665,wicketMm:940,heightMm:1800}};
+ const fullTransfer={...transfer,articles:transfer.articles.map((c,i)=>i===0?{...card,article:c.article}:c)};
+ const article=fullTransfer.articles[0].article,key=article.slice(4).replaceAll('С','C');
+ const keys=['gateHinges','wicketHinges','lock','closures'],modes=['none','loose','installed'];
+ const base=projectForgedCoreMaterials(card);
+ const find=(p,k)=>p.rows.find(r=>r.key===k);
+ const metal=p=>p.cuts.find(c=>c.key==='tube-40x25x2');
+ for(let i=0;i<81;i++){
+  let n=i;const hardware={};for(const k of keys){hardware[k]=modes[n%3];n=Math.floor(n/3)}
+  const p=projectForgedCoreMaterials(card,{hardware});
+  const nr=[hardware.gateHinges,hardware.wicketHinges].filter(m=>m==='installed').length*2;
+  assert.equal(metal(p).blankMm,metal(base).blankMm+nr*1800);
+  assert.equal(metal(p).kerfMm,metal(base).kerfMm+nr*3.5);
+  assert.equal(p.forgeMm,base.forgeMm);
+  assert.equal(find(p,'forged-gate-hinge')?.buy??0,hardware.gateHinges==='none'?0:4);
+  assert.equal(find(p,'forged-wicket-hinge')?.buy??0,hardware.wicketHinges==='none'?0:2);
+  assert.equal(find(p,'forged-lock-set')?.buy??0,hardware.lock==='none'?0:1);
+  assert.equal(find(p,'forged-closure-kit')?.buy??0,hardware.closures==='none'?0:1);
+  assert(!find(p,'tube-40x20x2'));
+  assert.equal(p.hardwareOperations.filter(o=>o.group==='wages').length,keys.filter(k=>hardware[k]==='installed'||k==='closures'&&hardware[k]==='loose').length);
+  assert.equal(p.hardwareOperations.filter(o=>o.group==='materials').length,p.hardwareOperations.filter(o=>o.group==='wages').length);
+  assert.equal(p.canQuote,false);assert.equal(p.canReleaseProduction,false);
+  for(const c of p.cuts)assert.equal(c.blankMm+c.kerfMm+c.remainderMm,c.stockCount*6000);
+ }
+ const all=Object.fromEntries(keys.map(k=>[k,'installed']));
+ const p=projectForgedCoreMaterials(card,{hardware:all,quantity:3});
+ assert.equal(find(p,'forged-gate-hinge').buy,12);
+ assert.equal(p.hardwareOperations.find(o=>o.code==='forged-install-closures').quantity,3);
+ const loose=projectForgedCoreMaterials(card,{hardware:{closures:'loose'}});
+ assert(loose.hardwareOperations.some(o=>o.code==='forged-make-closures'));
+ assert(!loose.hardwareOperations.some(o=>o.code==='forged-install-closures'));
+ assert.throws(()=>projectForgedCoreMaterials(card,{product:'gate',hardware:{lock:'loose'}}));
+ assert.throws(()=>projectForgedCoreMaterials(card,{product:'wicket',hardware:{closures:'installed'}}));
+ assert.throws(()=>projectForgedCoreMaterials(card,{hardware:{bad:'loose'}}));
+ assert.throws(()=>projectForgedCoreMaterials(card,{hardware:{gateHinges:true}}));
+ assert.throws(()=>projectForgedCoreMaterials(card,{hardware:null}));
+ assert.throws(()=>projectForgedCoreMaterials({...card,dimensions:{...card.dimensions,leafMm:1700}},{hardware:{gateHinges:'installed'}}));
+ assert.equal(projectForgedCoreMaterials(card,{product:'wicket',hardware:{wicketHinges:'installed'}}).cuts.find(c=>c.key==='tube-40x25x2').blankMm,2998+3600);
+ const legacy=projectForgedImportedArticle(fullTransfer,{article:fullTransfer.articles[1].article,hardware:all});
+ assert.equal(legacy.status,'legacyReference');assert.equal(legacy.cuts,null);assert.equal(legacy.canQuote,false);
+ const unit=(u)=>u==='м'?'metre':'piece';
+ const rate=(code,group,unit)=>({code,group,unit,rateKop:100});
+ const proj=projectForgedCoreMaterials(card,{hardware:all});
+ const book={version:1,status:'draft',revision:8,entries:[...proj.rows.map(r=>rate(r.key,'materials',unit(r.unit))),rate('forged-processing-per-m','wages','metre'),rate('forged-weld-'+key+'-set','wages','job'),rate('forged-consumables-'+key+'-set','materials','job'),...proj.hardwareOperations.map(r=>rate(r.code,r.group,r.unit))]};
+ const q=calculateForgedCoreScenario(fullTransfer,{article,hardware:all},book);
+ const independent=proj.rows.reduce((s,r)=>s+r.buy*100,0)+210+200+800;
+ assert.equal(q.directKop,independent);assert.equal(q.canIssue,false);
+ const missing=calculateForgedCoreScenario(fullTransfer,{article,hardware:all},{...book,entries:book.entries.filter(e=>e.code!=='forged-install-closures')});
+ assert.equal(missing.directKop,null);assert(missing.missing.includes('forged-install-closures'));
+ assert.equal(missing.knownDirectKop,independent-100);
+ const zero=calculateForgedCoreScenario(fullTransfer,{article,hardware:all},{...book,entries:book.entries.map(e=>e.code==='forged-install-closures'?{...e,rateKop:0}:e)});
+ assert.equal(zero.directKop,independent-100);
+}
+console.log('Forged hardware: 81 combinations, shared stock, separate products, tariff and release locks passed');

@@ -44,13 +44,51 @@ export function calculatePrivatePickets(draft,bundle){
 // variants. No embedded business BOMs, tariffs, prices or wage defaults.
 // Card lengths are blanks, not finished-surface dimensions. 3.5 mm is the
 // forged transfer policy, not the simple-frame kerf. Reuse shared FFD packing.
+
+
+// Standard forged hardware policy from transfer v1. Only quantitative and
+// operation rules; actual rates are always looked up in the same private book.
+function normalizeForgedHardware(product,selection={}){
+ const keys=['gateHinges','wicketHinges','lock','closures'];
+ if(!selection||typeof selection!=='object'||Array.isArray(selection)||Object.keys(selection).some(k=>!keys.includes(k)))throw Error('Неизвестная опция фурнитуры');
+ const out={};
+ for(const k of keys){
+  const mode=Object.hasOwn(selection,k)?selection[k]:'none';
+  if(!['none','loose','installed'].includes(mode))throw Error('Некорректный режим фурнитуры');
+  if(mode!=='none'&&(product==='gate'&&['wicketHinges','lock'].includes(k)||product==='wicket'&&['gateHinges','closures'].includes(k)))throw Error('Фурнитура не подходит изделию');
+  out[k]=mode;
+ }
+ return out;
+}
+function forgedHardwareParts(selection,quantity){
+ const materials=[],operations=[];
+ const rules=[
+  ['gateHinges','forged-gate-hinge','Петли ворот',4,'forged-install-gate-hinges'],
+  ['wicketHinges','forged-wicket-hinge','Петли калитки',2,'forged-install-wicket-hinges'],
+  ['lock','forged-lock-set','Замок с ручками',1,'forged-install-lock'],
+  ['closures','forged-closure-kit','Материалы закрывашек, включая трубу 40×20',1,'forged-install-closures']
+ ];
+ for(const [key,code,label,count,job] of rules){
+  const mode=selection[key];if(mode==='none')continue;
+  const n=count*quantity;
+  materials.push({key:code,label,unit:'шт.',used:n,buy:n,referenceOnly:false});
+  if(mode==='installed'||key==='closures'){
+   operations.push({code:mode==='loose'?'forged-make-closures':job,group:'wages',unit:'job',quantity});
+   // Explicit extra operation consumables, not an automatic wage percentage.
+   operations.push({code:'forged-hardware-consumables-'+key+'-'+mode,group:'materials',unit:'job',quantity});
+  }
+ }
+ return {materials,operations};
+}
+
 export function projectForgedCoreMaterials(card,request={}){
- const {product='set',quantity=1}=request;
+ const {product='set',quantity=1,hardware={}}=request;
  const code=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,80}$/.test(v);
  const label=v=>typeof v==='string'&&v.trim().length>0&&v.length<=160;
  const positive=(v,max)=>Number.isSafeInteger(v)&&v>0&&v<=max;
  if(!card||card.version!==1||card.status!=='draft'||!code(card.revision)||!/^Арт\.[0-9]+(?:-[0-9]+|[А-ЯA-Z])?$/u.test(card.article)||!['standardReference','approximateVerticals'].includes(card.geometryStatus))throw Error('Нет проверяемой версии карточки');
- if(!['set','gate','wicket'].includes(product)||!positive(quantity,100)||Object.keys(request).some(k=>!['product','quantity'].includes(k)))throw Error('Проверьте изделие и количество; дополнительные операции пока не подключены');
+ if(!['set','gate','wicket'].includes(product)||!positive(quantity,100)||Object.keys(request).some(k=>!['product','quantity','hardware'].includes(k)))throw Error('Проверьте изделие и количество; дополнительные операции пока не подключены');
+ const selection=normalizeForgedHardware(product,hardware);
  const dimensions=Object.fromEntries(['leafMm','wicketMm','heightMm'].map(k=>[k,card.dimensions?.[k]]));
  if(!Object.values(dimensions).every(v=>positive(v,6000)))throw Error('Проверьте размеры заготовок');
  const groups=new Map(),decor=new Map(),selected=product==='set'?['gate','wicket']:[product];
@@ -78,6 +116,13 @@ export function projectForgedCoreMaterials(card,request={}){
    decor.set(row.code,{label:old.label,count:old.count+row.count*quantity});
   }
  }
+ const installed=[selection.gateHinges,selection.wicketHinges].filter(mode=>mode==='installed').length;
+ if(installed){
+  if(dimensions.leafMm!==1665||dimensions.wicketMm!==940||dimensions.heightMm!==1800)throw Error('Ответные профили нестандартного изделия не согласованы');
+  const g=groups.get('tube-40x25x2');if(!g)throw Error('Нет основного профиля для ответных частей');
+  const n=installed*2*quantity;if(pieceCount+n>20000)throw Error('Партия превышает предел предварительного раскроя');
+  for(let i=0;i<n;i++)g.pieces.push(dimensions.heightMm);
+ }
  const rows=[],cuts=[];
  for(const [key,g] of groups){
   if(decor.has(key))throw Error('Один код для разных единиц');
@@ -87,14 +132,16 @@ export function projectForgedCoreMaterials(card,request={}){
   cuts.push({key,stockCount:packed.count,blankMm,kerfMm,remainderMm:packed.purchaseMm-blankMm-kerfMm,bins:packed.bins.map(b=>({parts:b.parts.map(v=>v-3.5),remainingMm:6000-b.used}))});
  }
  for(const [key,d] of decor)rows.push({key,label:d.label,unit:'шт.',used:d.count,buy:d.count,referenceOnly:false});
- return {version:1,kind:'artGate',status:'scenario',article:card.article,cardRevision:card.revision,geometryStatus:card.geometryStatus,product,quantity,dimensions,forgeMm,rows,cuts,canQuote:false,canIssue:false,canReleaseProduction:false};
+ const extras=forgedHardwareParts(selection,quantity),keys=new Set(rows.map(r=>r.key));
+ for(const row of extras.materials){if(keys.has(row.key))throw Error('Фурнитура уже присутствует в базовой спецификации');keys.add(row.key);rows.push(row)}
+ return {version:1,kind:'artGate',status:'scenario',article:card.article,cardRevision:card.revision,geometryStatus:card.geometryStatus,product,quantity,dimensions,forgeMm,rows,cuts,hardware:selection,hardwareOperations:extras.operations,canQuote:false,canIssue:false,canReleaseProduction:false};
 }
 
 
 // Private source index. Legacy quantities are references, never a quote or cut list.
 export function projectForgedImportedArticle(transfer,request={}){
- const {article,product='set',quantity=1}=request;
- if(!transfer||transfer.schema!=='kd-forged-private-transfer-v2'||transfer.status!=='privateDraft'||!Array.isArray(transfer.articles)||!['set','gate','wicket'].includes(product)||!Number.isSafeInteger(quantity)||quantity<1||quantity>100||Object.keys(request).some(k=>!['article','product','quantity'].includes(k)))throw Error('Проверьте источник и параметры');
+ const {article,product='set',quantity=1,hardware={}}=request;
+ if(!transfer||transfer.schema!=='kd-forged-private-transfer-v2'||transfer.status!=='privateDraft'||!Array.isArray(transfer.articles)||!['set','gate','wicket'].includes(product)||!Number.isSafeInteger(quantity)||quantity<1||quantity>100||Object.keys(request).some(k=>!['article','product','quantity','hardware'].includes(k)))throw Error('Проверьте источник и параметры');
  const expected=new Set(ART_GATE_CATALOG.map(a=>a.article));
  const index=new Map();
  for(const card of transfer.articles){
@@ -103,7 +150,8 @@ export function projectForgedImportedArticle(transfer,request={}){
  }
  if(index.size!==expected.size||!index.has(article))throw Error('Неполная база артикулов');
  const card=index.get(article);
- if(card.status==='draft')return projectForgedCoreMaterials(card,{product,quantity});
+ const selection=normalizeForgedHardware(product,hardware);
+ if(card.status==='draft')return projectForgedCoreMaterials(card,{product,quantity,hardware:selection});
  if(card.version!==1||card.geometryStatus!=='legacyWorkbookReference'||typeof card.revision!=='string'||!/^[a-zA-Z0-9_А-Я-]{1,100}$/u.test(card.revision))throw Error('Неизвестный источник исходной карточки');
  const selected=product==='set'?['gate','wicket']:[product],groups=new Map(),unresolved=[];
  for(const side of selected){
@@ -123,7 +171,7 @@ export function projectForgedImportedArticle(transfer,request={}){
    if(row.flags.length)unresolved.push({side,key,reason:'sourceRequiresVerification'});
   }
  }
- return {version:1,kind:'artGate',status:'legacyReference',article,cardRevision:card.revision,geometryStatus:card.geometryStatus,product,quantity,rows:[...groups.values()],unresolved,forgeMm:null,cuts:null,canQuote:false,canIssue:false,canReleaseProduction:false};
+ return {version:1,kind:'artGate',status:'legacyReference',article,cardRevision:card.revision,geometryStatus:card.geometryStatus,product,quantity,hardware:selection,rows:[...groups.values()],unresolved,forgeMm:null,cuts:null,canQuote:false,canIssue:false,canReleaseProduction:false};
 }
 
 
@@ -181,7 +229,7 @@ export function reviewForgedMainCandidates(transfer){
 // Rates are supplied by the trusted private caller; no workbook defaults.
 export function calculateForgedCoreScenario(transfer,request,book){
  const p=projectForgedImportedArticle(transfer,request);
- const identity={article:p.article,product:p.product,quantity:p.quantity,cardRevision:p.cardRevision,geometryStatus:p.geometryStatus};
+ const identity={article:p.article,product:p.product,quantity:p.quantity,cardRevision:p.cardRevision,geometryStatus:p.geometryStatus,hardware:p.hardware};
  const blocked={canQuote:false,canIssue:false,canReleaseProduction:false};
  if(p.status!=='scenario')return {...identity,status:'needsVerification',directKop:null,knownDirectKop:null,...blocked};
  if(book?.version!==1||book.status!=='draft'||!Number.isSafeInteger(book.revision)||book.revision<1||!Array.isArray(book.entries)||book.entries.length>500)throw Error('Нужна версия справочника ставок собственника');
@@ -205,6 +253,7 @@ export function calculateForgedCoreScenario(transfer,request,book){
  add('forged-weld-'+articleKey+'-'+p.product,'wages','job',p.quantity);
  // Explicit consumables per job; no implicit percentage of welding wages.
  add('forged-consumables-'+articleKey+'-'+p.product,'materials','job',p.quantity);
+ for(const op of p.hardwareOperations)add(op.code,op.group,op.unit,op.quantity);
  const sum=(rows)=>{let n=0;for(const row of rows){n+=row.costKop;if(!Number.isSafeInteger(n))throw Error('Сумма превышает допустимую точность')}return n};
  const known=lines.filter(x=>x.costKop!==null),knownDirectKop=known.length?sum(known):null;
  const groupTotal=group=>{const groupLines=lines.filter(x=>x.group===group);return groupLines.every(x=>x.costKop!==null)?sum(groupLines):null};
