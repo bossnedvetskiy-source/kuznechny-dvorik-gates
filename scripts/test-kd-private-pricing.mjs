@@ -429,3 +429,50 @@ console.log('Forged hardware: 81 combinations, shared stock, separate products, 
  assert.equal(count,15);
 }
 console.log('Forged draft bridge: 15 product/hinge cases, exact openings, unchanged core, missing basis and unsupported operation locks passed');
+
+
+// Private powder/lacquer material-only scenario: no area inferred from openings,
+// no repeat multiplication of a measured whole-lot area, no complete paint price.
+{
+ const {calculateForgedDraftScenario}=await import('./kd-private-pricing.mjs');
+ const {purchaseScenarioCost}=await import('../surveyor-app/v2-scenario-pricing.js');
+ assert.equal(purchaseScenarioCost({unit:'кг',buy:1.1618},10000),11618);
+ assert.equal(purchaseScenarioCost({unit:'кг',buy:0.0002},2500),1);
+ assert.equal(purchaseScenarioCost({unit:'кг',buy:1.1618},null),null);
+ assert.equal(purchaseScenarioCost({unit:'кг',buy:1.1618},0),0);
+ assert.equal(purchaseScenarioCost({unit:'кг',buy:0.0000001},100),null);
+ assert.equal(purchaseScenarioCost({unit:'кг',buy:1.1618,referenceOnly:true},100),null);
+ assert.equal(purchaseScenarioCost({unit:'шт.',buy:1.5},100),null);
+ assert.equal(purchaseScenarioCost({unit:'м',buy:1.001},1000),1001);
+ const card={...forgedCard,dimensions:{leafMm:1665,wicketMm:940,heightMm:1800}};
+ const fullTransfer={...transfer,articles:transfer.articles.map((c,i)=>i===0?{...card,article:c.article}:c)};
+ const article=fullTransfer.articles[0].article;
+ const draft={article,dimensions:{gateWidthMm:3350,gateHeightMm:1800,wicketWidthMm:950,wicketHeightMm:1800},options:{installation:false,posts:false},fill:'open',forgedFrame:{version:1,product:'set',hardware:{},paint:true}};
+ const plan={version:1,sourceRevision:'synthetic-surface-r1',cardRevision:card.revision,article,product:'set',quantity:2,hardware:{},areaMilliM2:5809,finish:'powderAndLacquer'};
+ const settings={dimensionBasis:'opening',quantity:2,paintPlan:plan};
+ const book={version:1,status:'draft',revision:10,entries:[{code:'paint-powder',group:'materials',unit:'kg',rateKop:10000},{code:'paint-lacquer',group:'materials',unit:'kg',rateKop:20000}]};
+ const before=JSON.stringify([draft,settings,book]);
+ const q=calculateForgedDraftScenario(fullTransfer,draft,book,settings);
+ assert.equal(q.status,'needsVerification');assert.equal(q.reason,'paintAllocationMissing');
+ assert.equal(q.directKop,null);assert.equal(q.knownDirectKop,null);assert.equal(q.canQuote,false);assert.equal(q.canIssue,false);assert.equal(q.canReleaseProduction,false);
+ const p=q.paintConsumables;
+ assert.equal(p.status,'partialScenario');assert.equal(p.quantity,2);assert.equal(p.sourceRevision,plan.sourceRevision);
+ assert.deepEqual(p.lines.map(x=>[x.code,x.quantityKg,x.costKop]),[['paint-powder',1.1618,11618],['paint-lacquer',1.1618,23236]]);
+ assert.equal(p.coatingMaterialKop,34854);assert.equal(p.paintTotalKop,null);
+ assert.deepEqual(p.missingOperations,['gasAllocation','prepAllocation','laborAllocation']);
+ assert.equal(JSON.stringify([draft,settings,book]),before);
+ const run=(changes={},b=book,d=draft)=>calculateForgedDraftScenario(fullTransfer,d,b,{...settings,paintPlan:{...plan,...changes}});
+ assert.equal(run({finish:'powder'}).paintConsumables.coatingMaterialKop,11618);
+ const absent=run({}, {...book,entries:book.entries.slice(0,1)}).paintConsumables;
+ assert.equal(absent.coatingMaterialKop,null);assert.deepEqual(absent.missing,['paint-lacquer']);assert.equal(absent.lines[0].costKop,11618);
+ assert.equal(run({}, {...book,entries:book.entries.map(x=>({...x,rateKop:0}))}).paintConsumables.coatingMaterialKop,0);
+ for(const change of [{article:'Арт.999'},{cardRevision:'stale'},{quantity:1},{product:'gate'},{hardware:{lock:'loose'}},{areaMilliM2:0},{areaMilliM2:1.1},{finish:'unknown'},{sourceRevision:''},{version:2},{extra:true}])assert.throws(()=>run(change));
+ assert.throws(()=>run({}, {...book,entries:book.entries.map(x=>({...x,unit:'piece'}))}));
+ assert.throws(()=>run({}, {...book,entries:[...book.entries,book.entries[0]]}));
+ assert.throws(()=>run({},book,{...draft,forgedFrame:{...draft.forgedFrame,paint:false}}));
+ assert.equal(run({},book,{...draft,fill:'sheet'}).reason,'unsupportedOperations');
+ assert.equal(run({},book,{...draft,dimensions:{...draft.dimensions,gateWidthMm:3351}}).reason,'nonstandardOpening');
+ assert.equal(run({},book,{...draft,article:fullTransfer.articles[1].article}).reason,'unverifiedArticle');
+ assert.equal(calculateForgedDraftScenario(fullTransfer,draft,book,{dimensionBasis:'opening',quantity:2}).reason,'unsupportedOperations');
+}
+console.log('Forged paint: exact lot surface, two coating modes, shared kg arithmetic, stale plan guards and partial-only costing passed');
