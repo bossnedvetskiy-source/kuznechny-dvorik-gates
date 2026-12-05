@@ -4644,7 +4644,7 @@ test('personal production queue presents own tasks and only confirmed accruals',
   const {mountPersonalProductionQueue}=await import('./v2-production-ui.js');
   const actor={id:'surveyor:71',role:'welder'};
   const root=document.createElement('div');root.id='personal-production-test';root.style.cssText='position:fixed;inset:0;background:white;z-index:99999;overflow:auto;color:black';document.body.append(root);
-  const own={id:'task-own',assigneeId:actor.id,operation:'fabrication',active:true,orderNumber:'SYN-001',title:'Свой каркас',status:'assigned',localStatus:'assigned',revision:1,localRevision:1,pendingCount:0,dueDate:null,lastReason:null,drawingRevision:'synthetic-1',accrual:null};
+  const own={id:'task-own',assigneeId:actor.id,operation:'fabrication',eligibleRole:'welder',active:true,orderNumber:'SYN-001',title:'Свой каркас',status:'assigned',localStatus:'assigned',revision:1,localRevision:1,pendingCount:0,dueDate:null,lastReason:null,drawingRevision:'synthetic-1',accrual:null};
   const accepted={...own,id:'task-accepted',title:'Принятый каркас',status:'accepted',localStatus:'accepted',accrual:{amountKop:12300}};
   const unknown={...accepted,id:'task-unknown',title:'Без расценки',accrual:{amountKop:null}};
   let state={tasks:[own,accepted,unknown,{...own,id:'task-foreign',assigneeId:'surveyor:72',title:'ЧУЖОЕ ЗАДАНИЕ'}],pendingCount:0,locked:false,conflict:null};
@@ -4675,5 +4675,48 @@ test('personal production queue presents own tasks and only confirmed accruals',
  await expect(root.locator('[data-personal-task]')).toHaveCount(0);
  await expect(root.locator('[data-personal-confirmed-accrual]')).toHaveCount(0);
  await page.evaluate(()=>window.__personalProductionTest.logout());
+ await expect(root.locator('[data-personal-production-queue]')).toHaveCount(0);
+});
+
+test('owner production queue uses exact staff qualification and confirms accrual only from server',async({page})=>{
+ await login(page,'admin');
+ await page.evaluate(async()=>{
+  const {mountPersonalProductionQueue}=await import('./v2-production-ui.js');
+  const actor={id:'admin:1',role:'owner'};
+  const root=document.createElement('main');root.id='owner-production-test';root.style.cssText='position:fixed;inset:0;background:white;z-index:99999;overflow:auto;color:black';document.body.append(root);
+  const base={id:'owner-wait',assigneeId:null,operation:'fabrication',eligibleRole:'master',active:true,orderNumber:'SYN-001',title:'Ферма',status:'waiting',localStatus:'waiting',revision:0,localRevision:0,pendingCount:0,dueDate:null,lastReason:null,drawingRevision:'synthetic-1',accrual:null};
+  const done={...base,id:'owner-done',eligibleRole:'welder',assigneeId:'surveyor:71',title:'Каркас',status:'completed',localStatus:'completed',revision:3,localRevision:3};
+  let state={tasks:[base,done],pendingCount:0,locked:false,conflict:null},net=true,cmd=null,hold=false;
+  const store={load:async()=>structuredClone(state),flush:async()=>{
+   if(cmd&&!hold){const row=state.tasks.find(t=>t.id===cmd.id);row.status=row.localStatus;row.revision=row.localRevision;row.pendingCount=0;if(cmd.action==='assign'){row.assigneeId=cmd.extra.assigneeId;row.dueDate=cmd.extra.dueDate}if(cmd.action==='accept')row.accrual={amountKop:50000,costGroup:'wages'};cmd=null;state.pendingCount=0}
+   return structuredClone(state);
+  },enqueue:async(id,action,extra)=>{
+   cmd={id,action,extra};const row=state.tasks.find(t=>t.id===id);row.localStatus=action==='assign'?'assigned':'accepted';row.localRevision++;row.pendingCount=1;state.pendingCount=1;return structuredClone(state)
+  }};
+  const directory={assignees:[{id:'surveyor:71',name:'Сварщик учебный',role:'welder'},{id:'surveyor:72',name:'Мастер учебный',role:'master'}]};
+  const view=mountPersonalProductionQueue(root,{store,actor,isActive:()=>true,online:()=>net,loadAssignees:async()=>directory});
+  window.__ownerProductionTest={hold:()=>{hold=true},release:()=>{hold=false},offline:()=>{net=false;window.dispatchEvent(new Event('offline'))},online:()=>{net=true;window.dispatchEvent(new Event('online'))},destroy:()=>view.destroy()};
+ });
+ const root=page.locator('#owner-production-test');
+ const wait=root.locator('[data-personal-task="owner-wait"]'),done=root.locator('[data-personal-task="owner-done"]');
+ await expect(wait.locator('select option')).toHaveText(['Выберите сотрудника','Мастер учебный']);
+ await expect(wait.locator('[data-owner-action="assign"]')).toBeDisabled();
+ await wait.locator('select').selectOption('surveyor:72');
+ await wait.locator('[data-owner-due]').fill('2026-12-10');
+ await wait.locator('[data-owner-action="assign"]').click();
+ await expect(wait).toContainText('Срок: 2026-12-10');
+ await expect(wait).toContainText('Исполнитель: Мастер учебный');
+ await page.evaluate(()=>window.__ownerProductionTest.hold());
+ await done.locator('[data-owner-action="accept"]').click();
+ await expect(done).toContainText('На телефоне: Принято · не подтверждено');
+ await expect(root.locator('[data-personal-confirmed-accrual]')).toHaveCount(0);
+ await page.evaluate(()=>window.__ownerProductionTest.release());
+ await root.getByRole('button',{name:'Синхронизировать · 1',exact:true}).click();
+ await expect(done).toHaveCount(0);
+ await expect(root.locator('[data-personal-confirmed-accrual="owner-done"]')).toContainText('500');
+ await page.evaluate(()=>window.__ownerProductionTest.offline());
+ await expect(root).toContainText('Без интернета: просмотр');
+ await expect(root.locator('[data-owner-action]')).toHaveCount(0);
+ await page.evaluate(()=>window.__ownerProductionTest.destroy());
  await expect(root.locator('[data-personal-production-queue]')).toHaveCount(0);
 });

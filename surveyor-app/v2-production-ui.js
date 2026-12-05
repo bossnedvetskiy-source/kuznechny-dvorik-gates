@@ -199,33 +199,36 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
 // device session and destroy this view on logout. Never mount in the legacy
 // surveyor shell or use the training role selector as authentication.
 // The server is authoritative for prerequisites, acceptance and money.
-export function mountPersonalProductionQueue(root,{store,actor,isActive,online=()=>navigator.onLine,confirmDiscard=()=>false}){
+export function mountPersonalProductionQueue(root,{store,actor,isActive,online=()=>navigator.onLine,confirmDiscard=()=>false,loadAssignees}){
  const staff=['welder','master','painter','sheather','contractor'];
- if(!staff.includes(actor?.role)||typeof actor.id!=='string'||typeof isActive!=='function'||!isActive())throw Error('Персональный кабинет недоступен');
+ const owner=actor?.role==='owner';
+ if((!owner&&!staff.includes(actor?.role))||typeof actor.id!=='string'||typeof isActive!=='function'||!isActive()||owner&&typeof loadAssignees!=='function')throw Error('Персональный кабинет недоступен');
  const add=(parent,tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;parent.append(e);return e};
  const button=(parent,label,fn,primary=false)=>{const e=add(parent,'button',label);e.type='button';e.className='kd-v2-action'+(primary?' primary':'');e.onclick=fn;return e};
  const money=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n/100);
- let closed=false,busy=false,view=null,obscured=false,needsCheck=false;
+ let closed=false,busy=false,view=null,obscured=false,needsCheck=false,directory=[];
+ const directoryById=()=>new Map(directory.map(r=>[r.id,r]));
  const allowed=()=>!closed&&root.isConnected&&isActive();
  root.replaceChildren();
  const section=add(root,'section');section.className='kd-v2-sales';section.dataset.personalProductionQueue='';
- add(section,'h2','Мои задания');
+ add(section,'h2',owner?'Производственные задания':'Мои задания');
  add(section,'small',roles[actor.role]);
  const syncButton=button(section,'Обновить',()=>update(true));
  const status=add(section,'p');status.setAttribute('role','status');
  const body=add(section,'div');
  const leaseMs=7*24*60*60*1000;
  let leaseTimer=null;
- const destroy=()=>{closed=true;clearTimeout(leaseTimer);document.removeEventListener('visibilitychange',onVisibility);window.removeEventListener('focus',onFocus);window.removeEventListener('pagehide',onHide);window.removeEventListener('pageshow',onFocus);section.remove()};
- const obscure=()=>{obscured=true;body.replaceChildren();syncButton.disabled=true};
+ const destroy=()=>{closed=true;directory=[];clearTimeout(leaseTimer);window.removeEventListener('offline',onNetwork);window.removeEventListener('online',onNetwork);document.removeEventListener('visibilitychange',onVisibility);window.removeEventListener('focus',onFocus);window.removeEventListener('pagehide',onHide);window.removeEventListener('pageshow',onFocus);section.remove()};
+ const obscure=()=>{obscured=true;directory=[];body.replaceChildren();syncButton.disabled=true};
  const onHide=()=>{if(!closed)obscure()};
  function recheck(){
   if(!allowed()){destroy();return}
   obscure();
   if(document.hidden)return;
   if(busy){needsCheck=true;return}
-  void update(false);
+  void update(owner&&online());
  }
+ function onNetwork(){if(owner)recheck()}
  function onVisibility(){if(document.hidden)onHide();else recheck()}
  function onFocus(){if(obscured||!allowed()||view?.verifiedAt!=null&&(Date.now()<view.verifiedAt||Date.now()-view.verifiedAt>leaseMs))recheck()}
  function render(){
@@ -260,20 +263,23 @@ export function mountPersonalProductionQueue(root,{store,actor,isActive,online=(
   // Defence in depth, not an authorization boundary. Never render a foreign
   // row even if a future adapter accidentally passes it to this view.
   const permitted={welder:'fabrication',master:'fabrication',painter:'painting',sheather:'sheathing',contractor:'installation'};
-  const rows=view.tasks.filter(t=>t.assigneeId===actor.id&&t.operation===permitted[actor.role]);
+  const rows=owner?view.tasks:view.tasks.filter(t=>t.assigneeId===actor.id&&t.operation===permitted[actor.role]&&t.eligibleRole===actor.role);
   const activeRows=rows.filter(t=>t.active&&t.status!=='accepted');
   const history=rows.filter(t=>t.status==='accepted');
   const historySection=add(body,'details');
-  add(historySection,'summary',actor.role==='contractor'?'Начисления за монтаж · '+history.length:'Мои начисления · '+history.length);
+  add(historySection,'summary',owner?'Подтверждённые начисления · '+history.length:actor.role==='contractor'?'Начисления за монтаж · '+history.length:'Мои начисления · '+history.length);
   add(historySection,'small','Только подтверждённые наряды в доступной очереди. Не ведомость выплат и не общий остаток.');
   for(const t of history){
    const line=add(historySection,'section');line.className='kd-v2-card';
    add(line,'b',t.orderNumber+' · '+t.title);
    const value=t.accrual?.amountKop;
+   if(owner)add(line,'small',(directoryById().get(t.assigneeId)?.name||t.assigneeId||'Исполнитель не назначен')+' · '+(t.accrual?.costGroup==='installation'?'Услуги монтажа':'Зарплата'));
    add(line,'p',Number.isSafeInteger(value)&&value>=0?money(value):'Ожидает расценки').dataset.personalConfirmedAccrual=t.id;
   }
-  if(!activeRows.length)add(body,'p','Нет активных назначенных заданий.');
-  for(const t of activeRows){
+  if(owner&&!online())add(body,'p','Без интернета: просмотр. Назначение и приёмка требуют связи с сервером.');
+  if(!activeRows.length)add(body,'p',owner?'Нет активных заданий.':'Нет активных назначенных заданий.');
+  const ordered=owner?[...activeRows].sort((a,b)=>Number(b.status==='completed')-Number(a.status==='completed')||Number(b.status==='waiting')-Number(a.status==='waiting')):activeRows;
+  for(const t of ordered){
    const c=add(body,'section');c.className='kd-v2-card';c.dataset.personalTask=t.id;
    add(c,'small',t.orderNumber);
    add(c,'h3',t.title);
@@ -283,6 +289,34 @@ export function mountPersonalProductionQueue(root,{store,actor,isActive,online=(
    if(t.lastReason)add(c,'p','Причина: '+t.lastReason);
    add(c,'small','Чертёж: ревизия '+t.drawingRevision+'. Файл ещё не подключён.');
    if(t.hasConflict||view.conflict||t.pendingCount&&t.localRevision!==t.revision+t.pendingCount)continue;
+   if(owner){
+    add(c,'p','Профессия: '+(roles[t.eligibleRole]||'Уточнить'));
+    add(c,'p','Исполнитель: '+(directoryById().get(t.assigneeId)?.name||t.assigneeId||'Не назначен'));
+    if(!online()||view.pendingCount)continue;
+    const run=(action,extra={})=>{if(online())void perform(()=>store.enqueue(t.id,action,extra));else recheck()};
+    if(['waiting','assigned'].includes(t.status)){
+     const candidates=directory.filter(r=>r.role===t.eligibleRole);
+     if(!candidates.length){add(c,'small','Нет доступных исполнителей этой профессии. Обновите список.');continue}
+     const l=add(c,'label');l.className='field';add(l,'span','Исполнитель');
+     const select=add(l,'select');select.dataset.ownerAssignee=t.id;
+     select.add(new Option('Выберите сотрудника',''));
+     for(const r of candidates)select.add(new Option(r.name,r.id));
+     select.value=candidates.some(r=>r.id===t.assigneeId)?t.assigneeId:'';
+     const dateLabel=add(c,'label');dateLabel.className='field';add(dateLabel,'span','Плановый срок');
+     const due=add(dateLabel,'input');due.type='date';due.value=t.dueDate||'';due.dataset.ownerDue=t.id;
+     const assign=button(c,'Назначить',()=>{if(candidates.some(r=>r.id===select.value))run('assign',{assigneeId:select.value,dueDate:due.value||null})},true);
+     assign.dataset.ownerAction='assign';assign.disabled=!select.value;select.onchange=()=>{assign.disabled=!select.value};
+    }
+    if(t.status==='completed'){
+     button(c,'Принять работу',()=>run('accept'),true).dataset.ownerAction='accept';
+     const details=add(c,'details');add(details,'summary','Вернуть на доработку');
+     const label=add(details,'label');label.className='field';add(label,'span','Причина');
+     const reason=add(label,'input');reason.maxLength=250;
+     const back=button(details,'Вернуть',()=>{if(reason.value.trim())run('return',{reason:reason.value.trim()})});
+     back.dataset.ownerAction='return';back.disabled=true;reason.oninput=()=>{back.disabled=!reason.value.trim()};
+    }
+    continue;
+   }
    const nextAction={assigned:'start',working:'complete',blocked:'resume'}[t.localStatus];
    if(nextAction)button(c,actions[nextAction],()=>perform(()=>store.enqueue(t.id,nextAction)),true).dataset.personalAction=nextAction;
    if(t.localStatus==='working'){
@@ -295,16 +329,29 @@ export function mountPersonalProductionQueue(root,{store,actor,isActive,online=(
  }
  async function perform(fn,send=true){
   if(!allowed()||busy)return;
-  busy=true;syncButton.disabled=true;const controls=[...body.querySelectorAll('button,input')];controls.forEach(e=>e.disabled=true);
+  busy=true;syncButton.disabled=true;const controls=[...body.querySelectorAll('button,input,select')];controls.forEach(e=>e.disabled=true);
   status.textContent='Сохранение…';
   try{
    view=await fn();if(!allowed())return;
    if(send&&online())view=await store.flush();
    if(!allowed())return;
+   if(owner){
+    directory=[];
+    if(online()&&!view.locked){
+     const result=await loadAssignees();
+     if(!allowed())return;
+     if(!result||!Array.isArray(result.assignees)||result.assignees.length>500||
+        result.assignees.some(r=>!r||Object.keys(r).sort().join(',')!=='id,name,role'||typeof r.id!=='string'||!/^surveyor:[1-9]\d{0,9}$/.test(r.id)||typeof r.name!=='string'||!staff.includes(r.role))||
+        new Set(result.assignees.map(r=>r.id)).size!==result.assignees.length)throw Error('Список исполнителей не подтверждён');
+     directory=result.assignees;
+    }
+   }
    status.textContent=view.conflict?'Требуется сверка':view.pendingCount?'Действия сохранены на телефоне':'Данные обновлены';
   }catch(e){
    if(!allowed())return;
-   try{view=await store.load()}catch{view=null}
+   directory=[];
+   if([401,403,503].includes(e?.status)){try{await store.lock()}catch{}view=null}
+   else try{view=await store.load()}catch{view=null}
    if(!allowed())return;
    status.textContent=e?.network?'Нет связи с сервером. Проверьте очередь.':(e?.message||'Не удалось выполнить действие');
   }finally{
@@ -319,6 +366,7 @@ export function mountPersonalProductionQueue(root,{store,actor,isActive,online=(
  window.addEventListener('focus',onFocus);
  window.addEventListener('pagehide',onHide);
  window.addEventListener('pageshow',onFocus);
+ window.addEventListener('online',onNetwork);window.addEventListener('offline',onNetwork);
  void update(true);
  return {refresh:()=>update(true),destroy};
 }
