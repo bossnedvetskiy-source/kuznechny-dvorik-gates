@@ -1,8 +1,8 @@
 <?php
 declare(strict_types=1);
 
-// No release, rate editing, payment or stock-writing endpoint. Explicitly
-// disabled by default until the isolated environment and trusted release exist.
+// Task access and separate release from a trusted server basis are disabled
+// by default. No approval-writing, rate editing, payment or stock endpoint.
 final class KdV2TaskError extends RuntimeException {
     public function __construct(public readonly int $status,string $message) {parent::__construct($message);}
 }
@@ -140,4 +140,100 @@ function kd_v2_production_tasks(string $method): never {
         $tasks=[];foreach($rows as $t)if(kd_v2_task_visible($t,$session))$tasks[]=kd_v2_task_view($t,$session);
         kd_surveyor_json(['tasks'=>$tasks,'canReleaseProduction'=>false],200,['Cache-Control'=>'no-store, private']);
     }catch(KdV2TaskError $e){kd_surveyor_json(['error'=>$e->getMessage()],$e->status);}
+}
+
+// The client can select only an order and the expected approved revisions.
+// All task details come exclusively from the locked trusted server basis.
+// This first contract does not support replacement of a previously issued scope.
+function kd_v2_release_input(array $body): array {
+    $keys=['orderId','configurationRevision','contractRevision'];
+    if(array_diff(array_keys($body),$keys)||array_diff($keys,array_keys($body))||!kd_v2_task_id($body['orderId']??null))
+        kd_v2_task_fail(400,'Проверьте заказ и версии');
+    foreach(['configurationRevision','contractRevision'] as $k)
+        if(!is_int($body[$k])||$body[$k]<1||$body[$k]>2147483647)kd_v2_task_fail(400,'Проверьте версии');
+    return $body;
+}
+function kd_v2_release_rows(array $basis): array {
+    if(!kd_v2_task_id($basis['signed_contract_ref'])||!kd_v2_task_id($basis['order_id'])||
+        (int)$basis['configuration_revision']<1||(int)$basis['contract_revision']<1||
+        trim($basis['order_number'])===''||trim($basis['approved_by'])===''||empty($basis['approved_at']))
+        kd_v2_task_fail(409,'Нет подтверждённого основания');
+    try{$ops=json_decode($basis['operations_json'],true,512,JSON_THROW_ON_ERROR);}
+    catch(JsonException){kd_v2_task_fail(409,'Основание повреждено');}
+    if(!is_array($ops)||!array_is_list($ops)||count($ops)<1||count($ops)>100)kd_v2_task_fail(409,'Проверьте состав работ');
+    $rows=[];$seen=[];
+    $fields=['itemId','operation','eligibleRole','title','drawingRevision','dependsOn','tariffRevision','amountKop'];
+    foreach($ops as $op){
+        if(!is_array($op)||array_diff(array_keys($op),$fields)||array_diff($fields,array_keys($op))||
+            !kd_v2_task_id($op['itemId'])||!is_string($op['operation'])||!is_string($op['eligibleRole'])||
+            !kd_v2_task_eligible(['operation'=>$op['operation'],'eligible_role'=>$op['eligibleRole']])||
+            !is_string($op['title'])||trim($op['title'])===''||mb_strlen($op['title'])>180||
+            !kd_v2_task_id($op['drawingRevision'])||
+            (($op['amountKop']===null)!==($op['tariffRevision']===null))||
+            ($op['amountKop']!==null&&(!is_int($op['amountKop'])||$op['amountKop']<0||$op['amountKop']>9007199254740991||!kd_v2_task_id($op['tariffRevision']))))
+            kd_v2_task_fail(409,'Не подтверждён состав, чертёж или расценка');
+        $key=json_encode([$op['itemId'],$op['operation']],JSON_THROW_ON_ERROR);
+        if(isset($seen[$key]))kd_v2_task_fail(409,'Повтор операции');
+        $dep=null;
+        if($op['dependsOn']!==null){
+            if(!is_string($op['dependsOn']))kd_v2_task_fail(409,'Проверьте порядок работ');
+            $prev=json_encode([$op['itemId'],$op['dependsOn']],JSON_THROW_ON_ERROR);
+            // Predecessor must be earlier and in this exact item: no cycles or guessed ordering.
+            if(!isset($seen[$prev]))kd_v2_task_fail(409,'Проверьте порядок работ');
+            $dep=$seen[$prev];
+        }
+        $id='task-'.hash('sha256',json_encode([$basis['order_id'],(int)$basis['configuration_revision'],(int)$basis['contract_revision'],$op['itemId'],$op['operation']],JSON_THROW_ON_ERROR));
+        $seen[$key]=$id;
+        $rows[$id]=['id'=>$id,'order_id'=>$basis['order_id'],'configuration_revision'=>(int)$basis['configuration_revision'],
+            'contract_revision'=>(int)$basis['contract_revision'],'item_id'=>$op['itemId'],'operation'=>$op['operation'],
+            'eligible_role'=>$op['eligibleRole'],'order_number'=>$basis['order_number'],'title'=>trim($op['title']),
+            'drawing_revision'=>$op['drawingRevision'],'depends_on'=>$dep,'tariff_revision'=>$op['tariffRevision'],'amount_kop'=>$op['amountKop']];
+    }
+    return $rows;
+}
+function kd_v2_release_apply(PDO $db,array $session,array $body): array {
+    if(($session['role']??null)!=='owner')kd_v2_task_fail(403,'Недостаточно прав');
+    $input=kd_v2_release_input($body);
+    $db->beginTransaction();
+    try{
+        $q=$db->prepare('SELECT * FROM kd_v2_release_basis WHERE order_id=? FOR UPDATE');
+        $q->execute([$input['orderId']]);$basis=$q->fetch();
+        if(!$basis)kd_v2_task_fail(409,'Нет подтверждённого договора и технических данных');
+        if((int)$basis['configuration_revision']!==$input['configurationRevision']||(int)$basis['contract_revision']!==$input['contractRevision'])
+            kd_v2_task_fail(409,'Версия заказа или договора изменилась');
+        $rows=kd_v2_release_rows($basis);
+        $q=$db->prepare('SELECT * FROM kd_v2_tasks WHERE order_id=? ORDER BY id FOR UPDATE');
+        $q->execute([$input['orderId']]);$existing=$q->fetchAll();
+        $replay=$basis['released_at']!==null;
+        if($replay){
+            if(count($existing)!==count($rows))kd_v2_task_fail(409,'Требуется сверка выпущенных заданий');
+            foreach($existing as $t){
+                $expected=$rows[$t['id']]??null;
+                if(!$expected||!(bool)$t['active'])kd_v2_task_fail(409,'Требуется сверка выпущенных заданий');
+                foreach($expected as $k=>$v){
+                    $value=$t[$k];
+                    if(is_int($v)&&$value!==null)$value=(int)$value;
+                    if($value!==$v)kd_v2_task_fail(409,'Основание выпущенного задания изменилось');
+                }
+            }
+        }else{
+            // Never silently supersede accepted/working jobs or lose old financial history.
+            if($existing)kd_v2_task_fail(409,'У заказа есть предыдущие задания: требуется сверка');
+            $insert=$db->prepare('INSERT INTO kd_v2_tasks (id,order_id,configuration_revision,contract_revision,item_id,operation,eligible_role,order_number,title,drawing_revision,depends_on,tariff_revision,amount_kop) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)');
+            foreach($rows as $row)$insert->execute(array_values($row));
+            $db->prepare('UPDATE kd_v2_release_basis SET released_by=?,released_at=UTC_TIMESTAMP(6) WHERE order_id=?')->execute([kd_surveyor_principal_key($session),$input['orderId']]);
+        }
+        $result=['orderId'=>$input['orderId'],'configurationRevision'=>$input['configurationRevision'],'contractRevision'=>$input['contractRevision'],
+            'taskIds'=>array_keys($rows),'replayed'=>$replay];
+        $db->commit();return $result;
+    }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+}
+function kd_v2_production_release(string $method): never {
+    $session=kd_surveyor_require_session('owner');
+    $config=kd_config();
+    if(($config['kd_v2_production_enabled']??false)!==true||($config['kd_v2_release_enabled']??false)!==true)
+        kd_surveyor_json(['error'=>'Выпуск заданий не подключён'],503);
+    if($method!=='POST')kd_surveyor_json(['error'=>'Метод не поддерживается'],405);
+    try{kd_surveyor_json(kd_v2_release_apply(kd_db(),$session,kd_json_body(8192)),200,['Cache-Control'=>'no-store, private']);}
+    catch(KdV2TaskError $e){kd_surveyor_json(['error'=>$e->getMessage()],$e->status);}
 }

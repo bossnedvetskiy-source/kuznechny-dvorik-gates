@@ -147,7 +147,7 @@ function kd_surveyor_session(): ?array
         $check = kd_db()->prepare('SELECT active,name,role FROM surveyor_users WHERE id=? LIMIT 1');
         $check->execute([(int)$row['principal_id']]);
         $user = $check->fetch();
-        if (!$user || !(int)$user['active']) return null;
+        if (!$user || !(int)$user['active'] || !kd_surveyor_account_role_allowed($user['role']) || $row['role']!==$user['role']) return null;
         $row['display_name'] = (string)$user['name'];
         $row['role'] = (string)$user['role'];
     }
@@ -171,6 +171,14 @@ function kd_surveyor_principal_key(array $session): string
 function kd_surveyor_legacy_role_allowed(mixed $role): bool
 {
     return in_array($role, ['owner','surveyor'], true);
+}
+
+function kd_surveyor_account_role_allowed(mixed $role): bool
+{
+    if (kd_surveyor_legacy_role_allowed($role)) return true;
+    if ((kd_config()['kd_v2_production_enabled']??false)!==true) return false;
+    require_once __DIR__ . '/production-v2.php';
+    return in_array($role,kd_v2_task_roles(),true);
 }
 
 function kd_surveyor_require_legacy_session(): array
@@ -247,7 +255,8 @@ function kd_surveyor_login(): never
 
     if ($user && (int)$user['active'] === 1 && password_verify($password, (string)$user['password_hash'])) {
         $id = (int)$user['id'];
-        $role = in_array((string)$user['role'], ['owner','surveyor'], true) ? (string)$user['role'] : 'surveyor';
+        if (!kd_surveyor_account_role_allowed($user['role'])) kd_surveyor_json(['error'=>'Неверный логин или пароль'],401);
+        $role = (string)$user['role'];
         $name = (string)$user['name'];
         if (password_needs_rehash((string)$user['password_hash'], PASSWORD_DEFAULT)) {
             kd_db()->prepare('UPDATE surveyor_users SET password_hash=?,updated_at=UTC_TIMESTAMP() WHERE id=?')
@@ -498,13 +507,16 @@ function kd_surveyor_users(string $method, string $suffix): never
         $id = max(0,(int)($body['numericId'] ?? 0));
         $name = mb_substr(trim((string)($body['name'] ?? '')),0,120);
         $login = mb_substr(trim((string)($body['login'] ?? '')),0,120);
-        $role = in_array((string)($body['role'] ?? ''),['owner','surveyor'],true) ? (string)$body['role'] : 'surveyor';
+        $role = $body['role'] ?? 'surveyor';
+        if (!kd_surveyor_legacy_role_allowed($role)) kd_surveyor_json(['error'=>'Используйте согласованный контур управления сотрудниками'],400);
         $password = (string)($body['password'] ?? '');
         if ($name === '' || $login === '') kd_surveyor_json(['error'=>'Заполните имя и логин'],400);
         if ($id <= 0 && strlen($password) < 6) kd_surveyor_json(['error'=>'Пароль нового сотрудника должен быть не короче 6 символов'],400);
         if ($id > 0) {
-            $current = kd_db()->prepare('SELECT id FROM surveyor_users WHERE id=? LIMIT 1'); $current->execute([$id]);
-            if (!$current->fetch()) kd_surveyor_json(['error'=>'Сотрудник не найден'],404);
+            $current = kd_db()->prepare('SELECT id,role FROM surveyor_users WHERE id=? LIMIT 1'); $current->execute([$id]);
+            $existing=$current->fetch();
+            if (!$existing) kd_surveyor_json(['error'=>'Сотрудник не найден'],404);
+            if (!kd_surveyor_legacy_role_allowed($existing['role'])) kd_surveyor_json(['error'=>'Производственная роль не редактируется в старом кабинете'],409);
             if ($password !== '' && strlen($password) < 6) kd_surveyor_json(['error'=>'Пароль должен быть не короче 6 символов'],400);
             if ($password !== '') {
                 kd_db()->prepare('UPDATE surveyor_users SET name=?,username=?,role=?,password_hash=?,updated_at=UTC_TIMESTAMP() WHERE id=?')
@@ -720,6 +732,10 @@ function kd_surveyor_handle(string $route, string $method): never
     if ($suffix === 'art-quote' && $method === 'POST') kd_surveyor_art_quote();
     if ($suffix === 'estimate-quote' && $method === 'POST') kd_surveyor_estimate_readonly();
     if ($suffix === 'owner-costs') kd_surveyor_owner_costs($method);
+    if ($suffix === 'production-release-v2') {
+        require_once __DIR__ . '/production-v2.php';
+        kd_v2_production_release($method);
+    }
     if ($suffix === 'production-tasks-v2') {
         require_once __DIR__ . '/production-v2.php';
         kd_v2_production_tasks($method);
