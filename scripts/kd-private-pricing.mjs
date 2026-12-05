@@ -3,6 +3,7 @@
 // This module contains no real rates and must not receive them in a browser.
 import {ART_GATE_CATALOG,artGateRequest,normalizeForgedFrame,normalizeForgedHardware} from '../surveyor-app/v2-art-gates.js';
 import {purchaseScenarioCost,capacityCostScenario} from '../surveyor-app/v2-scenario-pricing.js';
+import {normalizeSheetSpec,reviewedProfileSheetRows} from '../surveyor-app/v2-sheet-spec.js';
 import {packStock} from '../surveyor-app/simple-gate-engine.js';
 import {swingFramePlan} from '../surveyor-app/v2-swing-frame.js';
 import {makeSwingQuote} from '../surveyor-app/simple-gate-quote.js';
@@ -262,9 +263,9 @@ function costForgedProjection(p,book){
 // establish opening basis explicitly. Do not expose this adapter as an endpoint.
 export function calculateForgedDraftScenario(transfer,draft,book,settings={}){
  const plain=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
- if(!plain(settings)||Object.keys(settings).some(k=>!['dimensionBasis','quantity','paintPlan'].includes(k)))throw Error('Проверьте параметры расчёта');
+ if(!plain(settings)||Object.keys(settings).some(k=>!['dimensionBasis','quantity','paintPlan','fillPlan'].includes(k)))throw Error('Проверьте параметры расчёта');
  const {dimensionBasis,quantity=1}=settings;
- const hasPaintPlan=Object.hasOwn(settings,'paintPlan');
+ const hasPaintPlan=Object.hasOwn(settings,'paintPlan'),hasFillPlan=Object.hasOwn(settings,'fillPlan');
  if(!Number.isSafeInteger(quantity)||quantity<1||quantity>100)throw Error('Проверьте количество');
  if(!plain(draft)||Object.keys(draft).some(k=>!['article','dimensions','options','forgedFrame','fill','sheetSpec'].includes(k))||!plain(draft.dimensions)||!plain(draft.options)||Object.keys(draft.options).some(k=>!['installation','posts'].includes(k))||typeof draft.options.installation!=='boolean'||typeof draft.options.posts!=='boolean'||!['open','sheet'].includes(draft.fill))throw Error('Требуется нормализованный черновик каркаса');
  const frame=normalizeForgedFrame(draft.forgedFrame),{product,hardware,paint}=frame;
@@ -288,12 +289,18 @@ export function calculateForgedDraftScenario(transfer,draft,book,settings={}){
   if(dimensions[side+'WidthMm']!==expected||dimensions[side+'HeightMm']!==1800)return unavailable('nonstandardOpening');
  }
  if(hasPaintPlan&&!paint)throw Error('Покраска не выбрана');
- if(paint&&!hasPaintPlan||draft.fill!=='open'||draft.sheetSpec!=null||validated.installation||validated.posts)return unavailable('unsupportedOperations');
+ if(hasFillPlan&&draft.fill!=='sheet')throw Error('Заполнение не выбрано');
+ if(paint&&!hasPaintPlan||draft.fill==='sheet'&&!hasFillPlan||draft.fill==='open'&&draft.sheetSpec!=null||validated.installation||validated.posts)return unavailable('unsupportedOperations');
  const p=projectForgedImportedArticle(transfer,{article:validated.article,product,quantity,hardware});
  const source={cardRevision:p.cardRevision,geometryStatus:p.geometryStatus};
  if(p.status!=='scenario')return unavailable('unverifiedArticle',source);
  // A different card with the same catalogue identity is not interchangeable.
  if(p.dimensions.heightMm!==1800||active.includes('gate')&&p.dimensions.leafMm!==1665||active.includes('wicket')&&p.dimensions.wicketMm!==940)return unavailable('cardGeometryMismatch',source);
+ if(draft.fill==='sheet'){
+  const fillScenario=forgedFillScenario(p,draft,settings.fillPlan,book);
+  const paintConsumables=paint?forgedPaintConsumables(p,settings.paintPlan,book):null;
+  return {...unavailable('fillCoreIntegrationPending',source),configuration:{...configuration,sheetSpec:fillScenario.sheetSpec},fillScenario,...(paint?{paintConsumables}:{})};
+ }
  if(paint){
   const paintConsumables=forgedPaintConsumables(p,settings.paintPlan,book);
   return {...unavailable(paintConsumables.paintTotalKop===null?'paintAllocationMissing':'paintCoreIntegrationPending',source),paintConsumables};
@@ -350,4 +357,37 @@ function forgedPaintAllocation(p,allocation){
   pools.push({name,poolId:row.poolId,sourceRevision:row.sourceRevision,capacity:row.capacity,...a});
  }
  return {pools,missingOperations,plannedKop:sumOrNull(pools,'plannedKop'),actualKop:sumOrNull(pools,'actualLotKop'),varianceKop:sumOrNull(pools,'varianceKop')};
+}
+
+// Trusted lot-specific fill evidence, never accepted as an authorization or
+// fabricated from the envelope. Same sheet rows for procurement and costing.
+// Per-size sheet tariff by piece only; do not charge area a second time.
+function forgedFillScenario(p,draft,plan,book){
+ const keys=['version','sourceRevision','cardRevision','article','product','quantity','hardware','paint','sheetSpec','layout','sheetRateCodes','fasteners'];
+ const code=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,80}$/.test(v);
+ if(!plan||typeof plan!=='object'||Array.isArray(plan)||Object.keys(plan).some(k=>!keys.includes(k))||plan.version!==1||!code(plan.sourceRevision)||plan.cardRevision!==p.cardRevision||plan.article!==p.article||plan.product!==p.product||plan.quantity!==p.quantity||plan.paint!==draft.forgedFrame.paint||!plan.hardware||JSON.stringify(normalizeForgedHardware(p.product,plan.hardware))!==JSON.stringify(p.hardware))throw Error('Нет проверенной раскладки для выбранного изделия');
+ const sheetSpec=normalizeSheetSpec(draft.sheetSpec,'profileSheet'),reviewed=normalizeSheetSpec(plan.sheetSpec,'profileSheet');
+ if(JSON.stringify(sheetSpec)!==JSON.stringify(reviewed))throw Error('Характеристики листов изменились');
+ const rows=reviewedProfileSheetRows(sheetSpec,plan.layout),mapping=plan.sheetRateCodes;
+ if(!mapping||typeof mapping!=='object'||Array.isArray(mapping)||Object.keys(mapping).length!==rows.length||rows.some(r=>!Object.hasOwn(mapping,r.lineKey)||!code(mapping[r.lineKey])))throw Error('Свяжите каждый типоразмер с тарифом листа');
+ const index=forgedRateIndex(book),lines=[],missing=[],seen=new Set(p.rows.map(r=>r.key));
+ function add(rateCode,group,unit,quantity,lineKey){
+  if(seen.has(rateCode))throw Error('Повторная позиция материала или операции');
+  seen.add(rateCode);
+  const rate=index.get(rateCode);
+  if(rate&&(rate.group!==group||rate.unit!==unit))throw Error('Единица или группа ставки не совпадает: '+rateCode);
+  const costKop=quantity===null?null:quantity===0?0:purchaseScenarioCost({referenceOnly:false,unit:'шт.',buy:quantity},rate?.rateKop??null);
+  if(costKop===null)missing.push(rateCode);
+  lines.push({code:rateCode,group,unit,quantity,costKop,...(lineKey?{lineKey}:{})});
+ }
+ for(const r of rows)add(mapping[r.lineKey],'materials','piece',r.quantity,r.lineKey);
+ if(!Array.isArray(plan.fasteners)||plan.fasteners.length>50)throw Error('Уточните крепёж заполнения');
+ if(!plan.fasteners.length)missing.push('fastenerSpecification');
+ for(const r of plan.fasteners){
+  if(!r||Object.keys(r).some(k=>!['code','quantity'].includes(k))||!code(r.code)||!Number.isSafeInteger(r.quantity)||r.quantity<=0||r.quantity>1000000)throw Error('Проверьте крепёж');
+  add(r.code,'materials','piece',r.quantity);
+ }
+ add('forged-fill-'+p.article.slice(4).replaceAll('С','C')+'-'+p.product,'wages','job',p.quantity);
+ const sum=(rows)=>{let n=0;for(const r of rows){n+=r.costKop;if(!Number.isSafeInteger(n))throw Error('Сумма превышает допустимую точность')}return n};
+ return {version:1,status:missing.length?'partialScenario':'plannedScenario',sourceRevision:plan.sourceRevision,tariffRevision:book.revision,sheetSpec,rows,lines,missing,fillTotalKop:missing.length?null:sum(lines),canPurchase:false,canPost:false,canQuote:false,canIssue:false,canReleaseProduction:false};
 }
