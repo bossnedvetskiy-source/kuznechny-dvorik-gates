@@ -4563,6 +4563,11 @@ test('server production adapter preserves pending work across offline reopen, id
   t+=6*86400000;const reopened=await store.load();
   const isolated=await make(other).load();
   t+=2*86400000;const expired=await store.load();
+  t-=3*86400000;
+  db.close();db=await open();store=make(actor);
+  const rolledBack=await store.load();
+  let rollbackCommand=false;try{await store.enqueue('task-1','start')}catch(e){rollbackCommand=e.message==='Требуется подтверждение доступа онлайн'}
+  t+=3*86400000;
   offline=false;lost=true;const partial=await store.flush();
   const final=await store.flush();const repeated=requests[0]===requests[1];
   principal=owner;const supervisor=make(owner);await supervisor.refresh();
@@ -4578,7 +4583,7 @@ test('server production adapter preserves pending work across offline reopen, id
   const locked=await store.load();
   active=false;let logout=false;try{await store.load()}catch{logout=true}
   db.close();
-  return {initial,started,completed,selfAccept,reopened,isolated,expired,partial,final,repeated,posts,eventCount:events.size,pendingAccept,blocked,retained,accepted,denied,locked,logout};
+  return {initial,started,completed,selfAccept,reopened,isolated,expired,rolledBack,rollbackCommand,partial,final,repeated,posts,eventCount:events.size,pendingAccept,blocked,retained,accepted,denied,locked,logout};
  });
  expect(result.initial.tasks[0]).toMatchObject({status:'assigned',revision:1,pendingCount:0});
  expect(result.started.tasks[0]).toMatchObject({status:'assigned',localStatus:'working',revision:1,localRevision:2});
@@ -4587,6 +4592,8 @@ test('server production adapter preserves pending work across offline reopen, id
  expect(result.reopened.pendingCount).toBe(2);expect(result.reopened.tasks[0].localStatus).toBe('completed');
  expect(result.isolated).toMatchObject({locked:true,tasks:[],pendingCount:0});
  expect(result.expired).toMatchObject({locked:true,tasks:[],pendingCount:2});
+ expect(result.rolledBack).toMatchObject({locked:true,tasks:[],pendingCount:2});
+ expect(result.rollbackCommand).toBe(true);
  expect(result.partial.pendingCount).toBe(2);
  expect(result.final).toMatchObject({pendingCount:0,tasks:[{status:'completed',revision:3,accrual:null}]});
  expect(result.repeated).toBe(true);

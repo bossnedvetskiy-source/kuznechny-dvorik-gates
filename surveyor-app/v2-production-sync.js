@@ -79,7 +79,14 @@ export function createProductionSyncStore(db,actor,{isActive,request,clock=()=>D
    }catch(e){problem=e;tx.abort()}
   });
  }
- const load=()=>run(false,s=>project(s,actor,now()));
+ // Persist the highest observed device time even when the offline lease has
+ // expired. Reopening after a wall-clock rollback must not revive stale access.
+ // This is a local guard, not a trusted clock or device security boundary.
+ const load=()=>run(true,s=>{
+  const t=now();
+  s.lastClock=Math.max(s.lastClock??0,t);
+  return project(s,actor,t);
+ });
  const lock=()=>run(true,s=>{s.tasks=[];s.locked=true;s.verifiedAt=null;s.conflict=null;return project(s,actor,now())});
  async function identity(){
   check();
