@@ -173,5 +173,26 @@ try {kd_surveyor_estimate_readonly_data($duplicate,$catalog,$stored,$services);}
 if (!$rejected)throw new RuntimeException('Duplicate estimate item accepted');
 fwrite(STDOUT,"Estimate source: verified import, explicit services, 5 rejected imports, missing provider and duplicate rejection passed\n");
 
+// A forged-frame marker must never fall back to the finished-gate formula,
+// even if an old caller supplies a full-gate configuration and valid prices.
+foreach ([
+    ['version'=>1,'product'=>'set','paint'=>false,'hardware'=>[]],
+    ['version'=>1,'product'=>'gate','paint'=>true,'hardware'=>['gateHinges'=>'installed']],
+    ['version'=>1,'product'=>'wicket','paint'=>false,'hardware'=>['lock'=>'loose']],
+    null, false, ['version'=>2]
+] as $marker) {
+    $mixed=$items;
+    $frame=$items['items'][0];
+    $frame['id']='forged-1';
+    $frame['draft']['forgedFrame']=$marker;
+    $mixed['items'][]=$frame;
+    $guarded=kd_surveyor_estimate_readonly_data($mixed,$catalog,$stored,$services);
+    $line=$guarded['rows'][2];
+    if ($line['id']!=='forged-1'||$line['status']!=='unavailable'||$line['reason']!=='configuration_not_priced'||$line['quote']!==null
+        ||$guarded['rows'][0]['quote']['prices']['total']!==94300||$guarded['totalRub']!==null||$guarded['canIssue']||$guarded['canReleaseProduction'])
+        throw new RuntimeException('Forged frame accepted by finished gate pricing');
+}
+fwrite(STDOUT,"Forged frame pricing guard: 6 marker variants and unchanged legacy quote passed\n");
+
 fwrite(STDOUT, "PHP gate standards checked: {$checkedStandards}; controls: " . count($cases) . "; Excel validation: 4; failures: {$failures}\n");
 exit($failures ? 1 : 0);

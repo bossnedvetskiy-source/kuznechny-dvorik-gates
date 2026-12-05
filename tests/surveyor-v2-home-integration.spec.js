@@ -409,8 +409,14 @@ test('v2 headings follow workspace and catalogue rather than duplicating the bra
   await expect(home.locator('h2')).toHaveText('КД ЗАМЕРЩИК');
   await home.locator('[data-v2-action="catalog"]').click();
   await expect(page.locator('#screenTitle')).toHaveText('Каталог изделий');
-  const icons=await home.locator('.kd-v2-action svg path').evaluateAll(els=>els.map(el=>el.getAttribute('d')));
-  expect(new Set(icons).size).toBe(7);
+  // The forged-frame preset is a separate approved catalogue entry.
+  // Keep the uniqueness invariant and verify the exact eight destinations.
+  const entries=home.locator('.kd-v2-catalog-grid button');
+  const ids=await entries.evaluateAll(els=>els.map(el=>el.dataset.v2Action));
+  expect(ids.sort()).toEqual(['artFences','artFrames','artGates','canopy','frames','pickets','profileFence','sliding'].sort());
+  const icons=await entries.locator('svg path').evaluateAll(els=>els.map(el=>el.getAttribute('d')));
+  expect(icons).toHaveLength(8);
+  expect(new Set(icons).size).toBe(8);
   await page.locator('.kd-v2-nav[data-screen="clients"]').click();
   await expect(page.locator('#mainView .topbar .eyebrow')).toHaveText('КД Замерщик · DEV');
   await expect(page.locator('#clientsScreen')).toBeVisible();
