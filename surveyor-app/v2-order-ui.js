@@ -60,8 +60,26 @@ export function mountOrderBoard(dialog,{store,actor,initialId=null}){
    for(const [name,value] of row.details)add(card,'p',name+': '+value);
    if(row.warning)add(card,'p',row.warning).className='kd-v2-note';
   }
-  const docs=add(body,'details');add(docs,'summary','Документы · черновики');add(docs,'p',documents.watermark);
-  for(const d of documents.documents)add(docs,'p',d.title+(d.number?' · '+d.number:'')+' · не выпущен');
+  const docs=add(body,'details');docs.dataset.orderDocuments='';add(docs,'summary','Документы · черновики');add(docs,'p',documents.watermark).className='kd-v2-note';
+  add(docs,'small','Сохранённая версия заказа '+documents.orderRevision+' · комплектация '+documents.configurationRevision+'. Несохранённые изменения не включены.');
+  const contract=documents.documents[0],contractCard=add(docs,'section');contractCard.className='kd-v2-card';contractCard.dataset.orderDocument='contract';
+  add(contractCard,'b',contract.title+' · не выпущен');
+  add(contractCard,'p','Номер: '+(contract.number||'не назначен'));
+  add(contractCard,'p','Предполагаемая дата: '+(contract.date||'не назначена'));
+  add(contractCard,'p','Клиент: '+(contract.clientLinked?'привязан · реквизиты проверить':'не привязан'));
+  add(contractCard,'p','Стоимость: не подтверждена');
+  add(contractCard,'p','График платежей · предварительно');
+  if(!contract.payments.length)add(contractCard,'small','Не задан');
+  for(const p of contract.payments)add(contractCard,'p',p.label+' · '+(p.dueDate||'без даты')+' · '+format(p.amountKop));
+  add(contractCard,'p','Передача: '+(contract.fulfillment.status==='outdated'?'план устарел, уточнить':contract.fulfillment.mode?FULFILLMENT_MODES[contract.fulfillment.mode]+' · '+(contract.fulfillment.date||'без даты'):'не назначена'));
+  const appendix=add(docs,'section');appendix.className='kd-v2-card';appendix.dataset.orderDocument='appendix';
+  add(appendix,'b',documents.documents[1].title+' · не выпущено');
+  add(appendix,'p','Изделий: '+documents.documents[1].lines.length);
+  button(appendix,'Посмотреть комплектацию','orderDocumentSpecification',()=>{spec.open=true;spec.querySelector('summary').focus();spec.scrollIntoView({block:'start'})});
+  const acceptance=add(docs,'section');acceptance.className='kd-v2-card';acceptance.dataset.orderDocument='acceptance';
+  add(acceptance,'b',documents.documents[2].title+' · не выпущен');add(acceptance,'p','Факт передачи и подписи не подтверждены');
+  const checks=add(docs,'details');add(checks,'summary','Что требуется для выпуска · '+documents.documentReadiness.length);
+  for(const check of documents.documentReadiness){const p=add(checks,'p',check.label);p.dataset.documentRequirement=check.key;}
   const hist=add(body,'details');add(hist,'summary','История версий');const historyBody=add(hist,'div');hist.ontoggle=async()=>{if(!hist.open)return;try{const rows=await store.history(order.id);if(!hist.isConnected)return;historyBody.replaceChildren();for(const h of rows)add(historyBody,'p','Версия '+h.revision+' · комплектация '+h.configurationRevision+' · '+h.updatedAt.slice(0,10)+(h.numbering?' · '+h.numbering.number:''))}catch(e){historyBody.textContent=e.message}};
   async function save(operation,rows){
    if(busy)return;busy=true;status.textContent='Сохранение…';

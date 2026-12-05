@@ -48,7 +48,32 @@ export function orderDocumentDrafts(order,actor){
  permit(actor,order.createdBy);
  if(order.version!==1||order.contractStatus!=='draft'||order.canIssueContract!==false||order.canReleaseProduction!==false)throw Error('Черновик документов недоступен');
  const p=prepareProposal(order.source.items);
- return {version:1,orderId:order.id,configurationRevision:order.configurationRevision,status:'internalDraft',watermark:'ЧЕРНОВИК · НЕ ДОГОВОР',documents:[{type:'contract',title:'Договор · проект',number:order.numbering?.number??null,totalKop:null},{type:'appendix',title:'Приложение · комплектация',lines:p.lines},{type:'acceptance',title:'Акт · проект',signedAt:null}],canIssue:false,canReleaseProduction:false};
+ const payments=normalizePaymentPlan(order.finance.plannedPayments).payments;
+ const n=order.numbering;
+ const number=typeof n?.number==='string'&&/^№\d{3,6}-КД\d{2}$/u.test(n.number)&&paymentDate(n.date)&&n.number.slice(-2)===n.date.slice(2,4)?n.number:null;
+ const date=number?n.date:null;
+ const raw=order.fulfillmentPlan;
+ const current=raw&&raw.configurationRevision===order.configurationRevision&&Object.hasOwn(FULFILLMENT_MODES,raw.mode);
+ const fulfillment={status:!raw?'notPlanned':current?'draft':'outdated',mode:current?raw.mode:null,date:current&&paymentDate(raw.date)?raw.date:null};
+ // This is a read-only preparation checklist, not a legal template or authority.
+ // Keep personal details and real financial receipts outside this projection.
+ const documentReadiness=[
+  ...(!number?[{key:'number',label:'Назначить номер и предполагаемую дату договора'}]:[]),
+  ...(!order.source.clientId?[{key:'client',label:'Привязать клиента к заказу'}]:[]),
+  {key:'parties',label:'Проверить реквизиты сторон'},
+  {key:'template',label:'Утвердить текст договора, приложения и акта'},
+  {key:'price',label:'Подтвердить стоимость заказа'},
+  {key:'payments',label:'Согласовать график платежей с подтверждённой стоимостью'},
+  {key:'specification',label:'Утвердить размеры и комплектацию'},
+  {key:'terms',label:'Согласовать сроки, гарантию и условия передачи'},
+  ...(!current||!fulfillment.date?[{key:'fulfillment',label:raw&&!current?'Обновить устаревший план выдачи':'Уточнить способ и дату передачи'}]:[]),
+  {key:'signature',label:'Подтвердить полномочия и порядок подписания'}
+ ];
+ return {version:1,orderId:order.id,orderRevision:order.revision,configurationRevision:order.configurationRevision,status:'internalDraft',watermark:'ЧЕРНОВИК · НЕ ДОГОВОР',documentReadiness,documents:[
+  {type:'contract',title:'Договор · проект',number,date,totalKop:null,payments,fulfillment,clientLinked:Boolean(order.source.clientId),signedAt:null},
+  {type:'appendix',title:'Приложение · комплектация',number,lines:p.lines},
+  {type:'acceptance',title:'Акт · проект',number,actualAt:null,signedAt:null,accepted:null}
+ ],canIssue:false,canReleaseProduction:false};
 }
 
 const paymentDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;

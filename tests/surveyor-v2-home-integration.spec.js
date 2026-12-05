@@ -2652,6 +2652,11 @@ test('order draft snapshots source configuration and blocks unapproved contract 
   const survey={id:'s1',createdBy:'a',clientId:'c1',status:'draft',updatedAt:now,configuration:{basketDraft:{version:1,items:[{id:'f1',kind:'frames',draft:{gateWidthMm:3400}}],sitePlacements:[]}}};
   const order=createOrderDraft({lead,survey,actor,now});
   const docs=orderDocumentDrafts(order,actor);
+  const draftWithTerms={...order,numbering:{number:'№001-КД26',date:'2026-12-01'},finance:{...order.finance,totalKop:999999,actualPaidKop:999,plannedPayments:[{id:'advance',label:'Аванс',dueDate:null,amountKop:12345}]},fulfillmentPlan:{mode:'pickup',date:'2026-12-20',responsible:'PRIVATE-MARKER',configurationRevision:1}};
+  const termsBefore=JSON.stringify(draftWithTerms),terms=orderDocumentDrafts(draftWithTerms,actor);
+  const stale=orderDocumentDrafts({...draftWithTerms,configurationRevision:2},actor);
+  const missing=orderDocumentDrafts({...order,source:{...order.source,clientId:''}},actor);
+  const noMutation=termsBefore===JSON.stringify(draftWithTerms),noPrivate=!JSON.stringify(terms).includes('PRIVATE-MARKER');
   survey.configuration.basketDraft.items[0].draft.gateWidthMm=4000;survey.updatedAt=later;
   const changed=orderSourceChanged(order,{lead,survey,actor});
   const updated=refreshOrderDraft(order,{lead,survey,actor,expectedRevision:1,now:later});
@@ -2664,13 +2669,19 @@ test('order draft snapshots source configuration and blocks unapproved contract 
    ()=>refreshOrderDraft({...order,contractStatus:'signed'},{lead,survey,actor,expectedRevision:1,now:later}),
    ()=>orderDocumentDrafts(order,{id:'b',role:'surveyor'})
   ])try{f()}catch{rejected++}
-  return {order,docs,changed,updated,rejected,stable:!orderSourceChanged(updated,{lead,survey,actor})};
+  return {order,docs,terms,stale,missing,noMutation,noPrivate,changed,updated,rejected,stable:!orderSourceChanged(updated,{lead,survey,actor})};
  });
  expect(r.order).toMatchObject({id:'r1',revision:1,configurationRevision:1,contractStatus:'draft',productionStatus:'blocked',finance:{totalKop:null,actualPaidKop:null,paymentStatus:'unknown',plannedPayments:[]},canIssueContract:false,canReleaseProduction:false});
  expect(Number(r.order.source.items[0].draft.gateWidthMm)).toBe(3400);expect(Number(r.updated.source.items[0].draft.gateWidthMm)).toBe(4000);
  expect(r.updated).toMatchObject({revision:2,configurationRevision:2,finance:{totalKop:null}});expect(r.docs).toMatchObject({status:'internalDraft',canIssue:false,canReleaseProduction:false});
  expect(r.docs.documents.map(d=>d.type)).toEqual(['contract','appendix','acceptance']);expect(r.docs.documents[1].lines[0].priceRub).toBeNull();
- expect(r).toMatchObject({changed:true,stable:true,rejected:6});
+ expect(r).toMatchObject({changed:true,stable:true,rejected:6,noMutation:true,noPrivate:true});
+ expect(r.terms.documents[0]).toMatchObject({number:'№001-КД26',date:'2026-12-01',totalKop:null,clientLinked:true,signedAt:null,payments:[{amountKop:12345}],fulfillment:{status:'draft',mode:'pickup',date:'2026-12-20'}});
+ expect(r.terms.documents[2]).toMatchObject({actualAt:null,signedAt:null,accepted:null});
+ expect(r.stale.documents[0].fulfillment).toEqual({status:'outdated',mode:null,date:null});
+ expect(r.missing.documentReadiness.map(x=>x.key)).toContain('client');
+ expect(r.terms.documentReadiness.map(x=>x.key)).not.toContain('number');
+ expect(r.terms.documentReadiness.map(x=>x.key)).toContain('price');
 });
 
 
@@ -2729,7 +2740,12 @@ test('CRM creates one order, owner reopens register and saves draft payment offl
  await home.locator('[data-v2-action="sales"]').click();const sales=page.locator('[data-sales-board]');await sales.locator('[data-sales-new]').click();await sales.locator('[data-sales-field="description"]').fill('Тестовый заказ');
  const select=sales.locator('[data-sales-field="surveyId"]');await expect(select.locator('option')).toHaveCount(2);await select.selectOption({index:1});await sales.locator('[data-sales-save]').click();await sales.locator('[data-sales-edit]').click();await sales.locator('[data-sales-create-order]').click();
  const orders=page.locator('[data-order-board]');await expect(orders).toContainText('Производство: заблокировано');await expect(orders.locator('[data-order-source-status]')).toContainText('исходный замер соответствует комплектации');
- await orders.getByText('Комплектация · 1 изделий',{exact:true}).click();await expect(orders.locator('[data-order-specification]')).toContainText('Ворота: 3,4 × 1,8 м');
+ await orders.locator('[data-order-documents] > summary').click();
+ await expect(orders.locator('[data-order-document="contract"]')).toContainText('Стоимость: не подтверждена');
+ await expect(orders.locator('[data-order-document="acceptance"]')).toContainText('Факт передачи и подписи не подтверждены');
+ await orders.locator('[data-order-documents]').getByText('Что требуется для выпуска', {exact:false}).click();
+ await expect(orders.locator('[data-document-requirement="template"]')).toBeVisible();
+ await orders.locator('[data-order-document-specification]').click();await expect(orders.locator('[data-order-specification]')).toContainText('Ворота: 3,4 × 1,8 м');
  await orders.locator('[data-order-add-payment]').click();await orders.locator('[data-order-field="label"]').fill('Аванс');await orders.locator('[data-order-field="amountKop"]').fill('123,45');
  await context.setOffline(true);try{await orders.locator('[data-order-save-payments]').click();await expect(orders.locator('[data-order-status]')).toHaveText('Сохранено');await expect(orders.locator('[data-order-field="amountKop"]')).toHaveValue('123.45');await orders.locator('[data-order-close]').click();await home.locator('[data-v2-action="workspace"]').click();await home.getByRole('button',{name:'Заказы',exact:true}).click();await expect(orders.locator('[data-order-record]')).toHaveCount(1);await orders.locator('[data-order-edit]').click();await expect(orders.locator('[data-order-field="amountKop"]')).toHaveValue('123.45');await expect(orders).toContainText('Фактически оплачено: нет данных');}finally{await context.setOffline(false)}
 });
