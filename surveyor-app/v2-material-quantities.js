@@ -1,5 +1,6 @@
 
 import {readBasket} from './v2-basket.js';
+import {reviewedProfileSheetRows} from './v2-sheet-spec.js';
 import {swingFramePlan} from './v2-swing-frame.js';
 import {picketSitePlan} from './v2-pickets.js';
 import {profileFencePlan} from './v2-profile-fence.js';
@@ -92,9 +93,20 @@ export function basketMaterialQuantities(items){
 
 // Separate draft purchase rows. Never infer a color, thickness or material from a picture.
 // All existing basket fields are preliminary, no supplier order may be issued here.
-export function preliminarySheetProcurement(items){
+export function preliminarySheetProcurement(items,reviewedLayouts=[]){
  const normalized=readBasket(items);
  if(!Array.isArray(items)||!normalized.length||normalized.length!==items.length)throw Error('Проверьте состав сметы');
+ // Optional internal evidence, not read from the basket or restored from UI.
+ // Exact normalized source snapshot invalidates evidence when the draft changes.
+ if(!Array.isArray(reviewedLayouts)||reviewedLayouts.length>normalized.length)throw Error('Проверьте ведомости заполнения');
+ const layouts=new Map();
+ for(const r of reviewedLayouts){
+  const item=normalized.find(x=>x.id===r?.itemId);
+  if(!r||Object.keys(r).some(k=>!['itemId','sourceDraft','sourceRevision','layout'].includes(k))||!item||layouts.has(item.id)||item.kind!=='artGates'||!item.draft.forgedFrame||item.draft.fill!=='sheet'||typeof r.sourceRevision!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(r.sourceRevision))throw Error('Нет однозначной ведомости заполнения');
+  const source=readBasket([{id:item.id,kind:item.kind,draft:r.sourceDraft}]);
+  if(source.length!==1||JSON.stringify(source[0].draft)!==JSON.stringify(item.draft))throw Error('Комплектация изменилась: пересмотрите раскладку');
+  layouts.set(item.id,{sourceRevision:r.sourceRevision,rows:reviewedProfileSheetRows(item.draft.sheetSpec,r.layout)});
+ }
  const result=[];
  const positive=v=>Number.isSafeInteger(v)&&v>0;
  for(const {id:itemId,kind,draft:d} of normalized){
@@ -121,7 +133,11 @@ export function preliminarySheetProcurement(items){
      for(const k of sizes)if(counts[k]>0)add('roof-poly-'+k,'polycarbonate',{lengthMm:k*1000,widthMm:roof.fullWidthMm,quantity:counts[k],cutLengthMm:roof.arcMm},['Проверить наличие типоразмеров и раскрой']);
     }else throw Error('Уточнить кровлю');
    }else if(kind==='artGates'){
-    if(d.fill==='sheet')add('gate-fill','profileSheet',{},['Нет утверждённой закупочной раскладки артикула']);
+    if(d.fill==='sheet'){
+     const reviewed=layouts.get(itemId);
+     if(reviewed)for(const r of reviewed.rows)result.push({...r,itemId,kind,sourceRevision:reviewed.sourceRevision});
+     else add('gate-fill','profileSheet',{},['Нет утверждённой закупочной раскладки артикула']);
+    }
     else if(d.fill!=='open')add('gate-fill',null,{},['Нет утверждённой спецификации артикула']);
    }else if(kind==='artFences'&&d.fill==='sheet'||kind==='frames'&&d.fill==='sheet'||kind==='sliding'&&d.fill===true&&d.frame==='prof'){
     add('gate-fence-fill','profileSheet',{},['Нет проверенной закупочной раскладки заполнения']);
