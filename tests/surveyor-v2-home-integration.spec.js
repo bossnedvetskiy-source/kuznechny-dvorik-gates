@@ -4342,3 +4342,29 @@ test('forged frame preset reuses catalogue, retains hardware and product after r
  await expect(warning).toBeHidden();
  await expect(home.locator('[data-basket-line]')).toHaveCount(1);
 });
+
+
+test('reviewed forged sheet layout reuses preliminary procurement and rejects changed configuration',async({page})=>{
+ await login(page,'admin');
+ const q=await page.evaluate(async()=>{
+  const {normalizeBasketDraft}=await import('./v2-basket-input.js');
+  const {preliminarySheetProcurement}=await import('./v2-material-quantities.js');
+  const d=normalizeBasketDraft('artGates',{article:'Арт.6',dimensions:{gateWidthMm:3350,wicketWidthMm:950},fill:'sheet',sheetSpec:{material:'profileSheet',color:'RAL 7024',thicknessMm:0.5,profile:'C-test',coating:'test'},forgedFrame:{version:1,product:'set',paint:false,hardware:{}}});
+  const item={id:'reviewed',kind:'artGates',draft:d};
+  const evidence={itemId:item.id,sourceDraft:d,sourceRevision:'synthetic-layout-r1',layout:[{lengthMm:1500,widthMm:1100,workingWidthMm:1050,quantity:4},{lengthMm:1400,widthMm:1100,workingWidthMm:1050,quantity:2}]};
+  const before=JSON.stringify([item,evidence]);
+  const result=preliminarySheetProcurement([item],[evidence]);
+  const rejected=[];
+  for(const changed of [{...d,article:'Арт.18'},{...d,dimensions:{...d.dimensions,gateWidthMm:3351}},{...d,sheetSpec:{...d.sheetSpec,color:'RAL 9005'}},{...d,forgedFrame:{...d.forgedFrame,paint:true}},{...d,fill:'open'}]){
+   try{preliminarySheetProcurement([{...item,draft:changed}],[evidence]);rejected.push(false)}catch{rejected.push(true)}
+  }
+  for(const bad of [[{...evidence,itemId:'other'}],[{...evidence,sourceRevision:''}],[{...evidence,layout:[...evidence.layout,evidence.layout[0]]}],[evidence,evidence]]){
+   try{preliminarySheetProcurement([item],bad);rejected.push(false)}catch{rejected.push(true)}
+  }
+  return {result,old:preliminarySheetProcurement([item]),rejected,unchanged:before===JSON.stringify([item,evidence])};
+ });
+ expect(q.result.canPurchase).toBe(false);expect(q.result.rows).toHaveLength(2);
+ expect(q.result.rows.map(r=>[r.lengthMm,r.quantity,r.color,r.sourceRevision,r.canPurchase,r.needsDetails])).toEqual([[1500,4,'RAL 7024','synthetic-layout-r1',false,false],[1400,2,'RAL 7024','synthetic-layout-r1',false,false]]);
+ expect(q.old.rows).toHaveLength(1);expect(q.old.rows[0].quantity).toBeNull();expect(q.old.rows[0].needsDetails).toBe(true);
+ expect(q.rejected).toEqual(Array(9).fill(true));expect(q.unchanged).toBe(true);
+});
