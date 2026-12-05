@@ -173,10 +173,18 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
  console.log('Isolated PHP/MySQL sync: '+checks+' assertions passed; two surveyors, owner, production role, real HTTP, transactions; synthetic data only.');
 
  const tasks=token=>request('surveyor/production-tasks-v2',token,undefined);
+ const directory=await request('surveyor/production-assignees-v2',owner,undefined);
+ eq(directory.assignees.length,6,'active production staff only');
+ check(directory.assignees.every(r=>Object.keys(r).sort().join(',')==='id,name,role'&&r.id.startsWith('surveyor:')),'minimum assignment projection');
+ eq(directory.assignees.map(r=>r.role).sort(),['contractor','master','painter','sheather','welder','welder'],'actual production qualifications');
+ for(const token of [null,workerToken,first])noDisclosure(await request('surveyor/production-assignees-v2',token,undefined,token?403:401),'directory owner only');
+ noDisclosure(await request('surveyor/production-assignees-v2',owner,{},405),'directory read only');
  const action=(token,taskId,expectedRevision,action,requestId,extra={},status=200)=>request('surveyor/production-tasks-v2',token,{taskId,expectedRevision,action,requestId,...extra},status);
  const workerId=(await request('surveyor/me',workerToken)).user.id,otherId=(await request('surveyor/me',otherToken)).user.id,painterId=(await request('surveyor/me',painterToken)).user.id,contractorId=(await request('surveyor/me',contractorToken)).user.id;
  noDisclosure(await request('surveyor/production-tasks-v2',first,undefined,403),'surveyor has no production access');
- eq(ids((await tasks(owner)).tasks),['task-fab','task-install','task-old','task-paint'],'owner sees persisted tasks');
+ const ownerTasks=(await tasks(owner)).tasks;
+ eq(ids(ownerTasks),['task-fab','task-install','task-old','task-paint'],'owner sees persisted tasks');
+ eq(ownerTasks.find(t=>t.id==='task-fab').eligibleRole,'welder','actual required qualification');
  eq((await tasks(workerToken)).tasks,[],'unassigned staff has no tasks');
  noDisclosure(await action(owner,'task-fab',0,'assign','wrong-role',{assigneeId:painterId,dueDate:null},400),'role mismatch');
  noDisclosure(await action(owner,'task-old',0,'assign','old-version',{assigneeId:workerId,dueDate:null},409),'superseded version cannot be edited');
@@ -353,6 +361,7 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
  const workerNumericId=Number(workerId.split(':')[1]);
  await request('surveyor/users/'+workerNumericId+'/toggle',owner,{});
  noDisclosure(await request('surveyor/production-tasks-v2',workerToken,undefined,401),'deactivation revokes worker session');
+ check(!(await request('surveyor/production-assignees-v2',owner,undefined)).assignees.some(r=>r.id===workerId),'disabled staff absent from assignment directory');
  // Test a cold server with no feature flags, not a hot configuration
  // reload (which may be delayed by PHP opcode caching). Keep the same
  // disposable DB and existing session tokens to test the actual deny gates.
@@ -365,6 +374,7 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
  execFileSync('php',['-r',configProbe,dist],{env:disabledEnv,stdio:['ignore','pipe','pipe'],timeout:10000});
  await startServer(disabledEnv);
  noDisclosure(await request('surveyor/production-tasks-v2',owner,undefined,503),'tasks disabled by default');
+ noDisclosure(await request('surveyor/production-assignees-v2',owner,undefined,503),'directory disabled by default');
  noDisclosure(await release(owner,'approved-order',2,1,{},503),'release disabled by default');
  noDisclosure(await request('surveyor/me',painterToken,undefined,401),'production session disabled with feature');
  noDisclosure(await request('surveyor/login',null,{username:'painter',password},401),'production login disabled by default');

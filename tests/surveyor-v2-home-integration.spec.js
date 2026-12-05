@@ -4537,7 +4537,7 @@ test('server production adapter preserves pending work across offline reopen, id
   const open=()=>new Promise((resolve,reject)=>{const q=indexedDB.open(dbName,1);q.onupgradeneeded=()=>q.result.createObjectStore('meta',{keyPath:'key'});q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});
   const actor={id:'surveyor:71',role:'welder'},other={id:'surveyor:72',role:'welder'},owner={id:'admin:1',role:'owner'};
   let t=Date.parse('2026-12-05T05:30:00Z'),active=true,principal=actor,offline=false,lost=false,conflict=false,revoked=false,requests=[];
-  const base={id:'task-1',orderId:'order-1',orderNumber:'SYN-001',configurationRevision:2,contractRevision:1,itemId:'item-1',operation:'fabrication',title:'Synthetic frame',drawingRevision:'draw-1',revision:1,status:'assigned',active:true,dueDate:null,assigneeId:actor.id,lastReason:null,acceptedAt:null,accrual:null};
+  const base={id:'task-1',orderId:'order-1',orderNumber:'SYN-001',configurationRevision:2,contractRevision:1,itemId:'item-1',operation:'fabrication',eligibleRole:'welder',title:'Synthetic frame',drawingRevision:'draw-1',revision:1,status:'assigned',active:true,dueDate:null,assigneeId:actor.id,lastReason:null,acceptedAt:null,accrual:null};
   let server=structuredClone(base),events=new Map(),posts=0;
   const fail=(status)=>{throw Object.assign(Error('Synthetic transport'),{status})};
   const request=async(path,options)=>{

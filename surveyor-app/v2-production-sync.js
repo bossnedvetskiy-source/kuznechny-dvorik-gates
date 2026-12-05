@@ -16,13 +16,13 @@ const err=message=>Error(message);
 const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
 const network=e=>e?.network===true||e?.offline===true;
 function cleanTask(raw,actor){
- const keys=['id','orderId','orderNumber','configurationRevision','contractRevision','itemId','operation','title','drawingRevision','revision','status','active','dueDate','assigneeId','lastReason','acceptedAt','accrual'];
+ const keys=['id','orderId','orderNumber','configurationRevision','contractRevision','itemId','operation','eligibleRole','title','drawingRevision','revision','status','active','dueDate','assigneeId','lastReason','acceptedAt','accrual'];
  if(!exact(raw,keys)||!id(raw.id)||!id(raw.orderId)||!id(raw.itemId)||!id(raw.drawingRevision)||!rev(raw.revision)||!rev(raw.configurationRevision)||!raw.configurationRevision||!rev(raw.contractRevision)||!raw.contractRevision||
-    !Object.hasOwn(ops,raw.operation)||!states.includes(raw.status)||typeof raw.active!=='boolean'||!date(raw.dueDate)||
+    !Object.hasOwn(ops,raw.operation)||!ops[raw.operation].includes(raw.eligibleRole)||!states.includes(raw.status)||typeof raw.active!=='boolean'||!date(raw.dueDate)||
     typeof raw.title!=='string'||raw.title.length>180||typeof raw.orderNumber!=='string'||raw.orderNumber.length>80||
     raw.assigneeId!==null&&!staffId(raw.assigneeId)||raw.lastReason!==null&&(typeof raw.lastReason!=='string'||raw.lastReason.length>250)||
     raw.acceptedAt!==null&&(typeof raw.acceptedAt!=='string'||raw.acceptedAt.length>40))throw err('Некорректное серверное задание');
- if(actor.role!=='owner'&&(raw.assigneeId!==actor.id||!ops[raw.operation].includes(actor.role)))throw err('Чужое серверное задание');
+ if(actor.role!=='owner'&&(raw.assigneeId!==actor.id||raw.eligibleRole!==actor.role))throw err('Чужое серверное задание');
  const a=raw.accrual;
  if(raw.status==='accepted'){
   if(!raw.acceptedAt||!exact(a,['costGroup','amountKop','tariffRevision','status'])||a.costGroup!==(raw.operation==='installation'?'installation':'wages')||

@@ -736,6 +736,10 @@ function kd_surveyor_handle(string $route, string $method): never
         require_once __DIR__ . '/production-v2.php';
         kd_v2_production_release($method);
     }
+    if ($suffix === 'production-assignees-v2') {
+        require_once __DIR__ . '/production-v2.php';
+        kd_v2_production_assignees($method);
+    }
     if ($suffix === 'production-tasks-v2') {
         require_once __DIR__ . '/production-v2.php';
         kd_v2_production_tasks($method);

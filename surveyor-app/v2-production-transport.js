@@ -18,7 +18,8 @@ export function createProductionTransport(actor,token,isActive){
   const method=options?.method,body=options?.body;
   const identity=path==='/me'&&method==='GET';
   const tasks=path==='/production-tasks-v2'&&(method==='GET'||method==='POST');
-  if((!identity&&!tasks)||Object.keys(options??{}).some(k=>!['method','body'].includes(k))||
+  const assignees=role==='owner'&&path==='/production-assignees-v2'&&method==='GET';
+  if((!identity&&!tasks&&!assignees)||Object.keys(options??{}).some(k=>!['method','body'].includes(k))||
     (method==='GET'&&body!==undefined)||(method==='POST'&&(typeof body!=='string'||body.length>65536)))
    throw fail('Маршрут недоступен',403);
   if(identity)verified=false;

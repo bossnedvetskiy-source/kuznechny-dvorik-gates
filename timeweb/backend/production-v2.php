@@ -30,7 +30,7 @@ function kd_v2_task_view(array $t,array $session): array {
     // Explicit projection; never return the source order, raw drawing or private costs.
     return ['id'=>$t['id'],'orderId'=>$t['order_id'],'orderNumber'=>$t['order_number'],
         'configurationRevision'=>(int)$t['configuration_revision'],'contractRevision'=>(int)$t['contract_revision'],
-        'itemId'=>$t['item_id'],'operation'=>$t['operation'],'title'=>$t['title'],
+        'itemId'=>$t['item_id'],'operation'=>$t['operation'],'eligibleRole'=>$t['eligible_role'],'title'=>$t['title'],
         'drawingRevision'=>$t['drawing_revision'],'revision'=>(int)$t['revision'],
         'status'=>$t['status'],'active'=>(bool)$t['active'],'dueDate'=>$t['due_date'],
         'assigneeId'=>$t['assignee_id']===null?null:'surveyor:'.$t['assignee_id'],
@@ -140,6 +140,20 @@ function kd_v2_production_tasks(string $method): never {
         $tasks=[];foreach($rows as $t)if(kd_v2_task_visible($t,$session))$tasks[]=kd_v2_task_view($t,$session);
         kd_surveyor_json(['tasks'=>$tasks,'canReleaseProduction'=>false],200,['Cache-Control'=>'no-store, private']);
     }catch(KdV2TaskError $e){kd_surveyor_json(['error'=>$e->getMessage()],$e->status);}
+}
+
+// Read-only assignment directory. No usernames, credentials, wages or contacts.
+// The task transition still checks the active role under a row lock.
+function kd_v2_production_assignees(string $method): never {
+    kd_surveyor_require_session('owner');
+    if((kd_config()['kd_v2_production_enabled']??false)!==true)kd_surveyor_json(['error'=>'Производственный контур не подключён'],503);
+    if($method!=='GET')kd_surveyor_json(['error'=>'Метод не поддерживается'],405);
+    $roles=kd_v2_task_roles();
+    $q=kd_db()->prepare('SELECT id,name,role FROM surveyor_users WHERE active=1 AND role IN (?,?,?,?,?) ORDER BY name,id LIMIT 501');
+    $q->execute($roles);$rows=$q->fetchAll();
+    if(count($rows)>500)kd_surveyor_json(['error'=>'Требуется страничная выдача'],409);
+    $staff=array_map(static fn(array $r):array=>['id'=>'surveyor:'.(int)$r['id'],'name'=>(string)$r['name'],'role'=>(string)$r['role']],$rows);
+    kd_surveyor_json(['assignees'=>$staff],200,['Cache-Control'=>'no-store, private']);
 }
 
 // The client can select only an order and the expected approved revisions.
