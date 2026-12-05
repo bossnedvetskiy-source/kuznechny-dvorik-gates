@@ -720,6 +720,10 @@ function kd_surveyor_handle(string $route, string $method): never
     if ($suffix === 'art-quote' && $method === 'POST') kd_surveyor_art_quote();
     if ($suffix === 'estimate-quote' && $method === 'POST') kd_surveyor_estimate_readonly();
     if ($suffix === 'owner-costs') kd_surveyor_owner_costs($method);
+    if ($suffix === 'production-tasks-v2') {
+        require_once __DIR__ . '/production-v2.php';
+        kd_v2_production_tasks($method);
+    }
     if ($suffix === 'owner-tariffs-v2') {
         require_once __DIR__ . '/economics-tariffs.php';
         kd_v2_owner_tariffs($method);

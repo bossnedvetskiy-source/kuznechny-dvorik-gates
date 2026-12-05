@@ -13,8 +13,8 @@ assert.equal(process.env.KD_CI_MYSQL_PORT,'33079');
 assert.ok(process.env.RUNNER_TEMP);
 const dist=await realpath(resolve('timeweb-dist'));
 const home=await mkdtemp(join(await realpath(process.env.RUNNER_TEMP),'kd-ci-home-'));
-const password=randomBytes(24).toString('hex'),workerToken=randomBytes(48).toString('base64url');
-const env={...process.env,HOME:home,KD_CI_TEST_PASSWORD:password,KD_CI_WORKER_TOKEN:workerToken};
+const password=randomBytes(24).toString('hex'),workerToken=randomBytes(48).toString('base64url'),otherToken=randomBytes(48).toString('base64url'),painterToken=randomBytes(48).toString('base64url'),contractorToken=randomBytes(48).toString('base64url');
+const env={...process.env,HOME:home,KD_CI_TEST_PASSWORD:password,KD_CI_WORKER_TOKEN:workerToken,KD_CI_OTHER_TOKEN:otherToken,KD_CI_PAINTER_TOKEN:painterToken,KD_CI_CONTRACTOR_TOKEN:contractorToken};
 const port=18765,origin='http://127.0.0.1:'+port;
 let server=null,serverLog='',checks=0;
 function check(value,label){assert.ok(value,label);checks++}
@@ -36,7 +36,7 @@ const ids=rows=>rows.map(x=>x.id).sort();
 const noDisclosure=(response,label)=>check(Object.keys(response).length===1&&typeof response.error==='string',label);
 try{
  await mkdir(join(home,'.kuzdvor'),{mode:0o700});
- await writeFile(join(home,'.kuzdvor','config.php'),"<?php return ['db_host'=>'127.0.0.1','db_port'=>33079,'db_name'=>'kd_ci_synthetic','db_user'=>'kd_ci_only','db_password'=>'kd-ci-disposable-only'];\n",{mode:0o600,flag:'wx'});
+ await writeFile(join(home,'.kuzdvor','config.php'),"<?php return ['db_host'=>'127.0.0.1','db_port'=>33079,'db_name'=>'kd_ci_synthetic','db_user'=>'kd_ci_only','db_password'=>'kd-ci-disposable-only','kd_v2_production_enabled'=>true];\n",{mode:0o600,flag:'wx'});
  const seed=String.raw`
 require $argv[1].'/backend/bootstrap.php';
 require $argv[1].'/backend/surveyor.php';
@@ -46,16 +46,24 @@ if ($db->query('SELECT DATABASE()')->fetchColumn()!=='kd_ci_synthetic' ||
 foreach (explode(';',file_get_contents($argv[1].'/backend/schema.mysql.sql')) as $sql) if(trim($sql)!=='') $db->exec($sql);
 kd_surveyor_ensure_schema();
 $stmt=$db->prepare('INSERT INTO surveyor_users (name,username,password_hash,role,active) VALUES (?,?,?,?,1)');
-foreach (['owner'=>'owner','first'=>'surveyor','second'=>'surveyor','worker'=>'welder'] as $login=>$role) {
+$staff=[];
+foreach (['owner'=>'owner','first'=>'surveyor','second'=>'surveyor','worker'=>'welder','other'=>'welder','painter'=>'painter','contractor'=>'contractor'] as $login=>$role) {
  $stmt->execute(['Synthetic '.$login,$login,password_hash(getenv('KD_CI_TEST_PASSWORD'),PASSWORD_DEFAULT),$role]);
- if($login==='worker'){
-  $id=(int)$db->lastInsertId();
+ $id=(int)$db->lastInsertId();$staff[$login]=$id;
+ if(isset(['worker'=>1,'other'=>1,'painter'=>1,'contractor'=>1][$login])){
   // Fixture only: the production role is not exposed by the legacy login/UI.
-  $db->prepare("INSERT INTO surveyor_sessions (token_hash,principal_type,principal_id,role,display_name,expires_at,created_at) VALUES (?,'surveyor',?,'welder','Synthetic worker',DATE_ADD(UTC_TIMESTAMP(),INTERVAL 1 DAY),UTC_TIMESTAMP())")->execute([hash('sha256',getenv('KD_CI_WORKER_TOKEN')),$id]);
+  $db->prepare("INSERT INTO surveyor_sessions (token_hash,principal_type,principal_id,role,display_name,expires_at,created_at) VALUES (?,'surveyor',?,?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 1 DAY),UTC_TIMESTAMP())")->execute([hash('sha256',getenv('KD_CI_'.strtoupper($login).'_TOKEN')),$id,$role,'Synthetic '.$login]);
  }
 }
+// Explicit migration and pre-approved synthetic fixture, no HTTP issue route.
+foreach(explode(';',file_get_contents($argv[2])) as $sql)if(trim($sql)!=='')$db->exec($sql);
+$insert=$db->prepare("INSERT INTO kd_v2_tasks (id,order_id,configuration_revision,contract_revision,item_id,operation,eligible_role,order_number,title,drawing_revision,depends_on,active,tariff_revision,amount_kop) VALUES (?,?,2,1,'item-1',?,?,'SYN-001',?,'synthetic-drawing-1',?,?,?,?)");
+$insert->execute(['task-fab','synthetic-order','fabrication','welder','Synthetic fabrication',null,1,'synthetic-rate-1',12300]);
+$insert->execute(['task-paint','synthetic-order','painting','painter','Synthetic painting','task-fab',1,null,null]);
+$insert->execute(['task-install','synthetic-order','installation','contractor','Synthetic installation','task-paint',1,'synthetic-rate-2',45600]);
+$insert->execute(['task-old','synthetic-old','fabrication','welder','Superseded task',null,0,null,null]);
 `;
- execFileSync('php',['-r',seed,dist],{env,stdio:['ignore','pipe','pipe'],timeout:30000});
+ execFileSync('php',['-r',seed,dist,resolve('timeweb/migrations/kd-v2-production.sql')],{env,stdio:['ignore','pipe','pipe'],timeout:30000});
  server=spawn('php',['-S','127.0.0.1:'+port,'-t',dist],{env,stdio:['ignore','ignore','pipe']});
  server.stderr.on('data',d=>{serverLog=(serverLog+String(d)).slice(-6000)});
  let ready=false;
@@ -127,6 +135,51 @@ foreach (['owner'=>'owner','first'=>'surveyor','second'=>'surveyor','worker'=>'w
  await request('surveyor/logout',second,{});
  noDisclosure(await request('surveyor/me',second,undefined,401),'logout revokes session');
  console.log('Isolated PHP/MySQL sync: '+checks+' assertions passed; two surveyors, owner, production role, real HTTP, transactions; synthetic data only.');
+
+ const tasks=token=>request('surveyor/production-tasks-v2',token,undefined);
+ const action=(token,taskId,expectedRevision,action,requestId,extra={},status=200)=>request('surveyor/production-tasks-v2',token,{taskId,expectedRevision,action,requestId,...extra},status);
+ const workerId=(await request('surveyor/me',workerToken)).user.id,otherId=(await request('surveyor/me',otherToken)).user.id,painterId=(await request('surveyor/me',painterToken)).user.id,contractorId=(await request('surveyor/me',contractorToken)).user.id;
+ noDisclosure(await request('surveyor/production-tasks-v2',first,undefined,403),'surveyor has no production access');
+ eq(ids((await tasks(owner)).tasks),['task-fab','task-install','task-old','task-paint'],'owner sees persisted tasks');
+ eq((await tasks(workerToken)).tasks,[],'unassigned staff has no tasks');
+ noDisclosure(await action(owner,'task-fab',0,'assign','wrong-role',{assigneeId:painterId,dueDate:null},400),'role mismatch');
+ noDisclosure(await action(owner,'task-old',0,'assign','old-version',{assigneeId:workerId,dueDate:null},409),'superseded version cannot be edited');
+ noDisclosure(await action(owner,'task-fab',0,'assign','bad-price',{assigneeId:workerId,dueDate:null,amountKop:1},400),'client cannot set rate');
+ await action(owner,'task-fab',0,'assign','assign-fab',{assigneeId:workerId,dueDate:null});
+ await action(owner,'task-paint',0,'assign','assign-paint',{assigneeId:painterId,dueDate:null});
+ await action(owner,'task-install',0,'assign','assign-install',{assigneeId:contractorId,dueDate:null});
+ eq(ids((await tasks(workerToken)).tasks),['task-fab'],'worker sees only own assignment');
+ eq((await tasks(otherToken)).tasks,[],'same role different principal sees none');
+ noDisclosure(await action(otherToken,'task-fab',1,'start','foreign-start',{},404),'foreign action denied');
+ noDisclosure(await action(painterToken,'task-paint',1,'start','early-paint',{},409),'predecessor not accepted');
+ await action(workerToken,'task-fab',1,'start','fab-start');
+ await action(workerToken,'task-fab',2,'complete','fab-complete');
+ noDisclosure(await action(workerToken,'task-fab',3,'accept','self-accept',{},403),'worker cannot accept own work');
+ await action(owner,'task-fab',3,'return','fab-return',{reason:'Synthetic rework'});
+ await action(workerToken,'task-fab',4,'start','fab-restart');
+ await action(workerToken,'task-fab',5,'block','fab-block',{reason:'Synthetic pause'});
+ await action(workerToken,'task-fab',6,'resume','fab-resume');
+ await action(workerToken,'task-fab',7,'complete','fab-recomplete');
+ const acceptance=await action(owner,'task-fab',8,'accept','fab-accept');
+ eq(acceptance.task.accrual,{costGroup:'wages',amountKop:12300,tariffRevision:'synthetic-rate-1',status:'accrued'},'accepted snapshot');
+ const retry=await action(owner,'task-fab',8,'accept','fab-accept');
+ eq(retry.replayed,true,'same operation retry');
+ eq(retry.appliedRevision,9,'same accepted revision');
+ eq(retry.task.acceptedAt,acceptance.task.acceptedAt,'acceptance not duplicated');
+ noDisclosure(await action(owner,'task-fab',9,'accept','fab-accept',{},409),'changed payload with same request rejected');
+ noDisclosure(await action(owner,'task-fab',9,'accept','fab-accept-again',{},409),'new duplicate acceptance rejected');
+ await action(painterToken,'task-paint',1,'start','paint-start');
+ await action(painterToken,'task-paint',2,'complete','paint-complete');
+ const painting=await action(owner,'task-paint',3,'accept','paint-accept');
+ eq(painting.task.accrual,{costGroup:'wages',amountKop:null,tariffRevision:null,status:'awaitingRate'},'unknown tariff stays unknown');
+ await action(contractorToken,'task-install',1,'start','install-start');
+ await action(contractorToken,'task-install',2,'complete','install-complete');
+ const installed=await action(owner,'task-install',3,'accept','install-accept');
+ eq(installed.task.accrual.costGroup,'installation','contractor separated from wages');
+ eq((await tasks(workerToken)).tasks[0].accrual.amountKop,12300,'own accepted amount persisted');
+ eq((await tasks(painterToken)).tasks[0].accrual.amountKop,null,'unknown persisted');
+ noDisclosure(await action(owner,'task-fab',9,'release','forged-release',{},400),'no release through task API');
+ console.log('Production task contract and prior sync checks: '+checks+' assertions passed, no actual release.');
 }catch(error){
  console.error('Isolated sync test failed. Local PHP log (synthetic only):',serverLog);
  throw error;
