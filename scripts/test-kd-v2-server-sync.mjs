@@ -28,6 +28,22 @@ async function request(route,token,body,status=200){
  eq(response.status,status,route+' HTTP status');
  return response.json();
 }
+async function stopServer(){
+ if(server&&server.exitCode===null&&server.signalCode===null){const exited=once(server,'exit');server.kill();await exited}
+ server=null;
+}
+async function startServer(serverEnv){
+ if(server)throw Error('Stop the previous isolated PHP server first');
+ server=spawn('php',['-S','127.0.0.1:'+port,'-t',dist],{env:serverEnv,stdio:['ignore','ignore','pipe']});
+ server.stderr.on('data',d=>{serverLog=(serverLog+String(d)).slice(-6000)});
+ let ready=false;
+ for(let i=0;i<80;i++){
+  if(server.exitCode!==null||server.signalCode!==null)break;
+  try{const response=await fetch(origin+'/local-api.php?__route=health',{signal:AbortSignal.timeout(1000)});const h=await response.json();if(response.ok&&h.configured===true&&h.db===true){ready=true;break}}catch{}
+  await delay(250);
+ }
+ check(ready,'isolated PHP/MySQL service ready');
+}
 const at='2026-12-05T05:30:00.000Z',later='2026-12-05T05:31:00.000Z';
 const client=(id,name,serverRevision=0,updatedAt=at)=>({id,name,phone:'0000000000',address:'Synthetic object',serverRevision,updatedAt});
 const survey=(id,clientId,serverRevision=0,updatedAt=at)=>({id,clientId,clientName:'Synthetic',clientPhone:'0000000000',address:'Synthetic object',workTypes:['gates'],configuration:{ownerCosts:{private:1},widthMm:3400},status:'draft',serverRevision,updatedAt,createdByName:'FORGED_CLIENT_NAME'});
@@ -73,15 +89,7 @@ $paint=['itemId'=>'item-1','operation'=>'painting','eligibleRole'=>'painter','ti
 foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['drawingRevision'=>null])],'bad-order'=>[$paint,$op],'duplicate-operation'=>[$op,$op],'synthetic-old'=>[$op]] as $id=>$ops)$basis->execute([$id,json_encode($ops,JSON_THROW_ON_ERROR)]);
 `;
  execFileSync('php',['-r',seed,dist,resolve('timeweb/migrations/kd-v2-production.sql')],{env,stdio:['ignore','pipe','pipe'],timeout:30000});
- server=spawn('php',['-S','127.0.0.1:'+port,'-t',dist],{env,stdio:['ignore','ignore','pipe']});
- server.stderr.on('data',d=>{serverLog=(serverLog+String(d)).slice(-6000)});
- let ready=false;
- for(let i=0;i<80;i++){
-  if(server.exitCode!==null)break;
-  try{const response=await fetch(origin+'/local-api.php?__route=health',{signal:AbortSignal.timeout(1000)});const h=await response.json();if(response.ok&&h.configured===true&&h.db===true){ready=true;break}}catch{}
-  await delay(250);
- }
- check(ready,'isolated PHP/MySQL service ready');
+ await startServer(env);
  const login=async username=>(await request('surveyor/login',null,{username,password})).token;
  const owner=await login('owner'),first=await login('first'),second=await login('second');
  const workerToken=await login('worker'),otherToken=await login('other'),painterToken=await login('painter'),contractorToken=await login('contractor'),masterToken=await login('master'),sheatherToken=await login('sheather');
@@ -227,9 +235,17 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
  const workerNumericId=Number(workerId.split(':')[1]);
  await request('surveyor/users/'+workerNumericId+'/toggle',owner,{});
  noDisclosure(await request('surveyor/production-tasks-v2',workerToken,undefined,401),'deactivation revokes worker session');
- // Configuration is intentionally rewritten only in the disposable test HOME.
- const configPath=join(home,'.kuzdvor','config.php');
- await writeFile(configPath,"<?php return ['db_host'=>'127.0.0.1','db_port'=>33079,'db_name'=>'kd_ci_synthetic','db_user'=>'kd_ci_only','db_password'=>'kd-ci-disposable-only'];\n",{mode:0o600});
+ // Test a cold server with no feature flags, not a hot configuration
+ // reload (which may be delayed by PHP opcode caching). Keep the same
+ // disposable DB and existing session tokens to test the actual deny gates.
+ await stopServer();
+ const disabledHome=join(home,'disabled');
+ await mkdir(join(disabledHome,'.kuzdvor'),{recursive:true,mode:0o700});
+ await writeFile(join(disabledHome,'.kuzdvor','config.php'),"<?php return ['db_host'=>'127.0.0.1','db_port'=>33079,'db_name'=>'kd_ci_synthetic','db_user'=>'kd_ci_only','db_password'=>'kd-ci-disposable-only'];\n",{mode:0o600,flag:'wx'});
+ const disabledEnv={...env,HOME:disabledHome};
+ const configProbe=String.raw`require $argv[1].'/backend/bootstrap.php';$c=kd_config();if(array_key_exists('kd_v2_production_enabled',$c)||array_key_exists('kd_v2_release_enabled',$c)||$c['db_name']!=='kd_ci_synthetic')throw new RuntimeException('Unexpected disabled fixture configuration');`;
+ execFileSync('php',['-r',configProbe,dist],{env:disabledEnv,stdio:['ignore','pipe','pipe'],timeout:10000});
+ await startServer(disabledEnv);
  noDisclosure(await request('surveyor/production-tasks-v2',owner,undefined,503),'tasks disabled by default');
  noDisclosure(await release(owner,'approved-order',2,1,{},503),'release disabled by default');
  noDisclosure(await request('surveyor/me',painterToken,undefined,401),'production session disabled with feature');
@@ -239,6 +255,6 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
  console.error('Isolated sync test failed. Local PHP log (synthetic only):',serverLog);
  throw error;
 }finally{
- if(server&&server.exitCode===null){const exited=once(server,'exit');server.kill();await exited}
+ await stopServer();
  await rm(home,{recursive:true,force:true});
 }
