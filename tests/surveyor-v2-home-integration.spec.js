@@ -4655,7 +4655,7 @@ test('personal production queue presents own tasks and only confirmed accruals',
    state.pendingCount=1;return structuredClone(state);
   }};
   const view=mountPersonalProductionQueue(root,{store,actor,isActive:()=>active,online:()=>false});
-  window.__personalProductionTest={lock:async()=>{state={tasks:[],locked:true,pendingCount:1,conflict:null};await view.refresh()},logout:()=>{active=false;view.destroy()}};
+  window.__personalProductionTest={lock:()=>{state={tasks:[],locked:true,pendingCount:1,conflict:null}},logout:()=>{active=false;view.destroy()}};
  });
  const root=page.locator('#personal-production-test');
  await expect(root.getByRole('heading',{name:'Мои задания'})).toBeVisible();
@@ -4667,7 +4667,10 @@ test('personal production queue presents own tasks and only confirmed accruals',
  await root.locator('[data-personal-action="start"]').click();
  await expect(root.locator('[data-personal-task="task-own"]')).toContainText('На телефоне: В работе · не подтверждено');
  await expect(root.locator('[data-personal-confirmed-accrual]')).toHaveCount(2);
- await page.evaluate(()=>window.__personalProductionTest.lock());
+ await page.evaluate(()=>{window.__personalProductionTest.lock();window.dispatchEvent(new Event('pagehide'))});
+ await expect(root.locator('[data-personal-task]')).toHaveCount(0);
+ await expect(root.locator('[data-personal-confirmed-accrual]')).toHaveCount(0);
+ await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
  await expect(root).toContainText('Подтвердите личность онлайн');
  await expect(root.locator('[data-personal-task]')).toHaveCount(0);
  await expect(root.locator('[data-personal-confirmed-accrual]')).toHaveCount(0);

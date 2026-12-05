@@ -205,7 +205,7 @@ export function mountPersonalProductionQueue(root,{store,actor,isActive,online=(
  const add=(parent,tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;parent.append(e);return e};
  const button=(parent,label,fn,primary=false)=>{const e=add(parent,'button',label);e.type='button';e.className='kd-v2-action'+(primary?' primary':'');e.onclick=fn;return e};
  const money=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n/100);
- let closed=false,busy=false,view=null;
+ let closed=false,busy=false,view=null,obscured=false,needsCheck=false;
  const allowed=()=>!closed&&root.isConnected&&isActive();
  root.replaceChildren();
  const section=add(root,'section');section.className='kd-v2-sales';section.dataset.personalProductionQueue='';
@@ -214,10 +214,31 @@ export function mountPersonalProductionQueue(root,{store,actor,isActive,online=(
  const syncButton=button(section,'Обновить',()=>update(true));
  const status=add(section,'p');status.setAttribute('role','status');
  const body=add(section,'div');
- const destroy=()=>{closed=true;section.remove()};
+ const leaseMs=7*24*60*60*1000;
+ let leaseTimer=null;
+ const destroy=()=>{closed=true;clearTimeout(leaseTimer);document.removeEventListener('visibilitychange',onVisibility);window.removeEventListener('focus',onFocus);window.removeEventListener('pagehide',onHide);window.removeEventListener('pageshow',onFocus);section.remove()};
+ const obscure=()=>{obscured=true;body.replaceChildren();syncButton.disabled=true};
+ const onHide=()=>{if(!closed)obscure()};
+ function recheck(){
+  if(!allowed()){destroy();return}
+  obscure();
+  if(document.hidden)return;
+  if(busy){needsCheck=true;return}
+  void update(false);
+ }
+ function onVisibility(){if(document.hidden)onHide();else recheck()}
+ function onFocus(){if(obscured||!allowed()||view?.verifiedAt!=null&&(Date.now()<view.verifiedAt||Date.now()-view.verifiedAt>leaseMs))recheck()}
  function render(){
   if(!allowed()){destroy();return}
+  clearTimeout(leaseTimer);
   body.replaceChildren();
+  if(document.hidden){obscure();return}
+  obscured=false;syncButton.disabled=false;
+  if(view&&!view.locked&&Number.isSafeInteger(view.verifiedAt)){
+   const remaining=view.verifiedAt+leaseMs-Date.now();
+   if(remaining<0||Date.now()<view.verifiedAt){view={...view,locked:true,tasks:[],conflict:null}}
+   else leaseTimer=setTimeout(recheck,remaining+1);
+  }
   syncButton.textContent=view?.pendingCount?'Синхронизировать · '+view.pendingCount:'Обновить';
   if(!view||view.locked){
    add(body,'p','Подтвердите личность онлайн, чтобы открыть задания.');
@@ -286,9 +307,18 @@ export function mountPersonalProductionQueue(root,{store,actor,isActive,online=(
    try{view=await store.load()}catch{view=null}
    if(!allowed())return;
    status.textContent=e?.network?'Нет связи с сервером. Проверьте очередь.':(e?.message||'Не удалось выполнить действие');
-  }finally{busy=false;if(allowed()){syncButton.disabled=false;render()}else destroy()}
+  }finally{
+   busy=false;
+   if(!allowed())destroy();
+   else if(needsCheck){needsCheck=false;recheck()}
+   else render();
+  }
  }
  const update=(send)=>perform(()=>send&&online()?store.flush():store.load(),false);
+ document.addEventListener('visibilitychange',onVisibility);
+ window.addEventListener('focus',onFocus);
+ window.addEventListener('pagehide',onHide);
+ window.addEventListener('pageshow',onFocus);
  void update(true);
  return {refresh:()=>update(true),destroy};
 }
