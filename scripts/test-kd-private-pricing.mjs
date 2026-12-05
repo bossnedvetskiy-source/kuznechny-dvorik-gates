@@ -270,3 +270,39 @@ assert.throws(()=>reviewForgedMainCandidates({...reviewTransfer,articles:reviewT
 const wrong=JSON.parse(before);wrong.articles.find(a=>a.article==='Арт.31').gate.parts[0].count=3;
 assert.throws(()=>reviewForgedMainCandidates(wrong));
 console.log('Forged reference review: five anchors, group signatures, nonstandard and fractional blocks passed');
+
+
+// Historical real rates never enter CI. Exact tariff units and null-vs-zero
+// behavior are verified with invented costs on the existing synthetic card.
+{
+ const {calculateForgedCoreScenario}=await import('./kd-private-pricing.mjs');
+ const article=transfer.articles[0].article,key=article.slice(4).replaceAll('С','C');
+ const entry=(code,group,unit,rateKop=100)=>({code,group,unit,rateKop});
+ const book={version:1,status:'draft',revision:7,entries:[
+  entry('tube-40x25x2','materials','metre'),entry('tube-15x15x1_5','materials','metre'),
+  entry('decor-test','materials','piece'),entry('forged-processing-per-m','wages','metre'),
+  entry('forged-weld-'+key+'-set','wages','job'),entry('forged-consumables-'+key+'-set','materials','job')]};
+ const q=calculateForgedCoreScenario(transfer,{article},book);
+ assert.equal(q.directKop,2510);assert.equal(q.knownDirectKop,2510);
+ assert.equal(q.materialKop,2200);assert.equal(q.wagesKop,310);
+ assert.equal(q.tariffRevision,7);assert.equal(q.cardRevision,forgedCard.revision);
+ assert.equal(q.canQuote,false);assert.equal(q.canIssue,false);assert.equal(q.canReleaseProduction,false);
+ assert.equal(q.lines.find(x=>x.code==='forged-processing-per-m').quantity,2.1);
+ assert(!JSON.stringify(q).includes('DO_NOT_EXPORT'));
+ const incomplete=calculateForgedCoreScenario(transfer,{article},{...book,entries:book.entries.slice(0,-1)});
+ assert.equal(incomplete.directKop,null);assert.equal(incomplete.knownDirectKop,2410);
+ assert.equal(incomplete.materialKop,null);assert.equal(incomplete.wagesKop,310);
+ assert(incomplete.missing.includes('forged-consumables-'+key+'-set'));
+ const zero=calculateForgedCoreScenario(transfer,{article},{...book,entries:book.entries.map((e,i)=>i===5?{...e,rateKop:0}:e)});
+ assert.equal(zero.directKop,2410);
+ const separately=calculateForgedCoreScenario(transfer,{article,product:'gate'},book);
+ assert.equal(separately.directKop,null);assert(separately.missing.includes('forged-weld-'+key+'-gate'));
+ const legacy=calculateForgedCoreScenario(transfer,{article:transfer.articles[1].article},book);
+ assert.equal(legacy.status,'needsVerification');assert.equal(legacy.directKop,null);assert.equal(legacy.canQuote,false);
+ assert.throws(()=>calculateForgedCoreScenario(transfer,{article},{...book,status:'approved'}));
+ assert.throws(()=>calculateForgedCoreScenario(transfer,{article},{...book,entries:[...book.entries,book.entries[0]]}));
+ assert.throws(()=>calculateForgedCoreScenario(transfer,{article},{...book,entries:book.entries.map((e,i)=>i===0?{...e,unit:'piece'}:e)}));
+ assert.throws(()=>calculateForgedCoreScenario(transfer,{article},{...book,entries:book.entries.map((e,i)=>i===4?{...e,group:'materials'}:e)}));
+ assert.throws(()=>calculateForgedCoreScenario(transfer,{article},{...book,entries:book.entries.map((e,i)=>i===4?{...e,rateKop:-1}:e)}));
+}
+console.log('Forged direct-cost scenario: shared owner book, exact units, missing rates and release locks passed');

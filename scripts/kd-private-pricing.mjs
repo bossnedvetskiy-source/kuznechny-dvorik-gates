@@ -2,6 +2,7 @@
 // The caller is responsible for authorization, approved tariff storage and revision lookup.
 // This module contains no real rates and must not receive them in a browser.
 import {ART_GATE_CATALOG} from '../surveyor-app/v2-art-gates.js';
+import {purchaseScenarioCost} from '../surveyor-app/v2-scenario-tariffs.js';
 import {packStock} from '../surveyor-app/simple-gate-engine.js';
 import {swingFramePlan} from '../surveyor-app/v2-swing-frame.js';
 import {makeSwingQuote} from '../surveyor-app/simple-gate-quote.js';
@@ -171,4 +172,41 @@ export function reviewForgedMainCandidates(transfer){
  }
  const groupsOut=[...groups.values()];
  return {version:1,status:'reviewOnly',anchorChecks:anchors.length*2,groups:groupsOut,reviews:reviews.map(v=>({...v,matchingAnchors:groupsOut.find(g=>g.articles.includes(v.article)).anchors})),canQuote:false,canReleaseProduction:false};
+}
+
+
+// Private direct-cost scenario, using the existing owner's versioned draft
+// tariff book and shared integer-kopeck arithmetic. Not an approved quote,
+// complete order economics, authorization boundary or production cut list.
+// Rates are supplied by the trusted private caller; no workbook defaults.
+export function calculateForgedCoreScenario(transfer,request,book){
+ const p=projectForgedImportedArticle(transfer,request);
+ const identity={article:p.article,product:p.product,quantity:p.quantity,cardRevision:p.cardRevision,geometryStatus:p.geometryStatus};
+ const blocked={canQuote:false,canIssue:false,canReleaseProduction:false};
+ if(p.status!=='scenario')return {...identity,status:'needsVerification',directKop:null,knownDirectKop:null,...blocked};
+ if(book?.version!==1||book.status!=='draft'||!Number.isSafeInteger(book.revision)||book.revision<1||!Array.isArray(book.entries)||book.entries.length>500)throw Error('Нужна версия справочника ставок собственника');
+ const index=new Map();
+ for(const e of book.entries){
+  if(!e||typeof e.code!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(e.code)||index.has(e.code)||!Number.isSafeInteger(e.rateKop)||e.rateKop<0||e.rateKop>100000000000)throw Error('Некорректная или повторная ставка');
+  index.set(e.code,e);
+ }
+ const articleKey=p.article.slice(4).replaceAll('С','C');
+ const lines=[],missing=[];
+ function add(code,group,unit,quantity){
+  const rate=index.get(code);
+  if(rate&&(rate.unit!==unit||rate.group!==group))throw Error('Единица или группа ставки не совпадает: '+code);
+  const costKop=quantity===0?0:purchaseScenarioCost({referenceOnly:false,buy:quantity,unit:unit==='metre'?'м':'шт.'},rate?.rateKop??null);
+  if(costKop===null)missing.push(code);
+  lines.push({code,group,unit,quantity,costKop});
+ }
+ for(const row of p.rows)add(row.key,'materials',row.unit==='м'?'metre':'piece',row.buy);
+ add('forged-processing-per-m','wages','metre',p.forgeMm/1000);
+ // Separate job rates for gate, wicket and set. Never infer one from another.
+ add('forged-weld-'+articleKey+'-'+p.product,'wages','job',p.quantity);
+ // Explicit consumables per job; no implicit percentage of welding wages.
+ add('forged-consumables-'+articleKey+'-'+p.product,'materials','job',p.quantity);
+ const sum=(rows)=>{let n=0;for(const row of rows){n+=row.costKop;if(!Number.isSafeInteger(n))throw Error('Сумма превышает допустимую точность')}return n};
+ const known=lines.filter(x=>x.costKop!==null),knownDirectKop=known.length?sum(known):null;
+ const groupTotal=group=>{const groupLines=lines.filter(x=>x.group===group);return groupLines.every(x=>x.costKop!==null)?sum(groupLines):null};
+ return {...identity,status:'scenario',tariffRevision:book.revision,lines,missing,knownDirectKop,directKop:missing.length?null:knownDirectKop,materialKop:groupTotal('materials'),wagesKop:groupTotal('wages'),...blocked};
 }
