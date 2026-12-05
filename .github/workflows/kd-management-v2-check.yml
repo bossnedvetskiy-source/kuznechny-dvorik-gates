@@ -30,6 +30,21 @@ jobs:
       groups: ${{ steps.scope.outputs.groups }}
     env:
       DEV_SURVEYOR_API_URL: ''
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_DATABASE: kd_ci_synthetic
+          MYSQL_USER: kd_ci_only
+          MYSQL_PASSWORD: kd-ci-disposable-only
+          MYSQL_ROOT_PASSWORD: kd-ci-disposable-root-only
+        ports:
+          - 127.0.0.1:33079:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=24
     steps:
       - name: Select regression scope (full by default)
         id: scope
@@ -105,6 +120,11 @@ jobs:
       - name: Verify PHP article quote against all model references
         if: (success() || failure()) && steps.preview.outcome == 'success'
         run: php scripts/test-timeweb-gate-quote.php timeweb-dist
+      - name: Verify real PHP sync against disposable MySQL (no production access)
+        if: (success() || failure()) && steps.preview.outcome == 'success'
+        env:
+          KD_CI_MYSQL_PORT: '33079'
+        run: node scripts/test-kd-v2-server-sync.mjs
       - name: Verify frontend-only preview isolation
         id: isolation
         if: (success() || failure()) && steps.preview.outcome == 'success'
