@@ -167,6 +167,49 @@ function kd_surveyor_principal_key(array $session): string
     return (string)$session['principal_type'] . ':' . (int)$session['principal_id'];
 }
 
+// Existing CRM/estimate endpoints are not a production-worker API.
+function kd_surveyor_legacy_role_allowed(mixed $role): bool
+{
+    return in_array($role, ['owner','surveyor'], true);
+}
+
+function kd_surveyor_require_legacy_session(): array
+{
+    $session = kd_surveyor_require_session();
+    if (!kd_surveyor_legacy_role_allowed($session['role'] ?? null)) {
+        kd_surveyor_json(['error'=>'Недостаточно прав'],403);
+    }
+    return $session;
+}
+
+// Keep client writes and references within the same scope as the existing pull.
+// The principal comes from the authenticated server session, never the request.
+function kd_surveyor_client_scope_allowed(array $session, array $client, bool $hasOwnSurvey): bool
+{
+    if (($session['role'] ?? null) === 'owner') return true;
+    if (($session['role'] ?? null) !== 'surveyor') return false;
+    return ($client['updated_by'] ?? null) === kd_surveyor_principal_key($session) || $hasOwnSurvey;
+}
+
+function kd_surveyor_sync_denied(int $status, string $message): never
+{
+    // Do not return a foreign record in a conflict or commit preceding batch edits.
+    $db=kd_db();
+    if ($db->inTransaction()) $db->rollBack();
+    kd_surveyor_json(['error'=>$message],$status);
+}
+
+function kd_surveyor_assert_client_scope(array $session, array $client): void
+{
+    if (kd_surveyor_client_scope_allowed($session,$client,false)) return;
+    if (($session['role'] ?? null) !== 'surveyor') kd_surveyor_sync_denied(403,'Нет доступа к клиенту');
+    $stmt=kd_db()->prepare('SELECT 1 FROM surveyor_orders WHERE client_uuid=? AND created_by=? LIMIT 1');
+    $stmt->execute([(string)$client['uuid'],kd_surveyor_principal_key($session)]);
+    if (!kd_surveyor_client_scope_allowed($session,$client,(bool)$stmt->fetchColumn())) {
+        kd_surveyor_sync_denied(403,'Нет доступа к клиенту');
+    }
+}
+
 function kd_surveyor_issue_token(string $type, int $id, string $role, string $name): string
 {
     $token = rtrim(strtr(base64_encode(random_bytes(48)), '+/', '-_'), '=');
@@ -300,9 +343,10 @@ function kd_surveyor_sync_client(array $item, array $session): array
     if (strlen(preg_replace('/\D/', '', $phone) ?? '') < 10) kd_surveyor_json(['error' => 'У клиента не заполнен телефон'], 400);
     $key = kd_surveyor_principal_key($session);
 
-    $stmt = kd_db()->prepare('SELECT * FROM surveyor_clients WHERE uuid=? LIMIT 1');
+    $stmt = kd_db()->prepare('SELECT * FROM surveyor_clients WHERE uuid=? LIMIT 1 FOR UPDATE');
     $stmt->execute([$uuid]);
     $existing = $stmt->fetch();
+    if ($existing) kd_surveyor_assert_client_scope($session,$existing);
     if (!$existing) {
         kd_db()->prepare('INSERT INTO surveyor_clients (uuid,name,phone,address,revision,client_updated_at,updated_at,updated_by) VALUES (?,?,?,?,1,?,UTC_TIMESTAMP(),?)')
             ->execute([$uuid,$name,$phone,$address,$updatedAt,$key]);
@@ -340,14 +384,23 @@ function kd_surveyor_sync_order(array $item, array $session): array
     if ($phone !== '' && strlen(preg_replace('/\D/', '', $phone) ?? '') < 10)
         kd_surveyor_json(['error'=>'Проверьте телефон или оставьте поле пустым'],400);
 
-    $stmt = kd_db()->prepare('SELECT * FROM surveyor_orders WHERE uuid=? LIMIT 1');
+    // Prevent forging a client reference to gain access through the pull relation.
+    // Empty client references are valid for quick measurements.
+    if ($clientUuid !== '' && ($session['role'] ?? null) === 'surveyor') {
+        $clientStmt=kd_db()->prepare('SELECT uuid,updated_by FROM surveyor_clients WHERE uuid=? LIMIT 1 FOR UPDATE');
+        $clientStmt->execute([$clientUuid]);
+        $linkedClient=$clientStmt->fetch();
+        if (!$linkedClient) kd_surveyor_sync_denied(409,'Сначала синхронизируйте клиента');
+        kd_surveyor_assert_client_scope($session,$linkedClient);
+    }
+    $stmt = kd_db()->prepare('SELECT * FROM surveyor_orders WHERE uuid=? LIMIT 1 FOR UPDATE');
     $stmt->execute([$uuid]);
     $existing = $stmt->fetch();
     $archived = !empty($item['archived']) && (string)$session['role'] === 'owner' ? 1 : 0;
 
     if (!$existing) {
         $createdBy = $key;
-        $createdByName = mb_substr(trim((string)($item['createdByName'] ?? $session['display_name'])),0,120);
+        $createdByName = mb_substr(trim((string)$session['display_name']),0,120);
         kd_db()->prepare('INSERT INTO surveyor_orders (uuid,client_uuid,client_name,client_phone,address,note,work_types_json,configuration_json,status,archived,created_by,created_by_name,revision,client_updated_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,1,?,UTC_TIMESTAMP(),UTC_TIMESTAMP())')
             ->execute([$uuid,$clientUuid !== '' ? $clientUuid : null,$name,$phone,$address,$note,json_encode($types),$configurationJson,$status,$archived,$createdBy,$createdByName,$updatedAt]);
         $seq = (int)kd_db()->lastInsertId();
@@ -355,7 +408,7 @@ function kd_surveyor_sync_order(array $item, array $session): array
         kd_db()->prepare('UPDATE surveyor_orders SET order_number=? WHERE seq_id=?')->execute([$number,$seq]);
     } else {
         if ((string)$session['role'] !== 'owner' && (string)$existing['created_by'] !== $key) {
-            kd_surveyor_json(['error' => 'Нет доступа к этому замеру'],403);
+            kd_surveyor_sync_denied(403,'Нет доступа к этому замеру');
         }
         if ($incomingRevision === (int)$existing['revision']) {
             $nextArchived = (string)$session['role'] === 'owner' ? $archived : (int)$existing['archived'];
@@ -373,7 +426,7 @@ function kd_surveyor_sync_order(array $item, array $session): array
 
 function kd_surveyor_sync(): never
 {
-    $session = kd_surveyor_require_session();
+    $session = kd_surveyor_require_legacy_session();
     $body = kd_json_body(524288);
     $clients = is_array($body['clients'] ?? null) ? array_slice($body['clients'],0,200) : [];
     $surveys = is_array($body['surveys'] ?? null) ? array_slice($body['surveys'],0,200) : [];
@@ -555,8 +608,7 @@ function kd_surveyor_art_quote_data(array $body, array $catalog, array $priceInp
 }
 function kd_surveyor_art_quote(): never
 {
-    $session=kd_surveyor_require_session();
-    if (!in_array((string)$session['role'],['owner','surveyor'],true)) kd_surveyor_json(['error'=>'Недостаточно прав'],403);
+    $session=kd_surveyor_require_legacy_session();
     require_once __DIR__ . '/gate-quote.php';
     $body=kd_json_body(8192);
     try {
@@ -642,8 +694,7 @@ function kd_surveyor_estimate_readonly_data(array $body, array $catalog, mixed $
 }
 function kd_surveyor_estimate_readonly(): never
 {
-    $session=kd_surveyor_require_session();
-    if (!in_array((string)$session['role'],['owner','surveyor'],true))kd_surveyor_json(['error'=>'Недостаточно прав'],403);
+    $session=kd_surveyor_require_legacy_session();
     $body=kd_json_body(65536);
     try {
         $reply=kd_surveyor_estimate_readonly_data($body,kd_prices(),kd_setting_get('gate_excel_prices',null),kd_setting_get('prices',null));

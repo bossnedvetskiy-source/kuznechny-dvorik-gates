@@ -194,5 +194,36 @@ foreach ([
 }
 fwrite(STDOUT,"Forged frame pricing guard: 6 marker variants and unchanged legacy quote passed\n");
 
+
+ // Pure server-side authorization matrix. No credentials, DB calls or real data.
+ // The integration points above use the same policy for sync and quotes.
+$legacyRoles=['owner'=>true,'surveyor'=>true,'welder'=>false,'painter'=>false,'sheather'=>false,'master'=>false,'contractor'=>false,'installer'=>false,'unknown'=>false,''=>false];
+$accessChecks=0;
+foreach ($legacyRoles as $role=>$allowed) {
+    if (kd_surveyor_legacy_role_allowed($role)!==$allowed) throw new RuntimeException('Unexpected legacy role');
+    $accessChecks++;
+    foreach ([false,true] as $ownClient) foreach ([false,true] as $ownSurvey) {
+        $session=['role'=>$role,'principal_type'=>'surveyor','principal_id'=>17];
+        $client=['uuid'=>'synthetic-client','updated_by'=>$ownClient?'surveyor:17':'surveyor:18'];
+        $expected=$role==='owner'||($role==='surveyor'&&($ownClient||$ownSurvey));
+        if (kd_surveyor_client_scope_allowed($session,$client,$ownSurvey)!==$expected) throw new RuntimeException('Unexpected client scope');
+        $accessChecks++;
+    }
+}
+foreach ([null,1,true,[], 'Owner','owner '] as $invalid) {
+    if (kd_surveyor_legacy_role_allowed($invalid)) throw new RuntimeException('Invalid role allowed');
+    $accessChecks++;
+}
+if (kd_surveyor_client_scope_allowed(['role'=>'surveyor','principal_type'=>'surveyor','principal_id'=>17],['updated_by'=>'admin:17'],false)) throw new RuntimeException('Principal collision');
+$accessChecks++;
+// Source-level guards supplement, not replace, a future two-user database test.
+$apiSource=file_get_contents($dist.'/backend/surveyor.php');
+if (substr_count($apiSource,'$session = kd_surveyor_require_legacy_session();')!==1 ||
+    substr_count($apiSource,'$session=kd_surveyor_require_legacy_session();')!==2 ||
+    !str_contains($apiSource,'if ($existing) kd_surveyor_assert_client_scope($session,$existing);') ||
+    !str_contains($apiSource,'kd_surveyor_assert_client_scope($session,$linkedClient);') ||
+    !str_contains($apiSource,'if ($db->inTransaction()) $db->rollBack();')) throw new RuntimeException('Server authorization integration missing');
+fwrite(STDOUT,"Legacy server access: {$accessChecks} authorization cases and integration anchors passed; no database used\n");
+
 fwrite(STDOUT, "PHP gate standards checked: {$checkedStandards}; controls: " . count($cases) . "; Excel validation: 4; failures: {$failures}\n");
 exit($failures ? 1 : 0);
