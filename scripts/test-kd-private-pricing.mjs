@@ -366,3 +366,66 @@ console.log('Forged direct-cost scenario: shared owner book, exact units, missin
  assert.equal(zero.directKop,independent-100);
 }
 console.log('Forged hardware: 81 combinations, shared stock, separate products, tariff and release locks passed');
+
+
+// Exact opening basis is explicit; never reuse an old card for different dimensions.
+{
+ const {calculateForgedDraftScenario,calculateForgedCoreScenario,projectForgedCoreMaterials}=await import('./kd-private-pricing.mjs');
+ const card={...forgedCard,dimensions:{leafMm:1665,wicketMm:940,heightMm:1800}};
+ const fullTransfer={...transfer,articles:transfer.articles.map((c,i)=>i===0?{...card,article:c.article}:c)};
+ const article=fullTransfer.articles[0].article,key=article.slice(4).replaceAll('С','C');
+ const settings={dimensionBasis:'opening',quantity:2};
+ const modes=['none','loose','installed'];
+ const blocked=(result,reason)=>{
+  assert.equal(result.status,'needsVerification');assert.equal(result.reason,reason);
+  assert.equal(result.directKop,null);assert.equal(result.knownDirectKop,null);
+  assert.equal(result.canQuote,false);assert.equal(result.canIssue,false);assert.equal(result.canReleaseProduction,false);
+  assert(!Object.hasOwn(result,'lines'));
+ };
+ let count=0;
+ for(const product of ['set','gate','wicket']){
+  for(const gh of product==='wicket'?['none']:modes)for(const wh of product==='gate'?['none']:modes){
+   const hardware={gateHinges:gh,wicketHinges:wh};
+   const dimensions={};
+   if(product!=='wicket')Object.assign(dimensions,{gateWidthMm:gh==='installed'?3400:3350,gateHeightMm:1800});
+   if(product!=='gate')Object.assign(dimensions,{wicketWidthMm:wh==='installed'?1000:950,wicketHeightMm:1800});
+   const draft={article,dimensions,options:{installation:false,posts:false},fill:'open',forgedFrame:{version:1,product,hardware,paint:false}};
+   const p=projectForgedCoreMaterials(card,{product,hardware,quantity:2});
+   const rate=(code,group,unit)=>({code,group,unit,rateKop:100});
+   const book={version:1,status:'draft',revision:9,entries:[...p.rows.map(r=>rate(r.key,'materials',r.unit==='м'?'metre':'piece')),rate('forged-processing-per-m','wages','metre'),rate('forged-weld-'+key+'-'+product,'wages','job'),rate('forged-consumables-'+key+'-'+product,'materials','job'),...p.hardwareOperations.map(r=>rate(r.code,r.group,r.unit))]};
+   const before=JSON.stringify(draft);
+   const q=calculateForgedDraftScenario(fullTransfer,draft,book,settings);
+   const old=calculateForgedCoreScenario(fullTransfer,{article,product,hardware,quantity:2},book);
+   assert.equal(q.status,'scenario');assert.equal(q.directKop,old.directKop);assert.equal(q.tariffRevision,old.tariffRevision);
+   assert.deepEqual(q.lines,old.lines);assert.deepEqual(q.configuration.dimensions,dimensions);
+   assert.equal(q.configuration.dimensionBasis,'opening');assert.equal(q.canQuote,false);assert.equal(q.canIssue,false);assert.equal(q.canReleaseProduction,false);
+   assert.equal(JSON.stringify(draft),before);
+   for(const k of Object.keys(dimensions)){
+    blocked(calculateForgedDraftScenario(fullTransfer,{...draft,dimensions:{...dimensions,[k]:dimensions[k]+1}},book,settings),'nonstandardOpening');
+    blocked(calculateForgedDraftScenario(fullTransfer,{...draft,dimensions:{...dimensions,[k]:dimensions[k]-1}},book,settings),'nonstandardOpening');
+    const missing={...dimensions};delete missing[k];
+    assert.throws(()=>calculateForgedDraftScenario(fullTransfer,{...draft,dimensions:missing},book,settings));
+   }
+   if(product!=='set'){
+    const inactive=product==='gate'?'wicket':'gate';
+    const extra={...draft,dimensions:{...dimensions,[inactive+'WidthMm']:7777,[inactive+'HeightMm']:9999}};
+    assert.equal(calculateForgedDraftScenario(fullTransfer,extra,book,settings).directKop,q.directKop);
+   }
+   blocked(calculateForgedDraftScenario(fullTransfer,draft,book),'unverifiedDimensionBasis');
+   blocked(calculateForgedDraftScenario(fullTransfer,draft,book,{dimensionBasis:'leaf'}),'unverifiedDimensionBasis');
+   for(const change of [{fill:'sheet'},{forgedFrame:{...draft.forgedFrame,paint:true}},{options:{...draft.options,posts:true}},{options:{...draft.options,installation:true}}])
+    blocked(calculateForgedDraftScenario(fullTransfer,{...draft,...change},book,settings),'unsupportedOperations');
+   blocked(calculateForgedDraftScenario(fullTransfer,{...draft,article:fullTransfer.articles[1].article},book,settings),'unverifiedArticle');
+   assert.throws(()=>calculateForgedDraftScenario(fullTransfer,draft,book,{...settings,quantity:0}));
+   assert.throws(()=>calculateForgedDraftScenario(fullTransfer,{...draft,article:'Арт.999'},book,settings));
+   assert.throws(()=>calculateForgedDraftScenario(fullTransfer,{...draft,forgedFrame:{...draft.forgedFrame,version:2}},book,settings));
+   if(gh==='none'&&wh==='none'){
+    const wrong={...fullTransfer,articles:fullTransfer.articles.map((c,i)=>i===0?{...c,dimensions:{...c.dimensions,heightMm:1810}}:c)};
+    blocked(calculateForgedDraftScenario(wrong,draft,book,settings),'cardGeometryMismatch');
+   }
+   count++;
+  }
+ }
+ assert.equal(count,15);
+}
+console.log('Forged draft bridge: 15 product/hinge cases, exact openings, unchanged core, missing basis and unsupported operation locks passed');
