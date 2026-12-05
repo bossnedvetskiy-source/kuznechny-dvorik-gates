@@ -32,3 +32,13 @@ export function purchaseScenarioCost(material,rateKop){
  const den=BigInt(factor),result=(BigInt(scaled)*BigInt(rateKop)+den/2n)/den;
  if(result>BigInt(Number.MAX_SAFE_INTEGER))throw Error('Сумма слишком велика');return Number(result);
 }
+
+
+// Allocate an explicitly supplied normal-capacity pool, not a selling tariff.
+// Only comparable units; actual lot expenditure is a separate observation.
+// Half-up for the selected lot; the complement preserves the exact pool.
+export function capacityCostScenario({capacity,loaded,normalPoolKop,actualLotKop=null}={}){
+ if(!int(capacity,1000000)||capacity===0||!int(loaded,capacity)||loaded===0||!(normalPoolKop===null||int(normalPoolKop))||!(actualLotKop===null||int(actualLotKop)))throw Error('Проверьте загрузку и затраты');
+ const plannedKop=normalPoolKop===null?null:mul(normalPoolKop,loaded,capacity);
+ return {plannedKop,remainingPoolKop:plannedKop===null?null:normalPoolKop-plannedKop,actualLotKop,varianceKop:plannedKop===null||actualLotKop===null?null:actualLotKop-plannedKop,canPost:false};
+}
