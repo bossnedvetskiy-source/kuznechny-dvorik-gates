@@ -523,3 +523,39 @@ console.log('Forged paint: exact lot surface, two coating modes, shared kg arith
  for(const a of [null,{...allocation,extra:{}},{...allocation,laborAllocation:{...allocation.laborAllocation,poolId:'gas-1'}},{...allocation,gasAllocation:{...allocation.gasAllocation,capacity:0}},{...allocation,gasAllocation:{...allocation.gasAllocation,sourceRevision:''}},{...allocation,gasAllocation:{...allocation.gasAllocation,actualLotKop:-1}}])assert.throws(()=>run(a));
 }
 console.log('Paint capacity: 378 normal-capacity cases, actual variance, separate pools and no financial posting passed');
+
+
+// Exact supplied layout, not a fictional sheet count from the opening.
+{
+ const {calculateForgedDraftScenario}=await import('./kd-private-pricing.mjs');
+ const {reviewedProfileSheetRows}=await import('../surveyor-app/v2-sheet-spec.js');
+ const card={...forgedCard,dimensions:{leafMm:1665,wicketMm:940,heightMm:1800}};
+ const fullTransfer={...transfer,articles:transfer.articles.map((c,i)=>i===0?{...card,article:c.article}:c)};
+ const article=fullTransfer.articles[0].article,key=article.slice(4).replaceAll('С','C');
+ const sheetSpec={material:'profileSheet',color:'RAL 7024',thicknessMm:0.5,profile:'C-test',coating:'test'};
+ const layout=[{lengthMm:1500,widthMm:1100,workingWidthMm:1050,quantity:4},{lengthMm:1400,widthMm:1100,workingWidthMm:1050,quantity:2}];
+ const rows=reviewedProfileSheetRows(sheetSpec,layout);
+ const draft={article,dimensions:{gateWidthMm:3350,gateHeightMm:1800,wicketWidthMm:950,wicketHeightMm:1800},options:{installation:false,posts:false},fill:'sheet',sheetSpec,forgedFrame:{version:1,product:'set',hardware:{},paint:false}};
+ const plan={version:1,sourceRevision:'synthetic-fill-r1',cardRevision:card.revision,article,product:'set',quantity:1,hardware:{},paint:false,sheetSpec,layout,sheetRateCodes:{[rows[0].lineKey]:'test-sheet-1500',[rows[1].lineKey]:'test-sheet-1400'},fasteners:[{code:'test-screw',quantity:24}]};
+ const rate=(code,group,unit,rateKop)=>({code,group,unit,rateKop});
+ const book={version:1,status:'draft',revision:12,entries:[rate('test-sheet-1500','materials','piece',10000),rate('test-sheet-1400','materials','piece',9000),rate('test-screw','materials','piece',100),rate('forged-fill-'+key+'-set','wages','job',5000)]};
+ const run=(patch={},b=book,d=draft)=>calculateForgedDraftScenario(fullTransfer,d,b,{dimensionBasis:'opening',quantity:1,fillPlan:{...plan,...patch}});
+ const before=JSON.stringify([draft,plan,book]),q=run(),p=q.fillScenario;
+ assert.equal(q.reason,'fillCoreIntegrationPending');assert.equal(q.directKop,null);assert.equal(q.canQuote,false);assert.equal(q.canIssue,false);assert.equal(q.canReleaseProduction,false);
+ assert.equal(p.status,'plannedScenario');assert.deepEqual(p.rows,rows);assert.equal(p.fillTotalKop,65400);assert.equal(p.canPurchase,false);assert.equal(p.canPost,false);assert.equal(p.canReleaseProduction,false);
+ assert.equal(p.lines.find(l=>l.group==='wages').quantity,1);
+ assert.equal(JSON.stringify([draft,plan,book]),before);
+ assert.equal(run({fasteners:[]}).fillScenario.fillTotalKop,null);
+ assert(run({fasteners:[]}).fillScenario.missing.includes('fastenerSpecification'));
+ const noWage=run({}, {...book,entries:book.entries.slice(0,-1)}).fillScenario;
+ assert.equal(noWage.fillTotalKop,null);assert(noWage.missing.includes('forged-fill-'+key+'-set'));
+ assert.equal(run({}, {...book,entries:book.entries.map(r=>({...r,rateKop:0}))}).fillScenario.fillTotalKop,0);
+ for(const patch of [{quantity:2},{cardRevision:'stale'},{paint:true},{hardware:{lock:'loose'}},{product:'gate'},{sourceRevision:''},{sheetSpec:{...sheetSpec,color:'RAL 9005'}},{layout:[...layout,layout[0]]},{layout:[{...layout[0],workingWidthMm:1200}]},{layout:[]},{sheetRateCodes:{}},{fasteners:[{code:'test-sheet-1500',quantity:24}]},{fasteners:[{code:'test-screw',quantity:1.5}]}])assert.throws(()=>run(patch));
+ assert.throws(()=>run({}, {...book,entries:book.entries.map((r,i)=>i===0?{...r,unit:'squareMetre'}:r)}));
+ assert.throws(()=>run({},book,{...draft,sheetSpec:{...sheetSpec,color:'RAL 9005'}}));
+ assert.throws(()=>reviewedProfileSheetRows({...sheetSpec,color:''},layout));
+ assert.equal(run({},book,{...draft,dimensions:{...draft.dimensions,gateWidthMm:3351}}).reason,'nonstandardOpening');
+ assert.equal(run({},book,{...draft,article:fullTransfer.articles[1].article}).reason,'unverifiedArticle');
+ assert.equal(calculateForgedDraftScenario(fullTransfer,draft,book,{dimensionBasis:'opening'}).reason,'unsupportedOperations');
+}
+console.log('Forged fill: exact sheet layout, private tariffs, fasteners, separate labor and no purchase/release passed');
