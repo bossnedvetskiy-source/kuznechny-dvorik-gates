@@ -1,7 +1,7 @@
 import {measuredMetres,measuredSize} from './v2-dimension-units.js';
 import {SLIDING_DEFAULTS,slidingQuoteMm,PRODUCT_TYPES,SLIDING_ROLLBACK_LABELS,slidingRollbackNote} from './v2-product-editor.js';
 import {SWING_DEFAULTS,swingFramePlan,SERIAL_PURPOSE_LABELS} from './v2-swing-frame.js';
-import {ART_GATE_STANDARD,artGateRequest} from './v2-art-gates.js';
+import {ART_GATE_STANDARD,artGateRequest,FORGED_FRAME_LABEL,FORGED_PRODUCT_LABELS} from './v2-art-gates.js';
 import {ART_FENCE_DEFAULTS,artFencePlan} from './v2-art-fences.js';
 import {PICKET_DEFAULTS,PICKET_SIDES,PICKET_CORNERS,picketSitePlan} from './v2-pickets.js';
 import {PROFILE_FENCE_DEFAULTS,profileFencePlan} from './v2-profile-fence.js';
@@ -36,7 +36,11 @@ export function basketLine(kind,input){
     warning='Предварительная конструкция: раскрой и цена не подтверждены';
    }else if(q.builtIn){warning='Прежняя схема встроенной калитки: конструкция и цена не подтверждены';}
    break;
-  case 'artGates':summary=draft.article+' · '+dims(draft.dimensions.gateWidthMm,draft.dimensions.gateHeightMm)+' · калитка '+dims(draft.dimensions.wicketWidthMm,draft.dimensions.wicketHeightMm);break;
+  case 'artGates':{
+   const f=draft.forgedFrame;
+   summary=f?[draft.article,FORGED_PRODUCT_LABELS[f.product],...(f.product!=='wicket'?[dims(draft.dimensions.gateWidthMm,draft.dimensions.gateHeightMm)]:[]),...(f.product!=='gate'?['калитка '+dims(draft.dimensions.wicketWidthMm,draft.dimensions.wicketHeightMm)]:[]),f.paint?'С покраской':'Без покраски',draft.fill==='sheet'?'Профнастил':'Без заполнения'].join(' · '):draft.article+' · '+dims(draft.dimensions.gateWidthMm,draft.dimensions.gateHeightMm)+' · калитка '+dims(draft.dimensions.wicketWidthMm,draft.dimensions.wicketHeightMm);
+   if(f)warning='Каркас: цена и производственная спецификация не подтверждены';break;
+  }
   case 'artFences':q=artFencePlan(draft);summary=Number(draft.count)+' секц. · '+dims(draft.sectionWidthMm,draft.heightMm)+(draft.article?' · '+draft.article:'');if(!draft.article.trim())warning='Уточнить модель секции';break;
   case 'pickets':q=picketSitePlan(draft.sides,draft.corners);summary=Object.keys(draft.sides).length+' сторон · '+measuredMetres(Object.values(draft.sides).reduce((n,s)=>n+Number(s.lengthMm),0))+' м';if(q.summary&&!q.summary.approved)warning='Подтвердить раскладку без подрезки';break;
   case 'profileFence':q=profileFencePlan(draft);summary=dims(draft.lengthMm,draft.heightMm);break;
@@ -67,7 +71,7 @@ export function mountBasket(root,items,{onBack,onEdit,onRemove,onClear}={}){
  const list=root.querySelector('[data-basket-lines]');
  for(const row of q.lines){
   const card=document.createElement('div');card.className='kd-v2-card';card.dataset.basketLine=row.id;
-  const title=document.createElement('b');title.textContent=PRODUCT_TYPES.find(p=>p.id===row.kind)?.label||'Изделие';
+  const title=document.createElement('b');title.textContent=row.draft?.forgedFrame?FORGED_FRAME_LABEL:PRODUCT_TYPES.find(p=>p.id===row.kind)?.label||'Изделие';
   const description=document.createElement('p');description.textContent=row.error||row.summary;
   const price=document.createElement('small');price.textContent=row.referenceRub===null?'Цена не рассчитана':'Ориентир: '+money(row.referenceRub)+' · не подтверждён';
   card.append(title,description,price);

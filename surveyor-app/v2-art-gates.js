@@ -386,16 +386,50 @@ export function artGateSnapshot(article,dimensions={}){
  const standard=Object.keys(ART_GATE_STANDARD).every(k=>configuration[k]===ART_GATE_STANDARD[k]);
  return {article,configuration,standard,referenceRub:standard?model.standardSnapshotRub:null,verified:false};
 }
+
+export const FORGED_FRAME_LABEL='Каркасы кованых ворот';
+export const FORGED_PRODUCT_LABELS=Object.freeze({set:'Ворота с калиткой',gate:'Только ворота',wicket:'Только калитка'});
+export const FORGED_HARDWARE_LABELS=Object.freeze({gateHinges:'Петли ворот',wicketHinges:'Петли калитки',lock:'Замок',closures:'Задние закрывашки'});
+export const FORGED_MODE_LABELS=Object.freeze({none:'Нет',loose:'Отдельно',installed:'Установлено'});
+export function normalizeForgedHardware(product,selection={}){
+ const keys=['gateHinges','wicketHinges','lock','closures'];
+ if(!selection||typeof selection!=='object'||Array.isArray(selection)||Object.keys(selection).some(k=>!keys.includes(k)))throw Error('Неизвестная опция фурнитуры');
+ const out={};
+ for(const k of keys){
+  const mode=Object.hasOwn(selection,k)?selection[k]:'none';
+  if(!['none','loose','installed'].includes(mode))throw Error('Некорректный режим фурнитуры');
+  if(mode!=='none'&&(product==='gate'&&['wicketHinges','lock'].includes(k)||product==='wicket'&&['gateHinges','closures'].includes(k)))throw Error('Фурнитура не подходит изделию');
+  out[k]=mode;
+ }
+ return out;
+}
+
+export function normalizeForgedFrame(value){
+ if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['version','product','hardware','paint'].includes(k))||value.version!==1||!Object.hasOwn(FORGED_PRODUCT_LABELS,value.product)||typeof value.paint!=='boolean'||!value.hardware)throw Error('Проверьте комплектацию кованого каркаса');
+ return {version:1,product:value.product,paint:value.paint,hardware:normalizeForgedHardware(value.product,value.hardware)};
+}
+
 const money=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0}).format(n)+' ₽';
 const img=name=>'../catalog/'+name;
 // Built site publishes /catalog; repository-only test server may expose /assets/catalog.
 function setArtPhoto(picture,name){picture.onerror=()=>{picture.onerror=null;picture.src='../assets/catalog/'+name};picture.src=img(name);}
-export function mountArtGateCatalog(root,{onBack,onLegacy,draft,onDraft,onQuote,renderDimensions}={}){
+export function mountArtGateCatalog(root,{onBack,onLegacy,draft,onDraft,onQuote,renderDimensions,frameMode=false}={}){
+ const forged=frameMode||draft?.forgedFrame!==undefined;
+ let frame=forged?normalizeForgedFrame(draft?.forgedFrame??{version:1,product:'set',paint:false,hardware:{}}):null;
+ if(forged)onQuote=null;
+ const currentFrame=()=>forged?{forgedFrame:normalizeForgedFrame(frame)}:{};
+ const showGate=()=>!forged||frame.product!=='wicket',showWicket=()=>!forged||frame.product!=='gate';
  let selected=ART_GATE_CATALOG.find(x=>x.article===draft?.article)||null;
  let dimensions={...ART_GATE_STANDARD,...draft?.dimensions};
- const fillState={fill:['sheet','open','other'].includes(draft?.fill)?draft.fill:'unknown',sheetSpec:draft?.sheetSpec};
+ const fillState={fill:forged?(draft?.fill==='sheet'?'sheet':'open'):['sheet','open','other'].includes(draft?.fill)?draft.fill:'unknown',sheetSpec:draft?.sheetSpec};
  let query='',options={installation:draft?.options?.installation===true,posts:draft?.options?.posts===true},revision=0;
  root.innerHTML='<section class="kd-product-editor" aria-label="Каталог кованых ворот"><button type="button" class="kd-v2-action" data-art-back>← К каталогу</button><h3>Кованые ворота и калитки</h3><p class="kd-v2-note">38 активных артикулов из каталога сайта. Справочные цены стандартного комплекта — снимок от 01.09.2026, без монтажа, столбов и доставки. Не актуальная смета.</p><div class="kd-v2-card" data-art-selection hidden></div><label><span>Поиск артикула</span><input data-art-search type="search" placeholder="Например, 6 или 17С" autocomplete="off"></label><div data-art-count class="kd-v2-note"></div><div class="kd-v2-grid two" data-art-list></div><div role="status"><button class="kd-v2-action" type="button" data-v2-action="measure">Перейти к действующему замеру</button><small>Старый калькулятор доступен в обычном приложении; в изолированной телефонной копии внешние калькуляторы отключены.</small></div></section>';
+ if(forged){
+  const section=root.querySelector('section');section.setAttribute('aria-label',FORGED_FRAME_LABEL);
+  section.querySelector('h3').textContent=FORGED_FRAME_LABEL;
+  section.querySelector('.kd-v2-note').textContent='38 дизайнов из общего каталога. Фото готового образца. Цена каркаса и производственная спецификация пока не подтверждены.';
+  section.querySelector('[data-v2-action="measure"]')?.parentElement.remove();
+ }
  const list=root.querySelector('[data-art-list]'),detail=root.querySelector('[data-art-selection]');
  function renderList(){
   const rows=findArtGates(query);
@@ -405,21 +439,21 @@ export function mountArtGateCatalog(root,{onBack,onLegacy,draft,onDraft,onQuote,
    const b=document.createElement('button');b.type='button';b.className='kd-v2-card';b.dataset.artArticle=row.article;b.setAttribute('aria-pressed',String(row.article===selected?.article));b.style.cssText='padding:8px;text-align:left;display:grid;gap:5px;align-content:start';
    const picture=document.createElement('img');setArtPhoto(picture,row.images[0]);picture.alt=row.article;picture.loading='lazy';picture.style.cssText='width:100%;aspect-ratio:4/3;object-fit:contain;border-radius:6px;background:#eee';
    const title=document.createElement('b');title.textContent=row.article;
-   const price=document.createElement('small');price.textContent=money(row.standardSnapshotRub)+' · справочно';
+   const price=document.createElement('small');price.textContent=forged?'Каркас · цена не подтверждена':money(row.standardSnapshotRub)+' · справочно';
    b.append(picture,title,price);list.append(b);
   }
  }
  function renderPrice(){
   revision++;
   const price=detail.querySelector('[data-art-price]');
-  try{const q=artGateSnapshot(selected.article,dimensions);price.textContent=q.standard?'Справочная цена: '+money(q.referenceRub)+' · не подтверждена на текущую дату':'Нестандартный размер: нужна актуальная формула расчёта. Цена не подставляется.';}
+  try{const q=artGateSnapshot(selected.article,dimensions);price.textContent=forged?'Цена каркаса не рассчитана: требуется утверждённая спецификация и тарифы.':q.standard?'Справочная цена: '+money(q.referenceRub)+' · не подтверждена на текущую дату':'Нестандартный размер: нужна актуальная формула расчёта. Цена не подставляется.';}
   catch(e){price.textContent=e.message;}
   const button=detail.querySelector('[data-art-calculate]');
-  if(button){try{artGateRequest(selected.article,dimensions,options);button.disabled=!onQuote||fillState.fill!=='unknown'}catch{button.disabled=true}}
+  if(button){try{artGateRequest(selected.article,dimensions,options);button.disabled=forged||!onQuote||fillState.fill!=='unknown'}catch{button.disabled=true}}
   detail.querySelector('[data-art-result]')?.replaceChildren();
   const live=detail.querySelector('[data-art-live-details]');
-  if(live?.open)renderDimensions(live.querySelector('[data-art-live-sheet]'),{article:selected.article,dimensions,options});
-  onDraft?.({article:selected.article,dimensions:{...dimensions},options:{...options},...(fillState.fill==='unknown'?{}:{fill:fillState.fill}),...(fillState.fill==='sheet'&&fillState.sheetSpec?{sheetSpec:{...fillState.sheetSpec}}:{})});
+  if(live?.open)renderDimensions(live.querySelector('[data-art-live-sheet]'),{article:selected.article,dimensions,options,...currentFrame()});
+  onDraft?.({article:selected.article,dimensions:{...dimensions},options:{...options},...currentFrame(),...(fillState.fill==='unknown'?{}:{fill:fillState.fill}),...(fillState.fill==='sheet'&&fillState.sheetSpec?{sheetSpec:{...fillState.sheetSpec}}:{})});
  }
  function renderSelection(){
   detail.hidden=!selected;if(!selected)return;
@@ -428,8 +462,21 @@ export function mountArtGateCatalog(root,{onBack,onLegacy,draft,onDraft,onQuote,
   const gallery=document.createElement('div');gallery.className='kd-v2-grid two';
   for(const name of selected.images){const picture=document.createElement('img');setArtPhoto(picture,name);picture.alt=selected.article;picture.style.cssText='width:100%;aspect-ratio:4/3;object-fit:contain;background:#eee;border-radius:6px';gallery.append(picture);}
   detail.append(gallery);
+  if(forged){
+   const label=document.createElement('label'),caption=document.createElement('span'),select=document.createElement('select');
+   caption.textContent='Изделие';select.dataset.forgedProduct='';
+   for(const [key,name] of Object.entries(FORGED_PRODUCT_LABELS))select.add(new Option(name,key));
+   select.value=frame.product;label.append(caption,select);detail.append(label);
+   select.onchange=()=>{
+    const product=select.value,hardware={...frame.hardware};
+    if(product==='gate'){hardware.wicketHinges=hardware.lock='none';dimensions.wicketWidthMm=ART_GATE_STANDARD.wicketWidthMm;dimensions.wicketHeightMm=ART_GATE_STANDARD.wicketHeightMm}
+    if(product==='wicket'){hardware.gateHinges=hardware.closures='none';dimensions.gateWidthMm=ART_GATE_STANDARD.gateWidthMm;dimensions.gateHeightMm=ART_GATE_STANDARD.gateHeightMm}
+    frame=normalizeForgedFrame({...frame,product,hardware});renderSelection();
+   };
+  }
   const grid=document.createElement('div');grid.className='kd-product-grid';
   for(const [key,label] of [['gateWidthMm','Ширина ворот, мм'],['gateHeightMm','Высота ворот, мм'],['wicketWidthMm','Ширина калитки, мм'],['wicketHeightMm','Высота калитки, мм']]){
+   if(key.startsWith('gate')&&!showGate()||key.startsWith('wicket')&&!showWicket())continue;
    const l=document.createElement('label'),s=document.createElement('span'),i=document.createElement('input');s.textContent=label.replace('мм','м');i.type='text';i.maxLength=18;i.inputMode='decimal';i.dataset.dimensionUnit='m';i.dataset.artField=key;i.value=formatMetres(dimensions[key]);l.append(s,i);grid.append(l);
   }
   detail.append(grid);
@@ -437,18 +484,33 @@ export function mountArtGateCatalog(root,{onBack,onLegacy,draft,onDraft,onQuote,
    const live=document.createElement('details');live.dataset.artLiveDetails='';
    const summary=document.createElement('summary');summary.textContent='Размерный чертёж';
    const sheet=document.createElement('div');sheet.dataset.artLiveSheet='';live.append(summary,sheet);detail.append(live);
-   live.addEventListener('toggle',()=>{if(live.open)renderDimensions(sheet,{article:selected.article,dimensions,options});else sheet.replaceChildren()});
+   live.addEventListener('toggle',()=>{if(live.open)renderDimensions(sheet,{article:selected.article,dimensions,options,...currentFrame()});else sheet.replaceChildren()});
   }
   const price=document.createElement('p');price.dataset.artPrice='';price.setAttribute('aria-live','polite');detail.append(price);
+  if(forged){
+   const extra=document.createElement('details'),title=document.createElement('summary');title.textContent='Дополнительная комплектация';extra.append(title);
+   extra.open=frame.paint||Object.values(frame.hardware).some(m=>m!=='none');
+   for(const [key,name] of Object.entries(FORGED_HARDWARE_LABELS)){
+    if(!showGate()&&['gateHinges','closures'].includes(key)||!showWicket()&&['wicketHinges','lock'].includes(key))continue;
+    const label=document.createElement('label'),span=document.createElement('span'),select=document.createElement('select');
+    span.textContent=name;select.dataset.forgedHardware=key;
+    for(const [mode,label] of Object.entries(FORGED_MODE_LABELS))select.add(new Option(label,mode));
+    select.value=frame.hardware[key];label.append(span,select);extra.append(label);
+    select.onchange=()=>{frame=normalizeForgedFrame({...frame,hardware:{...frame.hardware,[key]:select.value}});renderPrice()};
+   }
+   const label=document.createElement('label'),check=document.createElement('input'),span=document.createElement('span');
+   label.className='kd-product-check';check.type='checkbox';check.dataset.forgedPaint='';check.checked=frame.paint;span.textContent='Покраска';label.append(check,span);extra.append(label);detail.append(extra);
+   check.onchange=()=>{frame=normalizeForgedFrame({...frame,paint:check.checked});renderPrice()};
+  }
   for(const [key,label] of [['installation','Монтаж'],['posts','Новые усиленные столбы']]){
    const l=document.createElement('label'),i=document.createElement('input'),s=document.createElement('span');l.className='kd-product-check';i.type='checkbox';i.dataset.artOption=key;i.checked=options[key];s.textContent=label;l.append(i,s);detail.append(l);
   }
   const label=document.createElement('label'),caption=document.createElement('span'),fill=document.createElement('select');caption.textContent='Заполнение · для комплектации';fill.dataset.artFill='';
-  for(const [v,t] of [['unknown','Уточнить'],['sheet','Профнастил'],['open','Без заполнения'],['other','Другое заполнение']])fill.add(new Option(t,v));fill.value=fillState.fill;label.append(caption,fill);detail.append(label);
+  for(const [v,t] of (forged?[['open','Без заполнения'],['sheet','Профнастил']]:[['unknown','Уточнить'],['sheet','Профнастил'],['open','Без заполнения'],['other','Другое заполнение']]))fill.add(new Option(t,v));fill.value=fillState.fill;label.append(caption,fill);detail.append(label);
   const note=document.createElement('small');note.textContent='Выбор заполнения сохраняется в черновике. Формула цены по этому выбору пока не подтверждена.';detail.append(note);
   const refreshSheetSpec=mountSheetSpecFields(detail,{kind:'artGates',state:fillState,onChange:renderPrice});
   fill.onchange=()=>{fillState.fill=fill.value;if(fillState.fill!=='sheet')delete fillState.sheetSpec;refreshSheetSpec();renderPrice()};
-  const button=document.createElement('button');button.type='button';button.className='kd-v2-action primary';button.dataset.artCalculate='';button.textContent=onQuote?'Рассчитать по формуле':'Сервер расчёта не подключён';detail.append(button);
+  const button=document.createElement('button');button.type='button';button.className='kd-v2-action primary';button.dataset.artCalculate='';button.textContent=forged?'Цена каркаса пока не подтверждена':onQuote?'Рассчитать по формуле':'Сервер расчёта не подключён';detail.append(button);
   const result=document.createElement('div');result.dataset.artResult='';result.setAttribute('role','status');detail.append(result);
   button.onclick=async()=>{
    if(!onQuote||fillState.fill!=='unknown')return;
@@ -464,7 +526,7 @@ export function mountArtGateCatalog(root,{onBack,onLegacy,draft,onDraft,onQuote,
   renderPrice();
  }
  root.querySelector('[data-art-search]').oninput=e=>{query=e.target.value;renderList()};
- list.onclick=e=>{const button=e.target.closest('[data-art-article]');if(!button)return;if(selected?.article!==button.dataset.artArticle){fillState.fill='unknown';delete fillState.sheetSpec}selected=ART_GATE_CATALOG.find(x=>x.article===button.dataset.artArticle);renderSelection();renderList();detail.scrollIntoView({block:'nearest'});};
+ list.onclick=e=>{const button=e.target.closest('[data-art-article]');if(!button)return;if(selected?.article!==button.dataset.artArticle){fillState.fill=forged?'open':'unknown';delete fillState.sheetSpec}selected=ART_GATE_CATALOG.find(x=>x.article===button.dataset.artArticle);renderSelection();renderList();detail.scrollIntoView({block:'nearest'});};
  detail.oninput=e=>{const option=e.target.dataset.artOption;if(Object.hasOwn(options,option)){options[option]=e.target.checked;renderPrice();return}const key=e.target.dataset.artField;if(!Object.hasOwn(ART_GATE_STANDARD,key))return;dimensions[key]=parseMetres(e.target.value);renderPrice();};
  root.querySelector('[data-art-back]').onclick=()=>onBack?.();
  renderSelection();renderList();

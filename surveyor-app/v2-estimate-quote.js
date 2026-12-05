@@ -65,6 +65,7 @@ export function validateEstimateReply(items,reply){
   }
   if(row.status!=='calculated'||row.reason!==null)throw Error('Неизвестный расчётный модуль');
   if(item.kind!=='artGates')return validateLine(item,row);
+  if(item.draft.forgedFrame)throw Error('Цена готовых ворот неприменима к каркасу');
   const request=artGateRequest(item.draft.article,item.draft.dimensions,item.draft.options);
   const q=artGateVerifiedQuote(request,{quote:row.quote});
   if(typeof row.importedAt!=='string'||!Number.isFinite(Date.parse(row.importedAt)))throw Error('Нет даты импорта');
@@ -78,5 +79,11 @@ export function validateEstimateReply(items,reply){
 export async function requestEstimate(items,provider){
  if(typeof provider!=='function')throw Error('Серверный расчёт пока не подключён');
  const request=estimateRequest(items);
- return validateEstimateReply(request.items,await provider(request));
+ // Do not send unsupported forged frames to an older price provider.
+ const eligible=request.items.filter(item=>!item.draft.forgedFrame);
+ if(eligible.length===request.items.length)return validateEstimateReply(request.items,await provider(request));
+ const reply=eligible.length?await provider({items:eligible}):{estimate:{version:1,rows:[],totalRub:null,deliveryPending:true,canIssue:false,canReleaseProduction:false}};
+ if(eligible.length)validateEstimateReply(eligible,reply);
+ const blocked=request.items.filter(item=>item.draft.forgedFrame).map(item=>({id:item.id,kind:item.kind,status:'unavailable',reason:'configuration_not_priced',quote:null}));
+ return validateEstimateReply(request.items,{estimate:{...reply.estimate,rows:[...reply.estimate.rows,...blocked]}});
 }

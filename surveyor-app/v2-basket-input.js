@@ -1,6 +1,6 @@
 import {SLIDING_DEFAULTS,PRODUCT_TYPES} from './v2-product-editor.js';
 import {SWING_DEFAULTS,BUILT_IN_GEOMETRY_VERSION} from './v2-swing-frame.js';
-import {ART_GATE_STANDARD,ART_GATE_CATALOG,artGateRequest} from './v2-art-gates.js';
+import {ART_GATE_STANDARD,ART_GATE_CATALOG,artGateRequest,normalizeForgedFrame} from './v2-art-gates.js';
 import {ART_FENCE_DEFAULTS} from './v2-art-fences.js';
 import {PICKET_DEFAULTS,PICKET_SIDES,PICKET_CORNERS} from './v2-pickets.js';
 import {PROFILE_FENCE_DEFAULTS} from './v2-profile-fence.js';
@@ -30,6 +30,7 @@ export function normalizeBasketDraft(kind,input){
   if(!plain(input)||typeof input.article!=='string')throw Error('Выберите артикул');
   const {article,installation,posts,...dimensions}=artGateRequest(input.article,fields(input.dimensions,ART_GATE_STANDARD),fields(input.options,{installation:false,posts:false}));
   const out={article,dimensions,options:{installation,posts}};
+  if(Object.hasOwn(input,'forgedFrame')){out.forgedFrame=normalizeForgedFrame(input.forgedFrame);if(!['open','sheet'].includes(input.fill))throw Error('Уточните заполнение каркаса')}
   if(input.fill!==undefined&&input.fill!=='unknown'){if(!['sheet','open','other'].includes(input.fill))throw Error('Уточните заполнение');out.fill=input.fill}
   const spec=normalizeSheetSpec(input.sheetSpec,sheetMaterialFor(kind,out));if(spec)out.sheetSpec=spec;
   return out;
@@ -57,6 +58,7 @@ export function recoveryDraft(kind,source){
  if(kind==='artGates'){
   if(!ART_GATE_CATALOG.some(x=>x.article===source.article))throw Error('Выберите артикул');
   const out={article:source.article,dimensions:fields(source.dimensions,ART_GATE_STANDARD),options:fields(source.options,{installation:false,posts:false})};
+  if(Object.hasOwn(source,'forgedFrame')){out.forgedFrame=normalizeForgedFrame(source.forgedFrame);if(!['open','sheet'].includes(source.fill))throw Error('Уточните заполнение каркаса')}
   if(['sheet','open','other'].includes(source.fill))out.fill=source.fill;
   const spec=normalizeSheetSpec(source.sheetSpec,sheetMaterialFor(kind,out),{recovery:true});if(spec)out.sheetSpec=spec;return out;
  }

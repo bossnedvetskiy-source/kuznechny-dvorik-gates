@@ -48,7 +48,7 @@ export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTarg
   syncBottomNavHeight();
   let currentScreen='v2Home';
   let catalogOpen=false,objectMode=false;
-  let productOpen=false, productDraft=null, swingDraft=null, artDraft=null, artFenceDraft=null,picketDraft=null,profileFenceDraft=null,canopyDraft=null;
+  let productOpen=false, productDraft=null, swingDraft=null, artDraft=null, artFrameDraft=null, artFenceDraft=null,picketDraft=null,profileFenceDraft=null,canopyDraft=null;
   // Per-user, per-tab, customer quote inputs only; never store names, prices or owner costs.
   const draftKey=userId?'kd-v2-sliding-draft-v1:'+String(userId):null;
   function loadProductDraft(){
@@ -85,7 +85,7 @@ export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTarg
 
   // Persist only input fields for a new item; an edit of a saved line remains
   // isolated until explicitly applied. Explicit logout clears all these inputs.
-  const recoveryKinds=['sliding','frames','artGates','artFences','pickets','profileFence','canopy'];
+  const recoveryKinds=['sliding','frames','artGates','artFrames','artFences','pickets','profileFence','canopy'];
   const recoveryKey=kind=>userId?'kd-v2-editor-recovery-v1:'+String(userId)+':'+kind:null;
   let recoveryError=false;
   function readRecovery(kind,fallback=null){
@@ -94,7 +94,7 @@ export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTarg
       const raw=localStorage.getItem(key);if(raw===null)return fallback;
       const saved=JSON.parse(raw);
       if(saved?.version!==1)throw Error('Версия черновика');
-      return recoveryDraft(kind,saved.fields);
+      const value=recoveryDraft(kind==='artFrames'?'artGates':kind,saved.fields);if(kind==='artFrames'&&!value.forgedFrame||kind==='artGates'&&value.forgedFrame)throw Error('Категория черновика');return value;
     }catch{recoveryError=true;return fallback}
   }
   function persistRecovery(kind,value){
@@ -102,7 +102,7 @@ export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTarg
     try{
       if(!key||!recoveryKinds.includes(kind))throw Error('Нет локального хранилища');
       if(value===null)localStorage.removeItem(key);
-      else localStorage.setItem(key,JSON.stringify({version:1,fields:recoveryDraft(kind,value)}));
+      else localStorage.setItem(key,JSON.stringify({version:1,fields:recoveryDraft(kind==='artFrames'?'artGates':kind,value)}));
       recoveryError=false;
     }catch{recoveryError=true}
     const note=body.querySelector('[data-editor-recovery-status]');
@@ -110,7 +110,7 @@ export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTarg
   }
   productDraft=readRecovery('sliding',productDraft);
   swingDraft=readRecovery('frames',swingDraft);
-  artDraft=readRecovery('artGates');artFenceDraft=readRecovery('artFences');
+  artDraft=readRecovery('artGates');artFrameDraft=readRecovery('artFrames');artFenceDraft=readRecovery('artFences');
   picketDraft=readRecovery('pickets');profileFenceDraft=readRecovery('profileFence');canopyDraft=readRecovery('canopy');
 
   // A single durable envelope keeps identity, lines and unapplied edits together.
@@ -173,16 +173,18 @@ export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTarg
     if(note)note.hidden=!basketStorageError;
   }
   function backToCatalogue(){productOpen=false;catalogOpen=!editId;basketOpen=Boolean(editId);clearEdit();render()}
-  const activeKind=()=>productOpen===true?'sliding':productOpen;
-  function currentDraft(){return editId?editDraft:({sliding:productDraft,frames:swingDraft,artGates:artDraft,artFences:artFenceDraft,pickets:picketDraft,profileFence:profileFenceDraft,canopy:canopyDraft})[activeKind()]}
+  const editorKind=()=>productOpen===true?'sliding':productOpen;
+  const activeKind=()=>editorKind()==='artFrames'?'artGates':editorKind();
+  function currentDraft(){return editId?editDraft:({sliding:productDraft,frames:swingDraft,artGates:artDraft,artFrames:artFrameDraft,artFences:artFenceDraft,pickets:picketDraft,profileFence:profileFenceDraft,canopy:canopyDraft})[editorKind()]}
   function draftFor(value){return editId?editDraft:value}
-  function changeDraft(save,value){if(editId){editDraft=value;rememberEdit()}else{save(value);persistRecovery(activeKind(),value)}}
+  function changeDraft(save,value){if(editId){editDraft=value;rememberEdit()}else{save(value);persistRecovery(editorKind(),value)}}
   function resetDraft(save){changeDraft(save,null);render()}
   function clearNewInput(kind){
     switch(kind){
       case 'sliding':saveProductDraft(null);break;
       case 'frames':saveSwingDraft(null);break;
       case 'artGates':artDraft=null;break;
+      case 'artFrames':artFrameDraft=null;break;
       case 'artFences':artFenceDraft=null;break;
       case 'pickets':picketDraft=null;break;
       case 'profileFence':profileFenceDraft=null;break;
@@ -195,7 +197,7 @@ export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTarg
     if(!productOpen||basketSaving||editorSaving)return;
     if(!window.confirm(editId?'Сбросить параметры редактируемой позиции? Сохранённая позиция не изменится до применения.':'Очистить расчёт изделия и вернуть начальные параметры? Изделия в смете останутся.'))return;
     if(editId){editDraft=null;rememberEdit()}
-    else clearNewInput(activeKind());
+    else clearNewInput(editorKind());
     render();
     body.querySelector('[data-editor-clear]')?.focus({preventScroll:true});
   }
@@ -220,7 +222,7 @@ export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTarg
     if(pendingEdit&&pendingEdit.id!==id&&!window.confirm('Отменить неприменённые изменения другой позиции?'))return false;
     editId=id;editDraft=pendingEdit?.id===id?structuredClone(pendingEdit.fields):structuredClone(row.draft);
     if(target?.sideId&&row.kind==='pickets'&&editDraft?.sides?.[target.sideId])editDraft.active=target.sideId;
-    pendingEdit=null;basketOpen=false;catalogOpen=false;productOpen=row.kind==='sliding'?true:row.kind;rememberEdit();render();
+    pendingEdit=null;basketOpen=false;catalogOpen=false;productOpen=row.kind==='sliding'?true:row.kind==='artGates'&&row.draft.forgedFrame?'artFrames':row.kind;rememberEdit();render();
     if(target?.selector){
       const field=body.querySelector(target.selector);
       if(field){
@@ -471,6 +473,7 @@ html.kd-v2-local{scroll-padding-bottom:calc(var(--kd-v2-nav-height,calc(86px + e
   Object.assign(paths,{
     quick:paths.calc,measure:paths.ruler,threeD:'M12 2 22 7.5v9L12 22 2 16.5v-9Z M2 7.5l10 5.5 10-5.5M12 13v9',
     artGates:'M2 20V5h20v15M12 5v15M4 8l6 5-6 5M20 8l-6 5 6 5',
+    artFrames:'M2 5h20v15H2zM12 5v15M2 12h20',
     artFences:'M2 21V4M22 21V4M2 7h20M2 19h20M6 7v12M12 7v12M18 7v12M6 9l6 4-6 4M18 9l-6 4 6 4',
     frames:'M2 5h14v15H2zM9 5v15M2 5l7 15M16 5L9 20M18 5h4v15h-4z',
     sliding:'M2 7h14v12H2zM16 7l6 12h-6M2 13h14M7 7v12M12 7v12M2 21h20',
@@ -486,6 +489,7 @@ html.kd-v2-local{scroll-padding-bottom:calc(var(--kd-v2-nav-height,calc(86px + e
   const btn=(id,label,desc,primary=false)=>'<button class="kd-v2-action'+(primary?' primary':'')+'" type="button" data-v2-action="'+id+'">'+icon(id)+'<span><b>'+label+'</b>'+(desc?'<small>'+desc+'</small>':'')+'</span></button>';
   const catalogItems=[
     ['artGates','Кованые ворота Арт.','38 моделей'],
+    ['artFrames','Каркасы кованых ворот','38 дизайнов · без покраски и фурнитуры'],
     ['artFences','Кованые заборы Арт.','По секциям'],
     ['frames','Каркасы ворот и калиток','Распашные'],
     ['sliding','Откатные ворота','Каркас и заполнение'],
@@ -568,8 +572,8 @@ html.kd-v2-local{scroll-padding-bottom:calc(var(--kd-v2-nav-height,calc(86px + e
       mountPicketSiteEditor(body.querySelector('[data-product-editor-root]'),{draft:draftFor(picketDraft),renderDimensions:(root,draft)=>mountFenceDimensionSheet(root,'pickets',draft),onDraft:value=>changeDraft(value=>{picketDraft=value},value),onReset:()=>resetDraft(value=>{picketDraft=value}),onBack:backToCatalogue});
     }else if(productOpen==='artFences'){
       mountArtFenceEditor(body.querySelector('[data-product-editor-root]'),{draft:draftFor(artFenceDraft),renderDimensions:(root,draft)=>mountArtDimensionSheet(root,'artFences',draft,{live:true}),onDraft:value=>changeDraft(value=>{artFenceDraft=value},value),onReset:()=>resetDraft(value=>{artFenceDraft=value}),onBack:backToCatalogue});
-    }else if(productOpen==='artGates'){
-      mountArtGateCatalog(body.querySelector('[data-product-editor-root]'),{draft:draftFor(artDraft),renderDimensions:(root,draft)=>mountArtDimensionSheet(root,'artGates',draft,{live:true}),onDraft:value=>changeDraft(value=>{artDraft=value},value),onQuote:quoteArtGate,onBack:backToCatalogue});
+    }else if(productOpen==='artGates'||productOpen==='artFrames'){
+      const frameMode=productOpen==='artFrames';mountArtGateCatalog(body.querySelector('[data-product-editor-root]'),{frameMode,draft:draftFor(frameMode?artFrameDraft:artDraft),renderDimensions:(root,draft)=>mountArtDimensionSheet(root,'artGates',draft,{live:true}),onDraft:value=>changeDraft(value=>{if(frameMode)artFrameDraft=value;else artDraft=value},value),onQuote:frameMode?null:quoteArtGate,onBack:backToCatalogue});
     }else if(productOpen==='frames'){
       mountSwingFrameEditor(body.querySelector('[data-product-editor-root]'),{draft:draftFor(swingDraft),onDraft:value=>changeDraft(saveSwingDraft,value),onQuote:quoteSwing,onSave:saveSwing&&!editId&&!objectMode?async input=>{editorSaving=true;try{const id=await saveSwing(input);saveSwingDraft(null);persistRecovery('frames',null);productOpen=false;catalogOpen=false;render();await openSavedQuote?.(id)}finally{editorSaving=false}}:null,onReset:()=>resetDraft(saveSwingDraft),onBack:backToCatalogue});
     }else if(productOpen){
@@ -633,7 +637,7 @@ html.kd-v2-local{scroll-padding-bottom:calc(var(--kd-v2-nav-height,calc(86px + e
     if(action==='profileFence'){productOpen='profileFence';catalogOpen=false;render();return}
     if(action==='frames'){productOpen='frames';catalogOpen=false;render();return}
     if(action==='sliding'){productOpen=true;catalogOpen=false;render();return}
-    if(action==='artGates'){productOpen='artGates';catalogOpen=false;render();return}
+    if(action==='artGates'||action==='artFrames'){productOpen=action;catalogOpen=false;render();return}
     if(action==='pickets'){productOpen='pickets';catalogOpen=false;render();return}
     if(action==='canopy'){productOpen='canopy';catalogOpen=false;render();return}
 

@@ -606,6 +606,7 @@ function kd_surveyor_estimate_readonly_data(array $body, array $catalog, mixed $
         $row=['id'=>$id,'kind'=>$kind,'status'=>'unavailable','reason'=>'pricing_not_connected','quote'=>null];
         if ($kind!=='artGates') {$rows[]=$row;continue;}
         $draft=$item['draft'];
+        if (array_key_exists('forgedFrame',$draft)) {$row['reason']='configuration_not_priced';$rows[]=$row;continue;}
         if (!is_array($draft['dimensions']??null)||!is_array($draft['options']??null)) throw new InvalidArgumentException('Некорректные размеры или комплектация');
         $request=['article'=>$draft['article']??null];
         foreach (['gateWidthMm','gateHeightMm','wicketWidthMm','wicketHeightMm'] as $key)$request[$key]=$draft['dimensions'][$key]??null;

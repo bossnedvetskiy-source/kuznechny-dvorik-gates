@@ -3,7 +3,7 @@ import {requestEstimate} from './v2-estimate-quote.js';
 import {basketLine,readBasket} from './v2-basket.js';
 import {PRODUCT_TYPES,SLIDING_ROLLBACK_LABELS} from './v2-product-editor.js';
 import {SERIAL_PURPOSE_LABELS,swingFramePlan} from './v2-swing-frame.js';
-import {ART_GATE_CATALOG} from './v2-art-gates.js';
+import {ART_GATE_CATALOG,FORGED_FRAME_LABEL,FORGED_PRODUCT_LABELS,FORGED_HARDWARE_LABELS,FORGED_MODE_LABELS} from './v2-art-gates.js';
 // Internal preparation only. Contract approval and release are NOT implemented here.
 const yn=v=>v?'Да':'Нет';
 const scope=v=>v==='included'?'С монтажом':v==='excluded'?'Без монтажа':'Уточнить';
@@ -21,7 +21,7 @@ const fillNames={none:'Без заполнения',sheet:'Профнастил'
 const fill=v=>fillNames[v]||v;
 function specs(kind,d){
  switch(kind){
- case 'artGates':return [['Артикул',d.article],['Ворота',size(d.dimensions.gateWidthMm,d.dimensions.gateHeightMm)],['Калитка',size(d.dimensions.wicketWidthMm,d.dimensions.wicketHeightMm)],['Новые усиленные столбы',yn(d.options.posts)],['Монтаж',yn(d.options.installation)]];
+ case 'artGates':if(d.forgedFrame){const f=d.forgedFrame;return [['Артикул',d.article],['Изделие',FORGED_PRODUCT_LABELS[f.product]],...(f.product!=='wicket'?[['Ворота',size(d.dimensions.gateWidthMm,d.dimensions.gateHeightMm)]]:[]),...(f.product!=='gate'?[['Калитка',size(d.dimensions.wicketWidthMm,d.dimensions.wicketHeightMm)]]:[]),['Покраска',yn(f.paint)],['Заполнение',d.fill==='sheet'?'Профнастил':'Без заполнения'],...Object.entries(f.hardware).map(([k,v])=>[FORGED_HARDWARE_LABELS[k],FORGED_MODE_LABELS[v]]),['Новые усиленные столбы',yn(d.options.posts)],['Монтаж',yn(d.options.installation)]]}return [['Артикул',d.article],['Ворота',size(d.dimensions.gateWidthMm,d.dimensions.gateHeightMm)],['Калитка',size(d.dimensions.wicketWidthMm,d.dimensions.wicketHeightMm)],['Новые усиленные столбы',yn(d.options.posts)],['Монтаж',yn(d.options.installation)]];
  case 'artFences':return [['Модель',d.article||'Не выбрана'],['Секции',d.count+' × '+size(d.sectionWidthMm,d.heightMm)],['Заполнение',d.fill==='sheet'?'Профнастил':'Открытая ковка'],['Опоры',({existing:'Готовые',new:'Новые',mixed:'Смешанные'})[d.supportMode]],...(d.supportMode!=='existing'?[['Сечение новых опор',d.postSizeMm+' × '+d.postSizeMm+' мм']]:[]),...(d.supportMode==='mixed'?[['Новые опоры (ввод)',String(d.manualNewPosts)]]:[]),['Покраска',yn(d.paint)],['Монтаж',yn(d.install)]];
  case 'frames':{
   const built=d.wicketType==='builtIn';
@@ -42,7 +42,7 @@ export function prepareProposal(items){
  const lines=rows.map(row=>{
   const q=basketLine(row.kind,row.draft);
   const imageName=row.kind==='artGates'?ART_GATE_CATALOG.find(r=>r.article===q.draft.article)?.images[0]||null:null;
-  return {id:row.id,kind:row.kind,title:PRODUCT_TYPES.find(p=>p.id===row.kind).label,summary:q.summary,details:specs(row.kind,q.draft),imageName,priceRub:null,warning:q.warning};
+  return {id:row.id,kind:row.kind,title:q.draft.forgedFrame?FORGED_FRAME_LABEL:PRODUCT_TYPES.find(p=>p.id===row.kind).label,summary:q.summary,details:specs(row.kind,q.draft),imageName,priceRub:null,warning:q.warning};
  });
  return {version:1,status:'internalDraft',lines,totalRub:null,canIssue:false,canReleaseProduction:false,checks:['Подтвердить цену каждого изделия по действующим тарифам','Уточнить цвет, покрытие и направление открывания, где применимо','Проверить общие опоры, монтаж и доставку','Согласовать размеры и комплектацию с клиентом','Заключить договор и зафиксировать его версию перед выпуском ТЗ']};
 }

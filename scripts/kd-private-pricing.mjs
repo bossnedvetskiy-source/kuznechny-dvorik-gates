@@ -1,7 +1,7 @@
 // Private-runtime preparation only. Not a deployed endpoint, not auth.
 // The caller is responsible for authorization, approved tariff storage and revision lookup.
 // This module contains no real rates and must not receive them in a browser.
-import {ART_GATE_CATALOG} from '../surveyor-app/v2-art-gates.js';
+import {ART_GATE_CATALOG,normalizeForgedHardware} from '../surveyor-app/v2-art-gates.js';
 import {purchaseScenarioCost} from '../surveyor-app/v2-scenario-pricing.js';
 import {packStock} from '../surveyor-app/simple-gate-engine.js';
 import {swingFramePlan} from '../surveyor-app/v2-swing-frame.js';
@@ -48,18 +48,6 @@ export function calculatePrivatePickets(draft,bundle){
 
 // Standard forged hardware policy from transfer v1. Only quantitative and
 // operation rules; actual rates are always looked up in the same private book.
-function normalizeForgedHardware(product,selection={}){
- const keys=['gateHinges','wicketHinges','lock','closures'];
- if(!selection||typeof selection!=='object'||Array.isArray(selection)||Object.keys(selection).some(k=>!keys.includes(k)))throw Error('Неизвестная опция фурнитуры');
- const out={};
- for(const k of keys){
-  const mode=Object.hasOwn(selection,k)?selection[k]:'none';
-  if(!['none','loose','installed'].includes(mode))throw Error('Некорректный режим фурнитуры');
-  if(mode!=='none'&&(product==='gate'&&['wicketHinges','lock'].includes(k)||product==='wicket'&&['gateHinges','closures'].includes(k)))throw Error('Фурнитура не подходит изделию');
-  out[k]=mode;
- }
- return out;
-}
 function forgedHardwareParts(selection,quantity){
  const materials=[],operations=[];
  const rules=[

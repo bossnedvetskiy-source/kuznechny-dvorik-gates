@@ -438,7 +438,7 @@ test('phone home and catalogue avoid roadmap clutter and label unfinished module
   await expect(page.locator('#screenTitle')).toHaveText('Каталог изделий');
   await expect(home.locator('h3')).toHaveCount(0);
   await expect(home.locator('[data-v2-action="frames"]')).toContainText('Распашные');
-  await expect(home.locator('.kd-v2-catalog-grid button')).toHaveCount(7);
+  await expect(home.locator('.kd-v2-catalog-grid button')).toHaveCount(8);
   await expect(home.locator('[data-v2-action="catalogBack"]')).toHaveText('← Назад');
 });
 
@@ -1380,7 +1380,7 @@ test('compact redesign keeps dimensions accessible and technical data collapsed 
   await page.setViewportSize({width,height:844});
   await page.locator('.kd-v2-nav[data-screen="v2Home"]').click();
   await home.locator('[data-v2-action="catalog"]').click();
-  await expect(home.locator('.kd-v2-catalog-grid button')).toHaveCount(7);
+  await expect(home.locator('.kd-v2-catalog-grid button')).toHaveCount(8);
   await home.locator('[data-v2-action="frames"]').click();
   await expect(home.locator('[data-swing-advanced]')).not.toHaveAttribute('open','');
   await expect(home.locator('[data-swing-field="gateWidthMm"]')).toBeVisible();
@@ -1424,7 +1424,7 @@ test('approved workspace tokens, task-first home and seven product entries',asyn
   await expect(primary).toHaveCSS('background-color','rgb(36, 84, 174)');
   await expect(primary).toHaveCSS('color','rgb(255, 255, 255)');
   await home.locator('[data-v2-action="quick"]').click();
-  await expect(home.locator('.kd-v2-catalog-grid button')).toHaveCount(7);
+  await expect(home.locator('.kd-v2-catalog-grid button')).toHaveCount(8);
   await home.locator('[data-v2-action="frames"]').click();
   const field=home.locator('.kd-product-editor input[type=number]:visible').first();
   await expect(field).toHaveCSS('height','48px');
@@ -1441,7 +1441,7 @@ test('new object entry starts with product, creates no empty survey and resumes 
   });
   const before=await count();
   await home.locator('.kd-v2-start [data-v2-action="measure"]').click();
-  await expect(home.locator('.kd-v2-catalog-grid button')).toHaveCount(7);
+  await expect(home.locator('.kd-v2-catalog-grid button')).toHaveCount(8);
   await expect(page.locator('#surveyDialog')).not.toBeVisible();
   expect(await count()).toBe(before);
   await home.locator('[data-v2-action="catalogBack"]').click();
@@ -1583,7 +1583,7 @@ test('system Back navigates within v2 and preserves new input, basket and sessio
  await home.locator('[data-v2-action="quick"]').click();
  await home.locator('[data-v2-action="frames"]').click();
  await home.locator('[data-swing-field="gateWidthMm"]').fill('3.65');
- await back();await expect(home.locator('.kd-v2-catalog-grid button')).toHaveCount(7);
+ await back();await expect(home.locator('.kd-v2-catalog-grid button')).toHaveCount(8);
  await home.locator('[data-v2-action="frames"]').click();
  await expect(home.locator('[data-swing-field="gateWidthMm"]')).toHaveValue('3.65');
  await home.locator('[data-basket-add]').click();await expect(home.locator('[data-basket-line]')).toHaveCount(1);
@@ -4276,4 +4276,43 @@ test('dot F07: bare welding accrual reaches finance once, including recovery of 
   await role.selectOption('installer');await expect(personal).toContainText('не включаются в финансовый архив');
   await role.selectOption('owner');await expect(personal).toHaveCount(0);
  }finally{await context.setOffline(false)}
+});
+
+
+test('forged frame preset reuses catalogue, retains hardware and product after reload, and never gets finished gate price',async({page})=>{
+ await login(page,'zamer');const home=page.locator('#v2HomeScreen');
+ await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="artFrames"]').click();
+ await expect(home.locator('[data-art-article]')).toHaveCount(38);
+ await expect(home.locator('[data-art-article="Арт.6"]')).not.toContainText('56 600');
+ await home.locator('[data-art-article="Арт.6"]').click();
+ await expect(home.locator('[data-art-fill]')).toHaveValue('open');
+ await expect(home.locator('[data-art-calculate]')).toBeDisabled();
+ await home.locator('[data-forged-product]').selectOption('wicket');
+ await expect(home.locator('[data-art-field="gateWidthMm"]')).toHaveCount(0);
+ await home.locator('summary').filter({hasText:'Дополнительная комплектация'}).click();
+ await home.locator('[data-forged-hardware="wicketHinges"]').selectOption('installed');
+ await home.locator('[data-forged-hardware="lock"]').selectOption('loose');
+ await home.locator('[data-forged-paint]').check();
+ await home.locator('[data-basket-add]').click();
+ await expect(home.locator('[data-basket-line]')).toContainText('Каркасы кованых ворот');
+ await expect(home.locator('[data-basket-line]')).toContainText('Только калитка');
+ await page.reload();await expect(home).toBeVisible({timeout:20000});
+ await home.locator('[data-v2-action="basket"]').click();
+ await home.locator('[data-basket-edit]').click();
+ await expect(home.locator('[data-forged-product]')).toHaveValue('wicket');
+ await expect(home.locator('[data-forged-hardware="wicketHinges"]')).toHaveValue('installed');
+ await expect(home.locator('[data-forged-hardware="lock"]')).toHaveValue('loose');
+ await expect(home.locator('[data-forged-paint]')).toBeChecked();
+ const check=await page.evaluate(async()=>{
+  const {normalizeBasketDraft,recoveryDraft}=await import('./v2-basket-input.js');
+  const {prepareProposal}=await import('./v2-proposal-preparation.js');
+  const {requestEstimate}=await import('./v2-estimate-quote.js');
+  const {artGateDimensionModel}=await import('./v2-art-dimensions.js');
+  const d=normalizeBasketDraft('artGates',{article:'Арт.6',fill:'open',forgedFrame:{version:1,product:'wicket',paint:false,hardware:{lock:'loose'}}});
+  const items=[{id:'forged',kind:'artGates',draft:d}];
+  let calls=0;const q=await requestEstimate(items,()=>{calls++;throw Error('Legacy provider called')});
+  const p=prepareProposal(items);return {calls,unavailable:q.unavailableCount,price:q.lines[0].priceRub,issue:p.canIssue,title:p.lines[0].title,details:p.lines[0].details,shape:artGateDimensionModel(d).envelopes.map(x=>x.kind),recovered:recoveryDraft('artGates',d).forgedFrame,old:normalizeBasketDraft('artGates',{article:'Арт.6'})};
+ });
+ expect(check.calls).toBe(0);expect(check.unavailable).toBe(1);expect(check.price).toBeNull();expect(check.issue).toBe(false);
+ expect(check.title).toBe('Каркасы кованых ворот');expect(check.details).toContainEqual(['Замок','Отдельно']);expect(check.shape).toEqual(['wicket']);expect(check.recovered.hardware.lock).toBe('loose');expect(check.old).not.toHaveProperty('forgedFrame');
 });

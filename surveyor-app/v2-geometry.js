@@ -83,7 +83,7 @@ function attachGeometryEdits(content,source,onEdit){
   el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();onEdit(t)}});
  }
  let defaultKey=Object.keys(fields)[0];
- if(kind==='frames'&&draft.product==='wicket')defaultKey='wicket';
+ if(kind==='frames'&&draft.product==='wicket'||kind==='artGates'&&draft.forgedFrame?.product==='wicket')defaultKey='wicket';
  const edit=button(defaultKey,active,'Изменить размеры');edit.dataset.geometryEdit=id;edit.style.cssText='min-height:44px;width:100%;margin:8px 0';content.prepend(edit);
  if(kind==='frames'){
   for(const fig of content.querySelectorAll('[data-swing-dimension-leaf],[data-swing-envelope-leaf]')){
