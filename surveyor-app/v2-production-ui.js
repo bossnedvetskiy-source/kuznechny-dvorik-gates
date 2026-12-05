@@ -193,3 +193,102 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
  }
  dialog.addEventListener('close',()=>{++epoch;dialog.remove()},{once:true});load();
 }
+
+
+// Personal server queue: the caller must supply an authenticated, isolated
+// device session and destroy this view on logout. Never mount in the legacy
+// surveyor shell or use the training role selector as authentication.
+// The server is authoritative for prerequisites, acceptance and money.
+export function mountPersonalProductionQueue(root,{store,actor,isActive,online=()=>navigator.onLine,confirmDiscard=()=>false}){
+ const staff=['welder','master','painter','sheather','contractor'];
+ if(!staff.includes(actor?.role)||typeof actor.id!=='string'||typeof isActive!=='function'||!isActive())throw Error('Персональный кабинет недоступен');
+ const add=(parent,tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;parent.append(e);return e};
+ const button=(parent,label,fn,primary=false)=>{const e=add(parent,'button',label);e.type='button';e.className='kd-v2-action'+(primary?' primary':'');e.onclick=fn;return e};
+ const money=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n/100);
+ let closed=false,busy=false,view=null;
+ const allowed=()=>!closed&&root.isConnected&&isActive();
+ root.replaceChildren();
+ const section=add(root,'section');section.className='kd-v2-sales';section.dataset.personalProductionQueue='';
+ add(section,'h2','Мои задания');
+ add(section,'small',roles[actor.role]);
+ const syncButton=button(section,'Обновить',()=>update(true));
+ const status=add(section,'p');status.setAttribute('role','status');
+ const body=add(section,'div');
+ const destroy=()=>{closed=true;section.remove()};
+ function render(){
+  if(!allowed()){destroy();return}
+  body.replaceChildren();
+  syncButton.textContent=view?.pendingCount?'Синхронизировать · '+view.pendingCount:'Обновить';
+  if(!view||view.locked){
+   add(body,'p','Подтвердите личность онлайн, чтобы открыть задания.');
+   if(view?.pendingCount)add(body,'p','Сохранено действий к отправке: '+view.pendingCount);
+   return;
+  }
+  if(view.pendingCount)add(body,'p','Сохранено на телефоне. Ожидают подтверждения сервера: '+view.pendingCount).className='kd-v2-note';
+  if(view.conflict){
+   const c=add(body,'section');c.className='kd-v2-card';
+   add(c,'p','Действие не подтверждено. Требуется сверка с руководителем.');
+   add(c,'small','Задание: '+view.conflict.taskId+'. Остальные данные сохранены.');
+   button(c,'Отменить неподтверждённые действия',async()=>{
+    if(!allowed()||busy)return;
+    const requestId=view.conflict.requestId;
+    if(!await confirmDiscard(view.conflict)||!allowed()||busy)return;
+    await perform(()=>store.discardConflict(requestId),false);
+   });
+  }
+  // Defence in depth, not an authorization boundary. Never render a foreign
+  // row even if a future adapter accidentally passes it to this view.
+  const permitted={welder:'fabrication',master:'fabrication',painter:'painting',sheather:'sheathing',contractor:'installation'};
+  const rows=view.tasks.filter(t=>t.assigneeId===actor.id&&t.operation===permitted[actor.role]);
+  const activeRows=rows.filter(t=>t.active&&t.status!=='accepted');
+  const history=rows.filter(t=>t.status==='accepted');
+  const historySection=add(body,'details');
+  add(historySection,'summary',actor.role==='contractor'?'Начисления за монтаж · '+history.length:'Мои начисления · '+history.length);
+  add(historySection,'small','Только подтверждённые наряды в доступной очереди. Не ведомость выплат и не общий остаток.');
+  for(const t of history){
+   const line=add(historySection,'section');line.className='kd-v2-card';
+   add(line,'b',t.orderNumber+' · '+t.title);
+   const value=t.accrual?.amountKop;
+   add(line,'p',Number.isSafeInteger(value)&&value>=0?money(value):'Ожидает расценки').dataset.personalConfirmedAccrual=t.id;
+  }
+  if(!activeRows.length)add(body,'p','Нет активных назначенных заданий.');
+  for(const t of activeRows){
+   const c=add(body,'section');c.className='kd-v2-card';c.dataset.personalTask=t.id;
+   add(c,'small',t.orderNumber);
+   add(c,'h3',t.title);
+   add(c,'p',states[t.status]||'Уточнить статус');
+   if(t.pendingCount)add(c,'p','На телефоне: '+(states[t.localStatus]||'Уточнить')+' · не подтверждено');
+   add(c,'p',t.dueDate?'Срок: '+t.dueDate:'Срок не назначен');
+   if(t.lastReason)add(c,'p','Причина: '+t.lastReason);
+   add(c,'small','Чертёж: ревизия '+t.drawingRevision+'. Файл ещё не подключён.');
+   if(t.hasConflict||view.conflict||t.pendingCount&&t.localRevision!==t.revision+t.pendingCount)continue;
+   const nextAction={assigned:'start',working:'complete',blocked:'resume'}[t.localStatus];
+   if(nextAction)button(c,actions[nextAction],()=>perform(()=>store.enqueue(t.id,nextAction)),true).dataset.personalAction=nextAction;
+   if(t.localStatus==='working'){
+    const details=add(c,'details');add(details,'summary','Остановить работу');
+    const label=add(details,'label');label.className='field';add(label,'span','Причина');
+    const reason=add(label,'input');reason.maxLength=250;
+    button(details,'Остановить',()=>perform(()=>store.enqueue(t.id,'block',{reason:reason.value}))).dataset.personalAction='block';
+   }
+  }
+ }
+ async function perform(fn,send=true){
+  if(!allowed()||busy)return;
+  busy=true;syncButton.disabled=true;const controls=[...body.querySelectorAll('button,input')];controls.forEach(e=>e.disabled=true);
+  status.textContent='Сохранение…';
+  try{
+   view=await fn();if(!allowed())return;
+   if(send&&online())view=await store.flush();
+   if(!allowed())return;
+   status.textContent=view.conflict?'Требуется сверка':view.pendingCount?'Действия сохранены на телефоне':'Данные обновлены';
+  }catch(e){
+   if(!allowed())return;
+   try{view=await store.load()}catch{view=null}
+   if(!allowed())return;
+   status.textContent=e?.network?'Нет связи с сервером. Проверьте очередь.':(e?.message||'Не удалось выполнить действие');
+  }finally{busy=false;if(allowed()){syncButton.disabled=false;render()}else destroy()}
+ }
+ const update=(send)=>perform(()=>send&&online()?store.flush():store.load(),false);
+ void update(true);
+ return {refresh:()=>update(true),destroy};
+}

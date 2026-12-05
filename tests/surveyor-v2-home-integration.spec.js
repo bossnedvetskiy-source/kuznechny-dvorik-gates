@@ -4637,3 +4637,40 @@ test('legacy shell refuses production accounts on restore and local sign-in',asy
  await expect(page.locator('#mainView')).toBeVisible({timeout:20000});
  await expect(page.locator('#ownerScreen')).toBeVisible();
 });
+
+test('personal production queue presents own tasks and only confirmed accruals',async({page})=>{
+ await login(page,'admin');
+ await page.evaluate(async()=>{
+  const {mountPersonalProductionQueue}=await import('./v2-production-ui.js');
+  const actor={id:'surveyor:71',role:'welder'};
+  const root=document.createElement('div');root.id='personal-production-test';root.style.cssText='position:fixed;inset:0;background:white;z-index:99999;overflow:auto;color:black';document.body.append(root);
+  const own={id:'task-own',assigneeId:actor.id,operation:'fabrication',active:true,orderNumber:'SYN-001',title:'Свой каркас',status:'assigned',localStatus:'assigned',revision:1,localRevision:1,pendingCount:0,dueDate:null,lastReason:null,drawingRevision:'synthetic-1',accrual:null};
+  const accepted={...own,id:'task-accepted',title:'Принятый каркас',status:'accepted',localStatus:'accepted',accrual:{amountKop:12300}};
+  const unknown={...accepted,id:'task-unknown',title:'Без расценки',accrual:{amountKop:null}};
+  let state={tasks:[own,accepted,unknown,{...own,id:'task-foreign',assigneeId:'surveyor:72',title:'ЧУЖОЕ ЗАДАНИЕ'}],pendingCount:0,locked:false,conflict:null};
+  let active=true;
+  const store={load:async()=>structuredClone(state),flush:async()=>structuredClone(state),enqueue:async(id,action)=>{
+   if(id!==own.id||action!=='start')throw Error('Unexpected test command');
+   state.tasks[0]={...own,localStatus:'working',localRevision:2,pendingCount:1};
+   state.pendingCount=1;return structuredClone(state);
+  }};
+  const view=mountPersonalProductionQueue(root,{store,actor,isActive:()=>active,online:()=>false});
+  window.__personalProductionTest={lock:async()=>{state={tasks:[],locked:true,pendingCount:1,conflict:null};await view.refresh()},logout:()=>{active=false;view.destroy()}};
+ });
+ const root=page.locator('#personal-production-test');
+ await expect(root.getByRole('heading',{name:'Мои задания'})).toBeVisible();
+ await expect(root.locator('[data-personal-task]')).toHaveCount(1);
+ await expect(root).not.toContainText('ЧУЖОЕ ЗАДАНИЕ');
+ await root.locator('summary').first().click();
+ await expect(root.locator('[data-personal-confirmed-accrual="task-accepted"]')).toContainText('123');
+ await expect(root.locator('[data-personal-confirmed-accrual="task-unknown"]')).toHaveText('Ожидает расценки');
+ await root.locator('[data-personal-action="start"]').click();
+ await expect(root.locator('[data-personal-task="task-own"]')).toContainText('На телефоне: В работе · не подтверждено');
+ await expect(root.locator('[data-personal-confirmed-accrual]')).toHaveCount(2);
+ await page.evaluate(()=>window.__personalProductionTest.lock());
+ await expect(root).toContainText('Подтвердите личность онлайн');
+ await expect(root.locator('[data-personal-task]')).toHaveCount(0);
+ await expect(root.locator('[data-personal-confirmed-accrual]')).toHaveCount(0);
+ await page.evaluate(()=>window.__personalProductionTest.logout());
+ await expect(root.locator('[data-personal-production-queue]')).toHaveCount(0);
+});
