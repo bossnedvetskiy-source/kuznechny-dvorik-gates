@@ -4302,8 +4302,14 @@ test('forged frame preset reuses catalogue, retains hardware and product after r
  await home.locator('[data-basket-add]').click();
  await expect(home.locator('[data-basket-line]')).toContainText('Каркасы кованых ворот');
  await expect(home.locator('[data-basket-line]')).toContainText('Только калитка');
+ const warning=home.locator('[data-basket-storage-status]');
+ await expect(warning).toBeHidden();
+ const storedBefore=await page.evaluate(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>k.startsWith('kd-v2-basket-recovery-v2:')))));
+ expect(storedBefore.items).toHaveLength(1);
+ expect(storedBefore.items[0].draft.forgedFrame).toMatchObject({product:'wicket',paint:true,hardware:{wicketHinges:'installed',lock:'loose'}});
  await page.reload();await expect(home).toBeVisible({timeout:20000});
  await home.locator('[data-v2-action="basket"]').click();
+ await expect(warning).toBeHidden();
  await home.locator('[data-basket-edit]').click();
  await expect(home.locator('[data-forged-product]')).toHaveValue('wicket');
  await expect(home.locator('[data-forged-hardware="wicketHinges"]')).toHaveValue('installed');
@@ -4321,4 +4327,18 @@ test('forged frame preset reuses catalogue, retains hardware and product after r
  });
  expect(check.calls).toBe(0);expect(check.unavailable).toBe(1);expect(check.price).toBeNull();expect(check.issue).toBe(false);
  expect(check.title).toBe('Каркасы кованых ворот');expect(check.details).toContainEqual(['Замок','Отдельно']);expect(check.shape).toEqual(['wicket']);expect(check.recovered.hardware.lock).toBe('loose');expect(check.old).not.toHaveProperty('forgedFrame');
+ // QA-AF-01: an external write (simulated second tab) must not be overwritten.
+ const external=await page.evaluate(()=>{
+  const key=Object.keys(localStorage).find(k=>k.startsWith('kd-v2-basket-recovery-v2:'));
+  const value=JSON.parse(localStorage.getItem(key));
+  value.edit=null;value.clientId='qa-external-write';
+  const raw=JSON.stringify(value);localStorage.setItem(key,raw);return {key,raw};
+ });
+ await home.locator('[data-basket-add]').click();
+ await expect(warning).toBeVisible();
+ expect(await page.evaluate(key=>localStorage.getItem(key),external.key)).toBe(external.raw);
+ await page.reload();await expect(home).toBeVisible({timeout:20000});
+ await home.locator('[data-v2-action="basket"]').click();
+ await expect(warning).toBeHidden();
+ await expect(home.locator('[data-basket-line]')).toHaveCount(1);
 });
