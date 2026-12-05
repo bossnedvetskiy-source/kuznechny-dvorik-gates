@@ -3,15 +3,8 @@ import {economicsConfigurationKey} from './v2-economics.js';
 // No persistence, no real tariff values, no access-control claim.
 // Scenario convention: round each line to nearest kopeck, halves up.
 // Only known purchase quantities in pieces or exact millimetre-resolution metres.
-export function purchaseScenarioCost(material,rateKop){
- if(!material||material.referenceOnly||material.buy===null||!['шт.','м'].includes(material.unit)||!Number.isFinite(material.buy)||material.buy<0)return null;
- const factor=material.unit==='м'?1000:1,scaled=Math.round(material.buy*factor);
- if(!Number.isSafeInteger(scaled)||Math.abs(material.buy*factor-scaled)>1e-7)return null;
- if(rateKop===null)return null;
- if(!Number.isSafeInteger(rateKop)||rateKop<0)throw Error('Некорректная ставка');
- const den=BigInt(factor),result=(BigInt(scaled)*BigInt(rateKop)+den/2n)/den;
- if(result>BigInt(Number.MAX_SAFE_INTEGER))throw Error('Сумма слишком велика');return Number(result);
-}
+import {purchaseScenarioCost} from './v2-scenario-pricing.js';
+export {purchaseScenarioCost};
 
 const validRevision=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(v);
 // Positional keys are not catalogue identifiers. Invalidate rates if the derived

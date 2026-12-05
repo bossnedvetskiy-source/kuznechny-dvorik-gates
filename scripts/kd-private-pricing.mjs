@@ -2,7 +2,7 @@
 // The caller is responsible for authorization, approved tariff storage and revision lookup.
 // This module contains no real rates and must not receive them in a browser.
 import {ART_GATE_CATALOG} from '../surveyor-app/v2-art-gates.js';
-import {purchaseScenarioCost} from '../surveyor-app/v2-scenario-tariffs.js';
+import {purchaseScenarioCost} from '../surveyor-app/v2-scenario-pricing.js';
 import {packStock} from '../surveyor-app/simple-gate-engine.js';
 import {swingFramePlan} from '../surveyor-app/v2-swing-frame.js';
 import {makeSwingQuote} from '../surveyor-app/simple-gate-quote.js';

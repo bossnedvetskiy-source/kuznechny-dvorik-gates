@@ -21,3 +21,14 @@ export function priceScenario(costKop,markupBp,discountBp,roundingKop){
  if(price>BigInt(Number.MAX_SAFE_INTEGER))throw Error('Сумма слишком велика');
  const priceKop=Number(price);return {beforeDiscountKop,afterDiscountKop,priceKop,resultKop:priceKop-costKop,canIssue:false};
 }
+
+// Shared purchase-line arithmetic, independent of browser and basket modules.
+export function purchaseScenarioCost(material,rateKop){
+ if(!material||material.referenceOnly||material.buy===null||!['шт.','м'].includes(material.unit)||!Number.isFinite(material.buy)||material.buy<0)return null;
+ const factor=material.unit==='м'?1000:1,scaled=Math.round(material.buy*factor);
+ if(!Number.isSafeInteger(scaled)||Math.abs(material.buy*factor-scaled)>1e-7)return null;
+ if(rateKop===null)return null;
+ if(!Number.isSafeInteger(rateKop)||rateKop<0)throw Error('Некорректная ставка');
+ const den=BigInt(factor),result=(BigInt(scaled)*BigInt(rateKop)+den/2n)/den;
+ if(result>BigInt(Number.MAX_SAFE_INTEGER))throw Error('Сумма слишком велика');return Number(result);
+}
