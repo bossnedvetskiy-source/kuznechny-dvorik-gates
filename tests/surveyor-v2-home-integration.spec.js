@@ -4525,3 +4525,73 @@ test('reviewed forged sheet layout reuses preliminary procurement and rejects ch
  expect(q.old.rows).toHaveLength(1);expect(q.old.rows[0].quantity).toBeNull();expect(q.old.rows[0].needsDetails).toBe(true);
  expect(q.rejected).toEqual(Array(9).fill(true));expect(q.unchanged).toBe(true);
 });
+
+
+test('server production adapter preserves pending work across offline reopen, idempotent retry and conflict',async({page,context})=>{
+ await login(page,'admin');
+ // The public preview has no API. Exercise the actual IndexedDB adapter
+ // against a deterministic transport here; SQL/HTTP are tested separately.
+ const result=await page.evaluate(async()=>{
+  const {createProductionSyncStore}=await import('./v2-production-sync.js');
+  const dbName='kd-production-sync-'+crypto.randomUUID();
+  const open=()=>new Promise((resolve,reject)=>{const q=indexedDB.open(dbName,1);q.onupgradeneeded=()=>q.result.createObjectStore('meta',{keyPath:'key'});q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});
+  const actor={id:'surveyor:71',role:'welder'},other={id:'surveyor:72',role:'welder'},owner={id:'admin:1',role:'owner'};
+  let t=Date.parse('2026-12-05T05:30:00Z'),active=true,principal=actor,offline=false,lost=false,conflict=false,revoked=false,requests=[];
+  const base={id:'task-1',orderId:'order-1',orderNumber:'SYN-001',configurationRevision:2,contractRevision:1,itemId:'item-1',operation:'fabrication',title:'Synthetic frame',drawingRevision:'draw-1',revision:1,status:'assigned',active:true,dueDate:null,assigneeId:actor.id,lastReason:null,acceptedAt:null,accrual:null};
+  let server=structuredClone(base),events=new Map(),posts=0;
+  const fail=(status)=>{throw Object.assign(Error('Synthetic transport'),{status})};
+  const request=async(path,options)=>{
+   if(offline)throw Object.assign(Error('Offline'),{network:true});
+   if(revoked)fail(401);
+   if(path==='/me')return {user:principal};
+   if(options.method==='GET')return {tasks:principal.role==='owner'||server.assigneeId===principal.id?[structuredClone(server)]:[],canReleaseProduction:false};
+   const c=JSON.parse(options.body);requests.push(c.requestId);posts++;
+   if(conflict)fail(409);
+   if(events.has(c.requestId))return {task:structuredClone(server),appliedRevision:events.get(c.requestId),replayed:true};
+   if(c.expectedRevision!==server.revision)fail(409);
+   server={...server,revision:server.revision+1,status:{start:'working',complete:'completed',accept:'accepted'}[c.action]};
+   if(c.action==='accept'){server.acceptedAt='2026-12-05 05:30:00.000000';server.accrual={costGroup:'wages',amountKop:null,tariffRevision:null,status:'awaitingRate'}}
+   events.set(c.requestId,server.revision);
+   if(lost){lost=false;throw Object.assign(Error('Response lost'),{network:true})}
+   return {task:structuredClone(server),appliedRevision:server.revision,replayed:false};
+  };
+  let db=await open(),make=a=>createProductionSyncStore(db,a,{isActive:()=>active,request,clock:()=>t}),store=make(actor);
+  const initial=await store.refresh();offline=true;
+  const started=await store.enqueue('task-1','start'),completed=await store.enqueue('task-1','complete');
+  let selfAccept=false;try{await store.enqueue('task-1','accept')}catch{selfAccept=true}
+  db.close();db=await open();store=make(actor);
+  t+=6*86400000;const reopened=await store.load();
+  const isolated=await make(other).load();
+  t+=2*86400000;const expired=await store.load();
+  offline=false;lost=true;const partial=await store.flush();
+  const final=await store.flush();const repeated=requests[0]===requests[1];
+  principal=owner;const supervisor=make(owner);await supervisor.refresh();
+  const pendingAccept=await supervisor.enqueue('task-1','accept');
+  conflict=true;const blocked=await supervisor.flush();
+  const retained=await supervisor.load();
+  conflict=false;await supervisor.refresh();
+  await supervisor.discardConflict(blocked.conflict.requestId);
+  await supervisor.enqueue('task-1','accept');
+  const accepted=await supervisor.flush();
+  principal=actor;await store.refresh();revoked=true;
+  let denied=false;try{await store.refresh()}catch{denied=true}
+  const locked=await store.load();
+  active=false;let logout=false;try{await store.load()}catch{logout=true}
+  db.close();
+  return {initial,started,completed,selfAccept,reopened,isolated,expired,partial,final,repeated,posts,eventCount:events.size,pendingAccept,blocked,retained,accepted,denied,locked,logout};
+ });
+ expect(result.initial.tasks[0]).toMatchObject({status:'assigned',revision:1,pendingCount:0});
+ expect(result.started.tasks[0]).toMatchObject({status:'assigned',localStatus:'working',revision:1,localRevision:2});
+ expect(result.completed.tasks[0]).toMatchObject({status:'assigned',localStatus:'completed',accrual:null,pendingCount:2});
+ expect(result.selfAccept).toBe(true);
+ expect(result.reopened.pendingCount).toBe(2);expect(result.reopened.tasks[0].localStatus).toBe('completed');
+ expect(result.isolated).toMatchObject({locked:true,tasks:[],pendingCount:0});
+ expect(result.expired).toMatchObject({locked:true,tasks:[],pendingCount:2});
+ expect(result.partial.pendingCount).toBe(2);
+ expect(result.final).toMatchObject({pendingCount:0,tasks:[{status:'completed',revision:3,accrual:null}]});
+ expect(result.repeated).toBe(true);
+ expect(result.pendingAccept.tasks[0]).toMatchObject({status:'completed',localStatus:'accepted',accrual:null});
+ expect(result.blocked.conflict.status).toBe(409);expect(result.retained.pendingCount).toBe(1);
+ expect(result.accepted.tasks[0]).toMatchObject({status:'accepted',revision:4,accrual:{amountKop:null,status:'awaitingRate'}});
+ expect(result.eventCount).toBe(3);expect(result.denied).toBe(true);expect(result.locked.tasks).toEqual([]);expect(result.logout).toBe(true);
+});

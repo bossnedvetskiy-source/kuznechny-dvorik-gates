@@ -1,0 +1,174 @@
+// Production server adapter. Not the training store. Do not mount until a
+// separate authenticated origin and account-bound transport are available.
+// A pending transition is NOT an accepted task, an accrual or a payment.
+const roles=['owner','welder','master','painter','sheather','contractor'];
+const ops={fabrication:['welder','master'],painting:['painter'],sheathing:['sheather'],installation:['contractor']};
+const states=['waiting','assigned','working','completed','accepted','blocked'];
+const actions={assign:['waiting','assigned'],start:['assigned'],complete:['working'],accept:['completed'],return:['completed'],block:['working'],resume:['blocked']};
+const next={assign:'assigned',start:'working',complete:'completed',accept:'accepted',return:'assigned',block:'blocked',resume:'working'};
+const ownerOnly=['assign','accept','return'];
+const leaseMs=7*24*60*60*1000;
+const id=x=>typeof x==='string'&&/^[A-Za-z0-9:_-]{1,80}$/.test(x);
+const staffId=x=>typeof x==='string'&&/^surveyor:[1-9]\d{0,9}$/.test(x);
+const rev=x=>Number.isSafeInteger(x)&&x>=0&&x<=2147483647;
+const date=x=>x===null||typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x+'T00:00:00Z'))&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x;
+const err=message=>Error(message);
+const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
+const network=e=>e?.network===true||e?.offline===true;
+function cleanTask(raw,actor){
+ const keys=['id','orderId','orderNumber','configurationRevision','contractRevision','itemId','operation','title','drawingRevision','revision','status','active','dueDate','assigneeId','lastReason','acceptedAt','accrual'];
+ if(!exact(raw,keys)||!id(raw.id)||!id(raw.orderId)||!id(raw.itemId)||!id(raw.drawingRevision)||!rev(raw.revision)||!rev(raw.configurationRevision)||!raw.configurationRevision||!rev(raw.contractRevision)||!raw.contractRevision||
+    !Object.hasOwn(ops,raw.operation)||!states.includes(raw.status)||typeof raw.active!=='boolean'||!date(raw.dueDate)||
+    typeof raw.title!=='string'||raw.title.length>180||typeof raw.orderNumber!=='string'||raw.orderNumber.length>80||
+    raw.assigneeId!==null&&!staffId(raw.assigneeId)||raw.lastReason!==null&&(typeof raw.lastReason!=='string'||raw.lastReason.length>250)||
+    raw.acceptedAt!==null&&(typeof raw.acceptedAt!=='string'||raw.acceptedAt.length>40))throw err('Некорректное серверное задание');
+ if(actor.role!=='owner'&&(raw.assigneeId!==actor.id||!ops[raw.operation].includes(actor.role)))throw err('Чужое серверное задание');
+ const a=raw.accrual;
+ if(raw.status==='accepted'){
+  if(!raw.acceptedAt||!exact(a,['costGroup','amountKop','tariffRevision','status'])||a.costGroup!==(raw.operation==='installation'?'installation':'wages')||
+    (a.amountKop===null?(a.tariffRevision!==null||a.status!=='awaitingRate'):(!Number.isSafeInteger(a.amountKop)||a.amountKop<0||!id(a.tariffRevision)||a.status!=='accrued')))throw err('Некорректное начисление');
+ }else if(a!==null||raw.acceptedAt!==null)throw err('Начисление до приёмки');
+ return structuredClone(raw);
+}
+function cleanList(response,actor){
+ if(!exact(response,['tasks','canReleaseProduction'])||response.canReleaseProduction!==false||!Array.isArray(response.tasks)||response.tasks.length>500)throw err('Некорректная очередь сервера');
+ const tasks=response.tasks.map(t=>cleanTask(t,actor));
+ if(new Set(tasks.map(t=>t.id)).size!==tasks.length)throw err('Повтор задания');
+ return tasks;
+}
+function empty(){return {version:1,serial:0,verifiedAt:null,lastClock:null,locked:false,tasks:[],pending:[],conflict:null}}
+function usable(s,now){return !s.locked&&Number.isSafeInteger(s.verifiedAt)&&now>=s.verifiedAt&&now>=s.lastClock&&now-s.verifiedAt<=leaseMs}
+function project(s,actor,now){
+ const allowed=usable(s,now);
+ const tasks=allowed?s.tasks.map(t=>{
+  const pending=s.pending.filter(p=>p.taskId===t.id);
+  let localStatus=t.status,localRevision=t.revision,localAssigneeId=t.assigneeId;
+  // Never invent an accepted amount or a server revision. This is just an
+  // optimistic state label and the expected revision of the next command.
+  for(const p of pending){
+   if(p.expectedRevision!==localRevision||!actions[p.action]?.includes(localStatus))break;
+   localStatus=next[p.action];localRevision++;
+   if(p.action==='assign')localAssigneeId=p.assigneeId;
+  }
+  return {...t,localStatus,localRevision,localAssigneeId,pendingCount:pending.length,hasConflict:s.conflict?.taskId===t.id};
+ }):[];
+ return {tasks,pendingCount:s.pending.length,conflict:allowed?structuredClone(s.conflict):null,locked:!allowed,verifiedAt:allowed?s.verifiedAt:null};
+}
+export function createProductionSyncStore(db,actor,{isActive,request,clock=()=>Date.now()}){
+ if(!roles.includes(actor?.role)||!(staffId(actor.id)||actor.role==='owner'&&/^admin:[1-9]\d{0,9}$/.test(actor.id))||typeof isActive!=='function'||typeof request!=='function')throw err('Персональная очередь недоступна');
+ actor=Object.freeze({id:actor.id,role:actor.role});
+ const key='kd-v2-server-production:'+actor.role+':'+actor.id;
+ const check=()=>{if(!isActive())throw err('Войдите повторно')};
+ const now=()=>{const t=clock();if(!Number.isSafeInteger(t)||t<0)throw err('Проверьте время устройства');return t};
+ let onlineBusy=false;
+ function run(write,mutate){
+  return new Promise((resolve,reject)=>{
+   let tx,result,problem;
+   try{check();tx=db.transaction(['meta'],write?'readwrite':'readonly')}catch(e){reject(e);return}
+   tx.oncomplete=()=>{try{check();resolve(structuredClone(result))}catch(e){reject(e)}};
+   tx.onabort=()=>reject(problem||tx.error||err('Хранилище недоступно'));
+   tx.onerror=()=>{problem=problem||tx.error};
+   try{
+    const meta=tx.objectStore('meta'),q=meta.get(key);
+    q.onsuccess=()=>{try{
+     check();const s=q.result?.value??empty();
+     if(s.version!==1||!Number.isSafeInteger(s.serial)||!Array.isArray(s.tasks)||!Array.isArray(s.pending))throw err('Очередь повреждена');
+     result=mutate(s);
+     if(write){s.serial++;meta.put({key,value:s})}
+    }catch(e){problem=e;tx.abort()}};
+   }catch(e){problem=e;tx.abort()}
+  });
+ }
+ const load=()=>run(false,s=>project(s,actor,now()));
+ const lock=()=>run(true,s=>{s.tasks=[];s.locked=true;s.verifiedAt=null;s.conflict=null;return project(s,actor,now())});
+ async function identity(){
+  check();
+  const me=await request('/me',{method:'GET'});check();
+  if(me?.user?.id!==actor.id||me?.user?.role!==actor.role)throw Object.assign(err('Сеанс другого сотрудника'),{status:403});
+ }
+ async function pull(){
+  const serial=await run(false,s=>s.serial);
+  await identity();
+  const tasks=cleanList(await request('/production-tasks-v2',{method:'GET'}),actor);check();
+  return run(true,s=>{
+   if(s.serial!==serial)throw err('Очередь изменилась в другой вкладке. Обновите данные');
+   const t=now();s.tasks=tasks;s.verifiedAt=t;s.lastClock=t;s.locked=false;
+   return project(s,actor,t);
+  });
+ }
+ async function handleFailure(e){
+  if([401,403,503].includes(e?.status))await lock();
+  throw e;
+ }
+ async function refresh(){
+  if(onlineBusy)throw err('Обмен уже выполняется');
+  onlineBusy=true;
+  try{return await pull()}catch(e){return handleFailure(e)}finally{onlineBusy=false}
+ }
+ function enqueue(taskId,action,extra={}){
+  return run(true,s=>{
+   const t=now();if(!usable(s,t))throw err('Требуется подтверждение доступа онлайн');
+   if(!Object.hasOwn(actions,action)||!extra||typeof extra!=='object'||Array.isArray(extra)||actor.role!=='owner'&&ownerOnly.includes(action))throw err('Действие недоступно');
+   const task=project(s,actor,t).tasks.find(x=>x.id===taskId);
+   if(!task||!task.active||task.hasConflict||!actions[action].includes(task.localStatus)||task.localRevision>=2147483647)throw err('Задание изменилось или действие недоступно');
+   // A stale local projection cannot produce further commands until reconciled.
+   if(task.pendingCount&&task.localRevision!==task.revision+task.pendingCount)throw err('Сначала синхронизируйте прежние действия');
+   if(action==='assign'){
+    if(!exact(extra,['assigneeId','dueDate'])||!staffId(extra.assigneeId)||!date(extra.dueDate))throw err('Проверьте исполнителя и срок');
+   }else if(['return','block'].includes(action)){
+    if(!exact(extra,['reason'])||typeof extra.reason!=='string'||!extra.reason.trim()||extra.reason.trim().length>250)throw err('Укажите причину');
+    extra={reason:extra.reason.trim()};
+   }else if(!exact(extra,[]))throw err('Лишние параметры');
+   if(s.pending.length>=500)throw err('Сначала синхронизируйте очередь');
+   const command={taskId,requestId:crypto.randomUUID(),expectedRevision:task.localRevision,action,...extra};
+   s.pending.push(command);s.lastClock=t;
+   return project(s,actor,t);
+  });
+ }
+ async function flush(){
+  if(onlineBusy)throw err('Обмен уже выполняется');
+  onlineBusy=true;
+  try{
+   await identity();
+   // Check access again and refresh before replay, including after a long gap.
+   await pull();
+   for(let i=0;i<500;i++){
+    const snapshot=await run(false,s=>({command:s.pending[0]??null,conflict:s.conflict,locked:s.locked}));
+    if(snapshot.locked||snapshot.conflict||!snapshot.command)break;
+    const c=snapshot.command;
+    let answer;
+    try{answer=await request('/production-tasks-v2',{method:'POST',body:JSON.stringify(c)});check()}
+    catch(e){
+     if(network(e))return load(); // committed locally, retain identical requestId
+     if([400,404,409].includes(e?.status)){
+      await run(true,s=>{if(s.pending[0]?.requestId===c.requestId)s.conflict={taskId:c.taskId,requestId:c.requestId,status:e.status};return null});
+      return load();
+     }
+     throw e;
+    }
+    const task=cleanTask(answer?.task,actor);
+    if(answer?.appliedRevision!==c.expectedRevision+1||typeof answer?.replayed!=='boolean'||task.id!==c.taskId||task.revision<answer.appliedRevision)throw err('Подтверждение сервера не соответствует действию');
+    await run(true,s=>{
+     // Another tab may already have processed this same idempotent request.
+     if(s.pending[0]?.requestId!==c.requestId)return null;
+     const existing=s.tasks.find(t=>t.id===task.id);
+     if(!existing||existing.revision<=task.revision)s.tasks=[...s.tasks.filter(t=>t.id!==task.id),task];
+     s.pending.shift();s.conflict=null;s.lastClock=now();return null;
+    });
+   }
+   return load();
+  }catch(e){return handleFailure(e)}finally{onlineBusy=false}
+ }
+ // No auto-rebase. The caller must explicitly confirm discarding commands
+ // for the conflicting task after inspecting the authoritative state.
+ function discardConflict(requestId){
+  if(onlineBusy)throw err('Обмен уже выполняется');
+  return run(true,s=>{
+   const t=now();
+   if(!usable(s,t)||!s.conflict||s.conflict.requestId!==requestId)throw err('Конфликт изменился');
+   s.pending=s.pending.filter(p=>p.taskId!==s.conflict.taskId);s.conflict=null;s.lastClock=t;
+   return project(s,actor,t);
+  });
+ }
+ return {load,refresh,enqueue,flush,discardConflict,lock};
+}
