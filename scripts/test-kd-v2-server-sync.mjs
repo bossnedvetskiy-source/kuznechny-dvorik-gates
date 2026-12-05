@@ -5,7 +5,7 @@ import {mkdtemp,mkdir,writeFile,rm,realpath} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {once} from 'node:events';
-import {chromium} from '@playwright/test';
+import {chromium,expect} from '@playwright/test';
 
 // This harness has no option for a remote database or real credentials.
 // It runs only in the dedicated ephemeral CI MySQL service.
@@ -193,12 +193,13 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
  const browser=await chromium.launch();
  let browserCommands;
  try{
-  const context=await browser.newContext({serviceWorkers:'block'});
+  const context=await browser.newContext({serviceWorkers:'block',viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   const page=await context.newPage();
   await page.goto(origin+'/__kd-ci-production.html');
   const initial=await page.evaluate(async({workerId,workerToken,otherId,otherToken})=>{
    const {createProductionTransport}=await import('/surveyor-app/v2-production-transport.js');
    const {createProductionSyncStore}=await import('/surveyor-app/v2-production-sync.js');
+   const {mountPersonalProductionQueue}=await import('/surveyor-app/v2-production-ui.js');
    const actor={id:workerId,role:'welder'},other={id:otherId,role:'welder'};
    let active=true;
    const isActive=()=>active;
@@ -220,25 +221,48 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
    const store=make(),first=await store.refresh();
    const otherStore=createProductionSyncStore(db,other,{isActive:()=>true,request:otherRequest});
    const second=await otherStore.refresh();
-   window.__productionCI={store,async reopen(){db.close();db=await open();this.store=make();return this.store.load()},async commands(){
+   const root=document.createElement('main');root.id='production-ci-root';document.body.append(root);
+   let mounted=null;
+   const mount=store=>mountPersonalProductionQueue(root,{store,actor,isActive});
+   window.__productionCI={store,mount(){mounted=mount(this.store)},async reopen(){
+    mounted?.destroy();db.close();db=await open();this.store=make();
+    const snapshot=await this.store.load();mounted=mount(this.store);return snapshot;
+   },async commands(){
     return new Promise((resolve,reject)=>{
      const q=db.transaction('meta').objectStore('meta').get('kd-v2-server-production:welder:'+workerId);
      q.onsuccess=()=>resolve(q.result.value.pending);q.onerror=()=>reject(q.error);
     });
-   },async close(){active=false;const stopped=await denied(()=>worker('/me',{method:'GET'}),401);db.close();return stopped}};
+   },async close(){active=false;mounted?.destroy();const stopped=await denied(()=>worker('/me',{method:'GET'}),401);db.close();return stopped}};
    return {first,second,unverified,mismatch,mismatchedTask,arbitraryRoute};
   },{workerId,workerToken,otherId,otherToken});
   eq(ids(initial.first.tasks),['task-fab'],'real browser reads personal tasks');
   eq(initial.second.tasks,[],'real browser same role account isolated');
   check(initial.unverified&&initial.mismatch&&initial.mismatchedTask&&initial.arbitraryRoute,'transport rejects wrong account and legacy route');
   await context.setOffline(true);
+  await page.evaluate(()=>window.__productionCI.mount());
+  const personal=page.locator('#production-ci-root');
+  const task=personal.locator('[data-personal-task="task-fab"]');
+  await expect(task).toBeVisible();
+  await expect(personal.locator('[data-personal-task]')).toHaveCount(1);
+  await expect(personal.locator('[data-personal-confirmed-accrual]')).toHaveCount(0);
+  await task.locator('[data-personal-action="start"]').click();
+  await expect(task.locator('[data-personal-action="complete"]')).toBeVisible();
+  await expect(task).toContainText('На телефоне: В работе · не подтверждено');
+  await task.locator('[data-personal-action="complete"]').click();
+  await expect(task).toContainText('На телефоне: На приёмке · не подтверждено');
+  await expect(personal.locator('[data-personal-confirmed-accrual]')).toHaveCount(0);
   const local=await page.evaluate(async()=>{
    const p=window.__productionCI;
-   await p.store.enqueue('task-fab','start');
-   const pending=await p.store.enqueue('task-fab','complete');
+   const pending=await p.store.load();
    const reopened=await p.reopen();
-   let offline=false;try{await p.store.flush()}catch(e){offline=e.network===true}
-   return {pending,reopened,offline,commands:await p.commands()};
+   return {pending,reopened,commands:await p.commands()};
+  });
+  await expect(task).toContainText('На телефоне: На приёмке · не подтверждено');
+  // Wait for the newly mounted view to finish its local read before probing
+  // a direct network error; do not overlap an exchange with UI initialization.
+  await expect(personal.getByRole('button',{name:'Синхронизировать · 2',exact:true})).toBeEnabled();
+  local.offline=await page.evaluate(async()=>{
+   try{await window.__productionCI.store.flush();return false}catch(e){return e.network===true}
   });
   eq(local.pending.tasks[0].status,'assigned','offline does not pretend server completion');
   eq(local.pending.tasks[0].localStatus,'completed','offline local work saved');
@@ -247,12 +271,19 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
   browserCommands=local.commands;
   eq(browserCommands.length,2,'two stable command IDs');
   await context.setOffline(false);
-  const completed=await page.evaluate(()=>window.__productionCI.store.flush());
+  await personal.getByRole('button',{name:'Синхронизировать · 2',exact:true}).click();
+  await expect(personal.getByRole('button',{name:'Обновить',exact:true})).toBeEnabled();
+  await expect(task).toContainText('На приёмке');
+  await expect(task).not.toContainText('не подтверждено');
+  await expect(personal.locator('[data-personal-confirmed-accrual]')).toHaveCount(0);
+  const completed=await page.evaluate(()=>window.__productionCI.store.load());
   eq(completed.pendingCount,0,'real PHP confirms queued commands');
   eq(completed.tasks[0].status,'completed','real browser server status');
   eq(completed.tasks[0].revision,3,'real browser server revision');
   eq(completed.tasks[0].accrual,null,'no accrual before acceptance');
   check(await page.evaluate(()=>window.__productionCI.close()),'inactive session cannot send request');
+  await expect(personal.locator('[data-personal-production-queue]')).toHaveCount(0);
+  check(true,'real mobile viewport UI offline actions, reopen, sync and logout verified');
   await context.close();
  }finally{await browser.close()}
  // Preserve the original HTTP checks, now as exact replay after the browser
