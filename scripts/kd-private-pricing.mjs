@@ -1,7 +1,7 @@
 // Private-runtime preparation only. Not a deployed endpoint, not auth.
 // The caller is responsible for authorization, approved tariff storage and revision lookup.
 // This module contains no real rates and must not receive them in a browser.
-import {ART_GATE_CATALOG,normalizeForgedHardware} from '../surveyor-app/v2-art-gates.js';
+import {ART_GATE_CATALOG,artGateRequest,normalizeForgedFrame,normalizeForgedHardware} from '../surveyor-app/v2-art-gates.js';
 import {purchaseScenarioCost} from '../surveyor-app/v2-scenario-pricing.js';
 import {packStock} from '../surveyor-app/simple-gate-engine.js';
 import {swingFramePlan} from '../surveyor-app/v2-swing-frame.js';
@@ -216,7 +216,10 @@ export function reviewForgedMainCandidates(transfer){
 // complete order economics, authorization boundary or production cut list.
 // Rates are supplied by the trusted private caller; no workbook defaults.
 export function calculateForgedCoreScenario(transfer,request,book){
- const p=projectForgedImportedArticle(transfer,request);
+ return costForgedProjection(projectForgedImportedArticle(transfer,request),book);
+}
+
+function costForgedProjection(p,book){
  const identity={article:p.article,product:p.product,quantity:p.quantity,cardRevision:p.cardRevision,geometryStatus:p.geometryStatus,hardware:p.hardware};
  const blocked={canQuote:false,canIssue:false,canReleaseProduction:false};
  if(p.status!=='scenario')return {...identity,status:'needsVerification',directKop:null,knownDirectKop:null,...blocked};
@@ -246,4 +249,43 @@ export function calculateForgedCoreScenario(transfer,request,book){
  const known=lines.filter(x=>x.costKop!==null),knownDirectKop=known.length?sum(known):null;
  const groupTotal=group=>{const groupLines=lines.filter(x=>x.group===group);return groupLines.every(x=>x.costKop!==null)?sum(groupLines):null};
  return {...identity,status:'scenario',tariffRevision:book.revision,lines,missing,knownDirectKop,directKop:missing.length?null:knownDirectKop,materialKop:groupTotal('materials'),wagesKop:groupTotal('wages'),...blocked};
+}
+
+// Private bridge from a normalized estimate draft to the existing core scenario.
+// MASTER sections 3/6: exact standard OPENINGS only, not a resizing formula.
+// Old UI labels do not establish dimension semantics; the trusted caller must
+// establish opening basis explicitly. Do not expose this adapter as an endpoint.
+export function calculateForgedDraftScenario(transfer,draft,book,settings={}){
+ const plain=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+ if(!plain(settings)||Object.keys(settings).some(k=>!['dimensionBasis','quantity'].includes(k)))throw Error('Проверьте параметры расчёта');
+ const {dimensionBasis,quantity=1}=settings;
+ if(!Number.isSafeInteger(quantity)||quantity<1||quantity>100)throw Error('Проверьте количество');
+ if(!plain(draft)||Object.keys(draft).some(k=>!['article','dimensions','options','forgedFrame','fill','sheetSpec'].includes(k))||!plain(draft.dimensions)||!plain(draft.options)||Object.keys(draft.options).some(k=>!['installation','posts'].includes(k))||typeof draft.options.installation!=='boolean'||typeof draft.options.posts!=='boolean'||!['open','sheet'].includes(draft.fill))throw Error('Требуется нормализованный черновик каркаса');
+ const frame=normalizeForgedFrame(draft.forgedFrame),{product,hardware,paint}=frame;
+ const active=product==='set'?['gate','wicket']:[product];
+ const dimensions={};
+ for(const side of active)for(const suffix of ['WidthMm','HeightMm']){
+  const key=side+suffix,v=draft.dimensions[key];
+  if(!Object.hasOwn(draft.dimensions,key)||!Number.isSafeInteger(v))throw Error('Требуются явные размеры изделия в мм');
+  dimensions[key]=v;
+ }
+ const validated=artGateRequest(draft.article,dimensions,draft.options);
+ const configuration={dimensionBasis:dimensionBasis==='opening'?'opening':null,dimensions,forgedFrame:frame,fill:draft.fill,options:{installation:validated.installation,posts:validated.posts}};
+ const blocked={canQuote:false,canIssue:false,canReleaseProduction:false};
+ const unavailable=(reason,identity={})=>({...identity,article:validated.article,product,quantity,configuration,status:'needsVerification',reason,directKop:null,knownDirectKop:null,...blocked});
+ if(dimensionBasis!=='opening')return unavailable('unverifiedDimensionBasis');
+ // Installed hinges add two 25 mm receivers to the applicable opening.
+ // Loose hinges do not add receivers. These are fixed MASTER reference values.
+ const reference={gate:{bareWidthMm:3350,installedWidthMm:3400},wicket:{bareWidthMm:950,installedWidthMm:1000}};
+ for(const side of active){
+  const expected=hardware[side+'Hinges']==='installed'?reference[side].installedWidthMm:reference[side].bareWidthMm;
+  if(dimensions[side+'WidthMm']!==expected||dimensions[side+'HeightMm']!==1800)return unavailable('nonstandardOpening');
+ }
+ if(paint||draft.fill!=='open'||draft.sheetSpec!=null||validated.installation||validated.posts)return unavailable('unsupportedOperations');
+ const p=projectForgedImportedArticle(transfer,{article:validated.article,product,quantity,hardware});
+ const source={cardRevision:p.cardRevision,geometryStatus:p.geometryStatus};
+ if(p.status!=='scenario')return unavailable('unverifiedArticle',source);
+ // A different card with the same catalogue identity is not interchangeable.
+ if(p.dimensions.heightMm!==1800||active.includes('gate')&&p.dimensions.leafMm!==1665||active.includes('wicket')&&p.dimensions.wicketMm!==940)return unavailable('cardGeometryMismatch',source);
+ return {...costForgedProjection(p,book),configuration,...blocked};
 }
