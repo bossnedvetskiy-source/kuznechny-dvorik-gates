@@ -238,3 +238,35 @@ assert.throws(()=>projectForgedImportedArticle({...transfer,articles:[...transfe
 assert.throws(()=>projectForgedImportedArticle(transfer,{article:'Арт.999'}));
 assert.throws(()=>projectForgedImportedArticle(transfer,{article:transfer.articles[0].article,paint:true}));
 console.log('Full forged catalogue transfer: exact identity, 38 x 3 variants, incomplete reference locks passed');
+
+
+// Synthetic reference counts, non-financial standard geometry from transfer.
+// A review candidate never becomes a cutting or quote card.
+const {reviewForgedMainCandidates}=await import('./kd-private-pricing.mjs');
+const core='tube-40x25x2',upright='tube-40x40x2';
+const part=(code,lengthMm,count)=>({code,lengthMm,count});
+const src=(sourceLabel,lengthOrMultiplier,quantity,row)=>({sourceLabel,lengthOrMultiplier,quantity,row,classification:'coreCandidate',candidateMaterialCode:core});
+function sideRows(side,horiz,arcs,height=1.8,width=side==='gate'?3.4:1){
+ return {rows:[src('Проф. Труба 40*25 высота',height,4,2),src(side==='gate'?'ширина ворот':'ширина калитки',width,horiz,3),src(side==='gate'?'дуга ворот':'дуга калитки',side==='gate'?4.4:1.3,arcs,4)]};
+}
+function anchor(article,horiz,arcs,wh,wa){
+ return {article,status:'draft',dimensions:{leafMm:1665,wicketMm:940,heightMm:1800},
+  legacyComparison:{gate:sideRows('gate',horiz,arcs),wicket:sideRows('wicket',wh,wa)},
+  gate:{parts:[part(core,1800,2),part(core,1960,2),part(core,1615,horiz*2),...(arcs?[part(core,2165,arcs*2)]:[])]},
+  wicket:{parts:[part(upright,1800,2),part(core,860,wh),...(wa?[part(core,1440,wa)]:[])]}};
+}
+const anchors=[anchor('Арт.6',4,0,4,0),anchor('Арт.18',3,1,3,1),anchor('Арт.31',3,1,3,1),anchor('Арт.14',1,1,1,1),anchor('Арт.15',1,2,1,2)];
+const reviewTransfer={schema:'kd-forged-private-transfer-v2',status:'privateDraft',articles:ART_GATE_CATALOG.map(({article})=>anchors.find(a=>a.article===article)??{article,status:'needsVerification',revision:'synthetic-review',gateReference:sideRows('gate',1,2),wicketReference:sideRows('wicket',1,2)})};
+const unusual=reviewTransfer.articles.find(a=>a.article==='Арт.3');unusual.gateReference=sideRows('gate',3,1,2,5.7);
+const fractional=reviewTransfer.articles.find(a=>a.article==='Арт.38');fractional.wicketReference=sideRows('wicket',2.5,0);
+const before=JSON.stringify(reviewTransfer),review=reviewForgedMainCandidates(reviewTransfer);
+assert.equal(JSON.stringify(reviewTransfer),before);
+assert.equal(review.anchorChecks,10);assert.equal(review.reviews.length,33);
+assert(review.reviews.every(a=>a.status==='reviewOnly'&&!a.canQuote&&!a.canReleaseProduction));
+assert.equal(review.reviews.find(a=>a.article==='Арт.3').gate.candidate.length,0);
+assert(review.reviews.find(a=>a.article==='Арт.38').wicket.issues.includes('fractionalMemberCount'));
+assert(review.reviews.find(a=>a.article==='Арт.28').matchingAnchors.includes('Арт.15'));
+assert.throws(()=>reviewForgedMainCandidates({...reviewTransfer,articles:reviewTransfer.articles.slice(1)}));
+const wrong=JSON.parse(before);wrong.articles.find(a=>a.article==='Арт.31').gate.parts[0].count=3;
+assert.throws(()=>reviewForgedMainCandidates(wrong));
+console.log('Forged reference review: five anchors, group signatures, nonstandard and fractional blocks passed');

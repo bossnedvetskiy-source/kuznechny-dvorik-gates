@@ -124,3 +124,51 @@ export function projectForgedImportedArticle(transfer,request={}){
  }
  return {version:1,kind:'artGate',status:'legacyReference',article,cardRevision:card.revision,geometryStatus:card.geometryStatus,product,quantity,rows:[...groups.values()],unresolved,forgeMm:null,cuts:null,canQuote:false,canIssue:false,canReleaseProduction:false};
 }
+
+
+// Group exact legacy outer-profile signatures and propose standard main members.
+// This is a review projection only: never a cutting card or pricing input.
+// The five private transfer anchors must reproduce their existing main members.
+export function reviewForgedMainCandidates(transfer){
+ if(transfer?.schema!=='kd-forged-private-transfer-v2'||transfer.status!=='privateDraft'||!Array.isArray(transfer.articles)||transfer.articles.length!==ART_GATE_CATALOG.length)throw Error('Неполная база');
+ const index=new Map(transfer.articles.map(c=>[c.article,c]));
+ if(index.size!==ART_GATE_CATALOG.length||ART_GATE_CATALOG.some(c=>!index.has(c.article)))throw Error('Несовпадение базы артикулов');
+ const a=index.get('Арт.6'),b=index.get('Арт.18');
+ if(!a||!b||a.status!=='draft'||b.status!=='draft')throw Error('Нет эталонных карточек');
+ const d=a.dimensions;if(d.leafMm!==1665||d.wicketMm!==940||d.heightMm!==1800)throw Error('Изменилась версия эталона');
+ const code='tube-40x25x2',vertical='tube-40x40x2';
+ const read=(c,side)=>{const s=c.status==='draft'?c.legacyComparison?.[side]:c[side+'Reference'];if(!Array.isArray(s?.rows))throw Error('Нет исходных строк');return s.rows.filter(r=>r.classification==='coreCandidate'&&r.candidateMaterialCode===code)};
+ const get=(rows,label)=>{const matches=rows.filter(r=>r.sourceLabel===label);if(matches.length>1)throw Error('Повтор исходной строки');return matches[0]};
+ const main=(parts)=>parts.filter(p=>[code,vertical].includes(p.code)).map(({code,lengthMm,count})=>({code,lengthMm,count})).sort((x,y)=>x.code.localeCompare(y.code)||x.lengthMm-y.lengthMm||x.count-y.count);
+ const same=(x,y)=>JSON.stringify(main(x))===JSON.stringify(main(y));
+ const h=(side)=>side==='gate'?a.gate.parts.find(p=>p.code===code&&p.count===8):a.wicket.parts.find(p=>p.code===code&&p.count===4);
+ const arc=(side)=>side==='gate'?b.gate.parts.find(p=>p.code===code&&p.lengthMm===d.leafMm+500):b.wicket.parts.find(p=>p.code===code&&p.lengthMm===d.wicketMm+500);
+ const uprights={gate:a.gate.parts.filter(p=>p.code===code&&[d.heightMm,1960].includes(p.lengthMm)),wicket:a.wicket.parts.filter(p=>p.code===vertical)};
+ function derive(c,side){
+  const rows=read(c,side),height=get(rows,'Проф. Труба 40*25 высота'),width=get(rows,side==='gate'?'ширина ворот':'ширина калитки'),curve=get(rows,side==='gate'?'дуга ворот':'дуга калитки'),centre=get(rows,'вертикальная');
+  const issues=[],candidate=[];
+  if(height?.lengthOrMultiplier!==1.8||width?.lengthOrMultiplier!==(side==='gate'?3.4:1))return {candidate,issues:['nonstandardOrUnknownSourceDimensions'],sourceRows:rows.map(r=>r.row)};
+  const add=(p,count)=>{if(!p)throw Error('Нет эталонной детали');if(!Number.isSafeInteger(count)||count<0||count>500){issues.push('fractionalMemberCount');return}if(count)candidate.push({code:p.code,lengthMm:p.lengthMm,count})};
+  for(const p of uprights[side])add(p,p.count);
+  add(h(side),width.quantity*(side==='gate'?2:1));
+  if(curve)add(arc(side),curve.quantity*(side==='gate'?2:1));
+  if(side==='gate'&&Number.isSafeInteger(width.quantity*2)&&width.quantity*2%2)issues.push('oddGateHorizontalCount');
+  if(rows.some(r=>!r.sourceLabel))issues.push('unlabelledAdditionalMembers');
+  // Historical vertical counts may include receivers or other members.
+  if(height.quantity!==4||centre&&centre.lengthOrMultiplier!==1.96)issues.push('legacyUprightsNeedAllocation');
+  if(curve?.quantity>0)issues.push('confirmActualTopContour');
+  return {candidate:main(candidate),issues,sourceRows:rows.map(r=>r.row)};
+ }
+ const anchors=transfer.articles.filter(c=>c.status==='draft');
+ if(anchors.length!==5||anchors.some(c=>['gate','wicket'].some(s=>!same(derive(c,s).candidate,c[s].parts))))throw Error('Гипотеза не воспроизводит пять эталонов');
+ const groups=new Map(),reviews=[];
+ for(const c of transfer.articles){
+  const signature=JSON.stringify(['gate','wicket'].map(s=>read(c,s).filter(r=>r.quantity!==0).map(r=>[r.sourceLabel,r.lengthOrMultiplier,r.quantity])));
+  const g=groups.get(signature)??{articles:[],anchors:[]};g.articles.push(c.article);if(c.status==='draft')g.anchors.push(c.article);groups.set(signature,g);
+  if(c.status==='draft')continue;
+  const gate=derive(c,'gate'),wicket=derive(c,'wicket');
+  reviews.push({article:c.article,sourceRevision:c.revision,gate,wicket,status:'reviewOnly',canQuote:false,canReleaseProduction:false});
+ }
+ const groupsOut=[...groups.values()];
+ return {version:1,status:'reviewOnly',anchorChecks:anchors.length*2,groups:groupsOut,reviews:reviews.map(v=>({...v,matchingAnchors:groupsOut.find(g=>g.articles.includes(v.article)).anchors})),canQuote:false,canReleaseProduction:false};
+}
