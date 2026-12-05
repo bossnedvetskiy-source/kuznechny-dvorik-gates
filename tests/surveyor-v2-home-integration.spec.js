@@ -2751,6 +2751,57 @@ test('CRM creates one order, owner reopens register and saves draft payment offl
 });
 
 
+
+test('production drawing requirements follow saved article and geometry sources without release',async({page})=>{
+ await login(page,'admin');
+ const result=await page.evaluate(async()=>{
+  const {orderDrawingRequirements,createOrderDraft}=await import('./v2-order-draft.js');
+  const {mountProductionBoard}=await import('./v2-production-ui.js');
+  const now='2026-12-05T10:00:00.000Z',actor={id:'a',role:'owner'};
+  const items=[
+   {id:'g',kind:'artGates',draft:{article:'Арт.6'}},
+   {id:'f',kind:'artGates',draft:{article:'Арт.6',fill:'open',forgedFrame:{version:1,product:'wicket',paint:false,hardware:{}}}},
+   {id:'af',kind:'artFences',draft:{article:'Арт.6'}},
+   {id:'missing',kind:'artFences',draft:{article:''}},
+   {id:'plain',kind:'frames',draft:{}},
+   {id:'slide',kind:'sliding',draft:{}},
+   {id:'roof',kind:'canopy',draft:{}},
+   {id:'prof',kind:'profileFence',draft:{}}
+  ];
+  const lead={id:'drawing-test',revision:1,createdBy:'a',clientId:'c1',surveyId:'s1',stage:'proposalDraft',source:'synthetic',description:'synthetic',nextContactDate:null,nextAction:'',lostReason:'',createdAt:now,updatedAt:now};
+  const survey={id:'s1',createdBy:'a',clientId:'c1',status:'draft',updatedAt:now,configuration:{basketDraft:{version:1,items,sitePlacements:[]}}};
+  const order=createOrderDraft({lead,survey,actor,now});
+  const before=JSON.stringify(order),p=orderDrawingRequirements(order,actor);
+  const updated=structuredClone(order);updated.configurationRevision=2;updated.source.items[0].draft.article='Арт.18';
+  const next=orderDrawingRequirements(updated,actor);
+  let rejected=0;
+  for(const f of [
+   ()=>orderDrawingRequirements(order,{id:'a',role:'surveyor'}),
+   ()=>orderDrawingRequirements({...order,canReleaseProduction:true},actor),
+   ()=>orderDrawingRequirements({...order,source:{items:[...order.source.items,order.source.items[0]]}},actor)
+  ])try{f()}catch{rejected++}
+  const dialog=document.createElement('dialog');document.body.append(dialog);dialog.showModal();
+  mountProductionBoard(dialog,{store:{load:async()=>null},orderStore:{list:async()=>[order]},actor,openOrder:()=>{}});
+  return {p,next,rejected,unchanged:before===JSON.stringify(order)};
+ });
+ expect(result).toMatchObject({rejected:3,unchanged:true,p:{configurationRevision:1,canReleaseProduction:false},next:{configurationRevision:2,canReleaseProduction:false}});
+ expect(result.p.rows.map(x=>[x.itemId,x.category,x.source,x.status])).toEqual([
+  ['g','artGates','articleDrawing','drawingMissing'],['f','artFrames','articleDrawing','drawingMissing'],
+  ['af','artFences','articleDrawing','drawingMissing'],['missing','artFences','articleDrawing','articleMissing'],
+  ['plain','frames','generated2D','geometryApprovalPending'],['slide','sliding','generated2D','geometryApprovalPending'],
+  ['roof','canopy','generated2D','geometryApprovalPending'],['prof','profileFence','unconfirmed','sourcePolicyPending']
+ ]);
+ expect(result.p.rows[1]).toMatchObject({article:'Арт.6',variant:'wicket'});
+ expect(result.next.rows[0].article).toBe('Арт.18');expect(result.p.rows[0].article).toBe('Арт.6');
+ expect(result.p.rows.every(x=>x.drawingId===null&&x.drawingRevision===null&&x.canReleaseProduction===false)).toBe(true);
+ const queue=page.locator('[data-production-blocked-orders]');await queue.locator(':scope > summary').click();
+ const check=queue.locator('[data-production-drawing-check]');await check.locator(':scope > summary').click();
+ await expect(check.locator('[data-production-drawing-item]')).toHaveCount(8);
+ await expect(check.locator('[data-production-drawing-item="f"]')).toContainText('Чертёж из базы по артикулу');
+ await expect(check.locator('[data-production-drawing-item="plain"]')).toContainText('2D из расчётного ядра');
+ await expect(check).toContainText('Выпуск ТЗ заблокирован');await expect(check.locator('img, a, button')).toHaveCount(0);
+});
+
 test('training production route enforces scope, assignment, dependencies and independent quality acceptance',async({page})=>{
  await login(page,'admin');
  const result=await page.evaluate(async()=>{

@@ -1,5 +1,5 @@
 import {financeBusinessDate} from './v2-business-date.js';
-import {orderIdentityLabels} from './v2-order-draft.js';
+import {orderIdentityLabels,orderDrawingRequirements} from './v2-order-draft.js';
 import {TRAINING_ACTORS,visibleTrainingTasks,blockedOrderQueue,trainingActionHistory,trainingWageSummary,trainingOperationTitle} from './v2-production-training.js';
 const eventTime=new Intl.DateTimeFormat('ru-RU',{timeZone:'Asia/Yekaterinburg',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
 const roles={owner:'Руководитель',welder:'Сварщик',painter:'Маляр',installer:'Монтажник (старый учебный маршрут)',master:'Универсальный мастер',sheather:'Зашивщик',contractor:'Директор монтажной организации'};
@@ -12,7 +12,7 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
  const button=(p,s,key,fn)=>{const e=add(p,'button',s);e.type='button';e.className='kd-v2-action';e.dataset[key]='';e.onclick=fn;return e};
  const root=add(dialog,'div');root.className='sheet kd-v2-sales';root.dataset.productionBoard='';
  const head=add(root,'header');head.className='sheet-head';add(head,'h2','Цех');
- let state=null,role='owner',busy=false,epoch=0,renderVersion=0,personalMonth=null,queue=[],identities=new Map();
+ let state=null,role='owner',busy=false,epoch=0,renderVersion=0,personalMonth=null,queue=[],identities=new Map(),savedOrders=new Map();
  const close=()=>{if(!busy)dialog.close()};
  button(head,'Закрыть','productionClose',close);dialog.addEventListener('cancel',e=>{e.preventDefault();close()});
  const note=add(root,'p','DEV · реальные задания заблокированы. Учебные действия не учитываются в производстве, оплате или складе.');note.className='kd-v2-note';
@@ -21,7 +21,7 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
  const current=t=>dialog.isConnected&&t===epoch;
  async function load(){
   const t=++epoch;busy=true;body.replaceChildren();status.textContent='Загрузка…';
-  try{const [saved,orders]=await Promise.all([store.load(),orderStore.list()]);if(!current(t))return;state=saved;queue=blockedOrderQueue(orders,actor);identities=orderIdentityLabels(orders);status.textContent='';busy=false;render()}
+  try{const [saved,orders]=await Promise.all([store.load(),orderStore.list()]);if(!current(t))return;state=saved;queue=blockedOrderQueue(orders,actor);savedOrders=new Map(orders.map(o=>[o.id,o]));identities=orderIdentityLabels(orders);status.textContent='';busy=false;render()}
   catch(e){if(current(t)){busy=false;status.textContent=e.message;button(body,'Повторить','productionRetry',load)}}
  }
  async function commit(fn){
@@ -93,12 +93,33 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
   }
   button(card,'Обновить','personalRefresh',()=>{refresh();card.querySelector('[data-personal-payroll-apply]')?.click()});refresh();
  }
+ function drawingCheck(card,row){
+  const check=add(card,'details');check.dataset.productionDrawingCheck='';add(check,'summary','Чертежи для ТЗ');
+  const content=add(check,'div');
+  check.ontoggle=()=>{
+   if(!check.open)return;
+   content.replaceChildren();
+   try{
+    const p=orderDrawingRequirements(savedOrders.get(row.orderId),actor);
+    add(content,'small','Сохранённая комплектация · версия '+p.configurationRevision+'. Не производственное ТЗ.');
+    const labels={articleDrawing:'Чертёж из базы по артикулу',generated2D:'2D из расчётного ядра',unconfirmed:'Источник ещё не согласован'};
+    const states={drawingMissing:'Утверждённый чертёж не подключён',articleMissing:'Укажите артикул в заказе',geometryApprovalPending:'Требуется проверенный производственный 2D-макет',sourcePolicyPending:'Требуется согласовать источник чертежа'};
+    for(const line of p.rows){
+     const item=add(content,'section');item.dataset.productionDrawingItem=line.itemId;
+     add(item,'b',line.summary);
+     add(item,'p',labels[line.source]+(line.variant==='trusses'?' · фермы':''));
+     add(item,'p',states[line.status]);
+    }
+    add(content,'p','Выпуск ТЗ заблокирован. Фото и габаритные эскизы не заменяют чертёж.').className='kd-v2-note';
+   }catch{add(content,'p','Не удалось проверить сохранённую комплектацию. Выпуск ТЗ заблокирован.')}
+  };
+ }
  function render(){
   renderVersion++;body.replaceChildren();
   if(role==='owner'){
    const orders=add(body,'details');orders.dataset.productionBlockedOrders='';add(orders,'summary','Заказы без допуска · '+queue.length);
    if(!queue.length)add(orders,'p','Нет сохранённых заказов.');
-   for(const row of queue){const c=add(orders,'section');c.className='kd-v2-card';c.dataset.productionBlockedOrder=row.orderId;add(c,'b',(identities.get(row.orderId)||'Заказ '+row.orderId)+' · версия '+row.configurationRevision).dataset.orderIdentity='';add(c,'p','Изделий: '+(row.itemCount??'Не определено'));add(c,'p',row.reason);if(typeof openOrder==='function'){const b=button(c,'Открыть заказ','productionOpenOrder',()=>{if(!busy)openOrder(row.orderId)});b.dataset.productionOrderId=row.orderId}}
+   for(const row of queue){const c=add(orders,'section');c.className='kd-v2-card';c.dataset.productionBlockedOrder=row.orderId;add(c,'b',(identities.get(row.orderId)||'Заказ '+row.orderId)+' · версия '+row.configurationRevision).dataset.orderIdentity='';add(c,'p','Изделий: '+(row.itemCount??'Не определено'));add(c,'p',row.reason);drawingCheck(c,row);if(typeof openOrder==='function'){const b=button(c,'Открыть заказ','productionOpenOrder',()=>{if(!busy)openOrder(row.orderId)});b.dataset.productionOrderId=row.orderId}}
   }
   add(body,'h3','Учебный маршрут');
   const roleSelect=select(body,'Учебная роль (не вход сотрудника)','productionRole',roles,role);

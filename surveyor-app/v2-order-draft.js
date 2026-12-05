@@ -1,4 +1,4 @@
-import {readBasket} from './v2-basket.js';
+import {readBasket,basketLine} from './v2-basket.js';
 import {normalizeSitePlacements} from './v2-site-geometry.js';
 import {normalizeSalesDraft} from './v2-sales-draft.js';
 import {prepareProposal} from './v2-proposal-preparation.js';
@@ -74,6 +74,29 @@ export function orderDocumentDrafts(order,actor){
   {type:'appendix',title:'Приложение · комплектация',number,lines:p.lines},
   {type:'acceptance',title:'Акт · проект',number,actualAt:null,signedAt:null,accepted:null}
  ],canIssue:false,canReleaseProduction:false};
+}
+
+// Owner-only DEV readiness preview. A requirement is not an approved drawing,
+// and cannot release an order. Use the saved normalized configuration only.
+export function orderDrawingRequirements(order,actor){
+ if(actor?.role!=='owner'||!validId(actor.id)||order?.version!==1||!validId(order.id)||!Number.isSafeInteger(order.configurationRevision)||order.configurationRevision<1||order.contractStatus!=='draft'||order.productionStatus!=='blocked'||order.canReleaseProduction!==false||order.canIssueContract!==false)throw Error('Проверка чертежей недоступна');
+ const raw=order.source?.items,items=readBasket(raw);
+ if(!Array.isArray(raw)||!items.length||items.length!==raw.length)throw Error('Проверьте сохранённую комплектацию');
+ const rows=items.map(({id,kind,draft:d})=>{
+  const summary=basketLine(kind,d).summary;
+  let source='unconfirmed',category=kind,article=null,variant=null,status='sourcePolicyPending';
+  if(kind==='artGates'||kind==='artFences'){
+   source='articleDrawing';category=d.forgedFrame?'artFrames':kind;
+   article=d.article.trim()||null;
+   variant=kind==='artFences'?'section':d.forgedFrame?.product??'set';
+   status=article?'drawingMissing':'articleMissing';
+  }else if(['frames','sliding','canopy'].includes(kind)){
+   source='generated2D';variant=kind==='frames'?d.product:kind==='sliding'?'sliding':'trusses';
+   status='geometryApprovalPending';
+  }
+  return {itemId:id,category,article,variant,summary,source,status,drawingId:null,drawingRevision:null,canReleaseProduction:false};
+ });
+ return {version:1,orderId:order.id,configurationRevision:order.configurationRevision,rows,canReleaseProduction:false};
 }
 
 const paymentDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
