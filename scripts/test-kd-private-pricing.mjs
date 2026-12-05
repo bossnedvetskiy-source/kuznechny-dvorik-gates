@@ -509,7 +509,7 @@ console.log('Forged paint: exact lot surface, two coating modes, shared kg arith
  const book={version:1,status:'draft',revision:11,entries:[{code:'paint-powder',group:'materials',unit:'kg',rateKop:10000}]};
  const run=(a=allocation,b=book)=>calculateForgedDraftScenario(fullTransfer,draft,b,{dimensionBasis:'opening',quantity:1,paintPlan:{...plan,allocation:a}});
  const before=JSON.stringify(allocation),q=run(),p=q.paintConsumables;
- assert.equal(q.reason,'paintCoreIntegrationPending');assert.equal(q.directKop,null);assert.equal(q.canQuote,false);assert.equal(q.canIssue,false);assert.equal(q.canReleaseProduction,false);
+ assert.equal(q.reason,'coreRatesMissing');assert.equal(q.directKop,null);assert.equal(q.canQuote,false);assert.equal(q.canIssue,false);assert.equal(q.canReleaseProduction,false);
  assert.equal(p.status,'plannedScenario');assert.equal(p.coatingMaterialKop,10000);
  assert.equal(p.allocation.plannedKop,53333);assert.equal(p.allocation.actualKop,135000);assert.equal(p.allocation.varianceKop,81667);
  assert.equal(p.paintTotalKop,63333);assert.equal(p.allocation.canPost,false);assert.deepEqual(p.missingOperations,[]);
@@ -541,7 +541,7 @@ console.log('Paint capacity: 378 normal-capacity cases, actual variance, separat
  const book={version:1,status:'draft',revision:12,entries:[rate('test-sheet-1500','materials','piece',10000),rate('test-sheet-1400','materials','piece',9000),rate('test-screw','materials','piece',100),rate('forged-fill-'+key+'-set','wages','job',5000)]};
  const run=(patch={},b=book,d=draft)=>calculateForgedDraftScenario(fullTransfer,d,b,{dimensionBasis:'opening',quantity:1,fillPlan:{...plan,...patch}});
  const before=JSON.stringify([draft,plan,book]),q=run(),p=q.fillScenario;
- assert.equal(q.reason,'fillCoreIntegrationPending');assert.equal(q.directKop,null);assert.equal(q.canQuote,false);assert.equal(q.canIssue,false);assert.equal(q.canReleaseProduction,false);
+ assert.equal(q.reason,'coreRatesMissing');assert.equal(q.directKop,null);assert.equal(q.canQuote,false);assert.equal(q.canIssue,false);assert.equal(q.canReleaseProduction,false);
  assert.equal(p.status,'plannedScenario');assert.deepEqual(p.rows,rows);assert.equal(p.fillTotalKop,65400);assert.equal(p.canPurchase,false);assert.equal(p.canPost,false);assert.equal(p.canReleaseProduction,false);
  assert.equal(p.lines.find(l=>l.group==='wages').quantity,1);
  assert.equal(JSON.stringify([draft,plan,book]),before);
@@ -559,3 +559,47 @@ console.log('Paint capacity: 378 normal-capacity cases, actual variance, separat
  assert.equal(calculateForgedDraftScenario(fullTransfer,draft,book,{dimensionBasis:'opening'}).reason,'unsupportedOperations');
 }
 console.log('Forged fill: exact sheet layout, private tariffs, fasteners, separate labor and no purchase/release passed');
+
+
+// Complete private planning scenario: all selected operations costed once,
+// no actual payroll or cost pool remainder and no commercial authorization.
+{
+ const {calculateForgedDraftScenario,calculateForgedCoreScenario}=await import('./kd-private-pricing.mjs');
+ const {reviewedProfileSheetRows}=await import('../surveyor-app/v2-sheet-spec.js');
+ const card={...forgedCard,dimensions:{leafMm:1665,wicketMm:940,heightMm:1800}};
+ const fullTransfer={...transfer,articles:transfer.articles.map((c,i)=>i===0?{...card,article:c.article}:c)};
+ const article=fullTransfer.articles[0].article,key=article.slice(4).replaceAll('С','C');
+ const sheetSpec={material:'profileSheet',color:'RAL 7024',thicknessMm:0.5,profile:'C-test',coating:'test'};
+ const layout=[{lengthMm:1500,widthMm:1100,workingWidthMm:1050,quantity:4}];
+ const rows=reviewedProfileSheetRows(sheetSpec,layout);
+ const pool=(poolId,capacity,normalPoolKop)=>({poolId,sourceRevision:'fixture-pool',capacity,normalPoolKop,actualLotKop:99999});
+ const paintPlan={version:1,sourceRevision:'fixture-surface',cardRevision:card.revision,article,product:'set',quantity:1,hardware:{},areaMilliM2:5000,finish:'powderAndLacquer',allocation:{gasAllocation:pool('gas-1',3,30000),prepAllocation:pool('prep-1',6,6000),laborAllocation:pool('labor-1',30,300000)}};
+ const fillPlan={version:1,sourceRevision:'fixture-layout',cardRevision:card.revision,article,product:'set',quantity:1,hardware:{},paint:true,sheetSpec,layout,sheetRateCodes:{[rows[0].lineKey]:'test-sheet'},fasteners:[{code:'test-screw',quantity:24}]};
+ const draft={article,dimensions:{gateWidthMm:3350,gateHeightMm:1800,wicketWidthMm:950,wicketHeightMm:1800},options:{installation:false,posts:false},fill:'sheet',sheetSpec,forgedFrame:{version:1,product:'set',hardware:{},paint:true}};
+ const rate=(code,group,unit,rateKop=100)=>({code,group,unit,rateKop});
+ const book={version:1,status:'draft',revision:13,entries:[rate('tube-40x25x2','materials','metre'),rate('tube-15x15x1_5','materials','metre'),rate('decor-test','materials','piece'),rate('forged-processing-per-m','wages','metre'),rate('forged-weld-'+key+'-set','wages','job'),rate('forged-consumables-'+key+'-set','materials','job'),rate('paint-powder','materials','kg',10000),rate('paint-lacquer','materials','kg',20000),rate('test-sheet','materials','piece',10000),rate('test-screw','materials','piece',100),rate('forged-fill-'+key+'-set','wages','job',5000)]};
+ const settings={dimensionBasis:'opening',paintPlan,fillPlan};
+ const before=JSON.stringify([draft,settings,book]);
+ const q=calculateForgedDraftScenario(fullTransfer,draft,book,settings);
+ const core=calculateForgedCoreScenario(fullTransfer,{article},book);
+ assert.equal(core.directKop,2510);
+ assert.deepEqual(q.plannedComponentsKop,{core:2510,fill:47400,paint:51000});
+ assert.equal(q.directKop,100910);assert.equal(q.knownDirectKop,q.directKop);assert.equal(q.status,'scenario');
+ assert.equal(q.tariffRevision,13);assert.equal(q.paintConsumables.allocation.actualKop,299997);
+ assert.equal(q.canQuote,false);assert.equal(q.canIssue,false);assert.equal(q.canReleaseProduction,false);assert.equal(q.canPurchase,false);assert.equal(q.canPost,false);
+ assert.equal(JSON.stringify([draft,settings,book]),before);
+ const run=(d=draft,b=book,s=settings)=>calculateForgedDraftScenario(fullTransfer,d,b,s);
+ assert.equal(run({...draft,fill:'open',sheetSpec:undefined},book,{dimensionBasis:'opening',paintPlan}).directKop,53510);
+ const unpainted={...draft,forgedFrame:{...draft.forgedFrame,paint:false}};
+ assert.equal(run(unpainted,book,{dimensionBasis:'opening',fillPlan:{...fillPlan,paint:false}}).directKop,49910);
+ for(const code of ['tube-40x25x2','paint-powder','test-sheet','forged-fill-'+key+'-set']){
+  const partial=run(draft,{...book,entries:book.entries.filter(e=>e.code!==code)});
+  assert.equal(partial.directKop,null);assert.equal(partial.status,'needsVerification');assert(partial.missing.includes(code));assert.equal(partial.canPost,false);
+ }
+ assert.equal(run(draft,book,{...settings,paintPlan:{...paintPlan,allocation:undefined}}).directKop,null);
+ assert.equal(run(draft,book,{...settings,fillPlan:{...fillPlan,fasteners:[]}}).directKop,null);
+ assert.throws(()=>run(draft,book,{...settings,fillPlan:{...fillPlan,fasteners:[{code:'decor-test',quantity:1}]}}));
+ assert.throws(()=>run(draft,book,{...settings,fillPlan:{...fillPlan,fasteners:[{code:'forged-consumables-'+key+'-set',quantity:1}]}}));
+ assert.equal(run(draft,{...book,entries:book.entries.map(e=>({...e,rateKop:0}))}).directKop,21000);
+}
+console.log('Complete forged planning: core/fill/paint, exact sum, missing components and release locks passed');

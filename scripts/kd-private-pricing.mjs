@@ -296,16 +296,31 @@ export function calculateForgedDraftScenario(transfer,draft,book,settings={}){
  if(p.status!=='scenario')return unavailable('unverifiedArticle',source);
  // A different card with the same catalogue identity is not interchangeable.
  if(p.dimensions.heightMm!==1800||active.includes('gate')&&p.dimensions.leafMm!==1665||active.includes('wicket')&&p.dimensions.wicketMm!==940)return unavailable('cardGeometryMismatch',source);
- if(draft.fill==='sheet'){
-  const fillScenario=forgedFillScenario(p,draft,settings.fillPlan,book);
-  const paintConsumables=paint?forgedPaintConsumables(p,settings.paintPlan,book):null;
-  return {...unavailable('fillCoreIntegrationPending',source),configuration:{...configuration,sheetSpec:fillScenario.sheetSpec},fillScenario,...(paint?{paintConsumables}:{})};
+ const core=costForgedProjection(p,book);
+ if(!paint&&draft.fill==='open')return {...core,configuration,...blocked};
+ const fillScenario=draft.fill==='sheet'?forgedFillScenario(p,draft,settings.fillPlan,book):null;
+ const paintConsumables=paint?forgedPaintConsumables(p,settings.paintPlan,book):null;
+ // Planned costs only. Never include actual expenses or pool remainders.
+ const seen=new Set();
+ for(const line of [...core.lines,...(fillScenario?.lines??[]),...(paintConsumables?.lines??[])]){
+  if(seen.has(line.code))throw Error('Повторная позиция материала или операции');
+  seen.add(line.code);
  }
- if(paint){
-  const paintConsumables=forgedPaintConsumables(p,settings.paintPlan,book);
-  return {...unavailable(paintConsumables.paintTotalKop===null?'paintAllocationMissing':'paintCoreIntegrationPending',source),paintConsumables};
+ const plannedComponentsKop={core:core.directKop,fill:fillScenario?fillScenario.fillTotalKop:0,paint:paintConsumables?paintConsumables.paintTotalKop:0};
+ let directKop=null;
+ if(Object.values(plannedComponentsKop).every(v=>v!==null)){
+  directKop=Object.values(plannedComponentsKop).reduce((n,v)=>n+v,0);
+  if(!Number.isSafeInteger(directKop))throw Error('Сумма превышает допустимую точность');
  }
- return {...costForgedProjection(p,book),configuration,...blocked};
+ const reasons=[];
+ if(paintConsumables?.paintTotalKop===null)reasons.push('paintAllocationMissing');
+ if(fillScenario?.fillTotalKop===null)reasons.push('fillSpecificationOrRatesMissing');
+ if(core.directKop===null)reasons.push('coreRatesMissing');
+ return {...source,article:validated.article,product,quantity,configuration:{...configuration,...(fillScenario?{sheetSpec:fillScenario.sheetSpec}:{})},
+  status:directKop===null?'needsVerification':'scenario',tariffRevision:book.revision,plannedComponentsKop,coreScenario:core,
+  directKop,knownDirectKop:directKop,missing:[...new Set([...core.missing,...(fillScenario?.missing??[]),...(paintConsumables?.missing??[]),...(paintConsumables?.missingOperations??[])])],
+  ...(reasons.length?{reason:reasons[0],reasons}:{}),...(fillScenario?{fillScenario}:{}),...(paintConsumables?{paintConsumables}:{}),
+  canPurchase:false,canPost:false,...blocked};
 }
 
 // Trusted private surface evidence for the entire selected lot, not opening
