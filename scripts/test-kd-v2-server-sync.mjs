@@ -43,7 +43,16 @@ require $argv[1].'/backend/surveyor.php';
 $db=kd_db();
 if ($db->query('SELECT DATABASE()')->fetchColumn()!=='kd_ci_synthetic' ||
     (int)$db->query('SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()')->fetchColumn()!==0) throw new RuntimeException('Not an empty synthetic database');
-foreach (explode(';',file_get_contents($argv[1].'/backend/schema.mysql.sql')) as $sql) if(trim($sql)!=='') $db->exec($sql);
+// These repository migrations contain plain DDL, not stored procedures or
+// string literals containing semicolons. Remove standalone SQL comments first.
+function applyFixtureDDL(PDO $db,string $path): void {
+ $source=file_get_contents($path);
+ if($source===false)throw new RuntimeException('Fixture schema unavailable');
+ $source=preg_replace('/^[ \t]*--[^\r\n]*/m','',$source);
+ if($source===null)throw new RuntimeException('Fixture schema comment parsing failed');
+ foreach(explode(';',$source) as $sql)if(trim($sql)!=='')$db->exec($sql);
+}
+applyFixtureDDL($db,$argv[1].'/backend/schema.mysql.sql');
 kd_surveyor_ensure_schema();
 $stmt=$db->prepare('INSERT INTO surveyor_users (name,username,password_hash,role,active) VALUES (?,?,?,?,1)');
 foreach (['owner'=>'owner','first'=>'surveyor','second'=>'surveyor','worker'=>'welder','other'=>'welder','painter'=>'painter','contractor'=>'contractor','master'=>'master','sheather'=>'sheather','unknown'=>'unknown'] as $login=>$role) {
@@ -51,7 +60,7 @@ foreach (['owner'=>'owner','first'=>'surveyor','second'=>'surveyor','worker'=>'w
 
 }
 // Explicit migration and pre-approved synthetic fixture, no HTTP issue route.
-foreach(explode(';',file_get_contents($argv[2])) as $sql)if(trim($sql)!=='')$db->exec($sql);
+applyFixtureDDL($db,$argv[2]);
 $insert=$db->prepare("INSERT INTO kd_v2_tasks (id,order_id,configuration_revision,contract_revision,item_id,operation,eligible_role,order_number,title,drawing_revision,depends_on,active,tariff_revision,amount_kop) VALUES (?,?,2,1,'item-1',?,?,'SYN-001',?,'synthetic-drawing-1',?,?,?,?)");
 $insert->execute(['task-fab','synthetic-order','fabrication','welder','Synthetic fabrication',null,1,'synthetic-rate-1',12300]);
 $insert->execute(['task-paint','synthetic-order','painting','painter','Synthetic painting','task-fab',1,null,null]);
