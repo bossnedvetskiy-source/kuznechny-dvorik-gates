@@ -48,6 +48,9 @@ const WORK_TYPES = {
   canopy: { label: 'Навес', short: 'Навес', className: 'canopy' }
 };
 const ROLE_LABELS = { owner: 'Собственник', surveyor: 'Замерщик' };
+// This shell is legacy/owner/surveyor only. Production staff need a separate
+// authenticated surface; never fall back to the surveyor workspace.
+const legacyRoleAllowed = role => Object.hasOwn(ROLE_LABELS, role);
 
 let db;
 let currentUser = null;
@@ -175,6 +178,7 @@ async function seedDatabase() {
 const SESSION_META_KEY = 'persistentSession';
 const LEGACY_SESSION_KEY = 'kdSurveyorSession';
 async function saveSession(user) {
+  if (!legacyRoleAllowed(user?.role)) throw new Error('Для этой роли нужен отдельный рабочий кабинет');
   await metaSet(SESSION_META_KEY, {id:user.id, signedInAt:Date.now()});
   // Older installs kept the session only until the next app process restart.
   try { sessionStorage.removeItem(LEGACY_SESSION_KEY); } catch {}
@@ -188,7 +192,7 @@ async function restoreSession() {
   }
   if (typeof session?.id !== 'string' || !session.id) return null;
   const user = await idbGet('employees', session.id);
-  if (!user?.active) {
+  if (!user?.active || !legacyRoleAllowed(user.role)) {
     await clearSession();
     return null;
   }
@@ -293,6 +297,9 @@ async function serverLogin(username, password) {
     method: 'POST',
     body: JSON.stringify({ username: username.trim(), password })
   });
+  if (!legacyRoleAllowed(data.user?.role)) {
+    throw Object.assign(new Error('Для этой роли нужен отдельный рабочий кабинет'), {status:403, unsupportedRole:true});
+  }
   await metaSet('serverToken', data.token);
   await metaSet('serverUser', data.user);
   return cacheAuthenticatedUser(data.user, username.trim().toLowerCase(), password);
@@ -303,6 +310,7 @@ async function localLogin(username, password) {
   const normalized = username.trim().toLowerCase();
   const employee = employees.find(x => String(x.login || '').toLowerCase() === normalized && x.active);
   if (!employee || !(await verifyPassword(password, employee))) return null;
+  if (!legacyRoleAllowed(employee.role)) throw new Error('Для этой роли нужен отдельный рабочий кабинет');
   return employee;
 }
 
@@ -311,6 +319,7 @@ async function login(username, password) {
     try {
       return await serverLogin(username, password);
     } catch (error) {
+      if (error.unsupportedRole) throw error;
       if (error.status === 401 || error.status === 429 || error.status === 400) return null;
       const cached = await localLogin(username, password);
       if (cached) {

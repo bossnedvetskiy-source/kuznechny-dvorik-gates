@@ -4602,3 +4602,38 @@ test('server production adapter preserves pending work across offline reopen, id
  expect(result.accepted.tasks[0]).toMatchObject({status:'accepted',revision:4,accrual:{amountKop:null,status:'awaitingRate'}});
  expect(result.eventCount).toBe(3);expect(result.denied).toBe(true);expect(result.locked.tasks).toEqual([]);expect(result.logout).toBe(true);
 });
+
+test('legacy shell refuses production accounts on restore and local sign-in',async({page})=>{
+ await login(page,'zamer','legacy');
+ const dbName='kd-surveyor-stage1';
+ await page.evaluate(async dbName=>{
+  const db=await new Promise((resolve,reject)=>{const q=indexedDB.open(dbName);q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});
+  await new Promise((resolve,reject)=>{
+   const tx=db.transaction(['employees'],'readwrite'),store=tx.objectStore('employees'),q=store.get('emp_surveyor');
+   q.onsuccess=()=>{
+    const user=q.result;
+    if(!user){tx.abort();return}
+    store.put({...user,role:'welder'});
+    for(const role of ['master','painter','sheather','contractor','unknown'])store.put({...user,id:'synthetic-'+role,login:'synthetic-'+role,role});
+   };
+   tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||Error('Synthetic seed failed'));
+  });
+  db.close();
+ },dbName);
+ await page.reload();
+ await expect(page.locator('#loginForm button[type="submit"]')).toBeEnabled({timeout:20000});
+ await expect(page.locator('#loginView')).toBeVisible();
+ await expect(page.locator('#mainView')).toBeHidden();
+ for(const user of ['zamer','synthetic-master','synthetic-painter','synthetic-sheather','synthetic-contractor','synthetic-unknown']){
+  await page.locator('#loginInput').fill(user);
+  await page.locator('#passwordInput').fill('1234');
+  await page.locator('#loginForm button[type="submit"]').click();
+  await expect(page.locator('#loginError')).toHaveText('Для этой роли нужен отдельный рабочий кабинет');
+  await expect(page.locator('#mainView')).toBeHidden();
+ }
+ await page.locator('#loginInput').fill('admin');
+ await page.locator('#passwordInput').fill('1234');
+ await page.locator('#loginForm button[type="submit"]').click();
+ await expect(page.locator('#mainView')).toBeVisible({timeout:20000});
+ await expect(page.locator('#ownerScreen')).toBeVisible();
+});
