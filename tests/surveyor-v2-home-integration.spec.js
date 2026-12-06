@@ -4883,9 +4883,9 @@ test('encrypted local backup restores only to a pristine database and excludes s
   await put(db,{employees:[{id:'owner-existing',role:'owner',active:true,login:'existing'}],clients:[{id:'keep-client',name:'KEEP'}],meta:[{key:'nextSurveyNumber',value:2}]});
   let overwriteDenied=false;try{await restoreLocalBackup(db,backup,passphrase)}catch{overwriteDenied=true}
   const kept=(await get(db,'clients')).map(x=>x.id);db.close();await remove(dbName);
-  const versionName=dbName+'-version',versionDb=await open(versionName,2);
+  const versionDb=await open(dbName,2);
   let versionDenied=false;try{await restoreLocalBackup(versionDb,backup,passphrase)}catch{versionDenied=true}
-  const versionUnchanged=(await get(versionDb,'clients')).length===0;versionDb.close();await remove(versionName);
+  const versionUnchanged=(await get(versionDb,'clients')).length===0;versionDb.close();await remove(dbName);
   const otherName=dbName+'-other',otherDb=await open(otherName);
   let otherDatabaseDenied=false;try{await restoreLocalBackup(otherDb,backup,passphrase)}catch{otherDatabaseDenied=true}
   const otherDatabaseUnchanged=(await get(otherDb,'clients')).length===0;otherDb.close();await remove(otherName);
