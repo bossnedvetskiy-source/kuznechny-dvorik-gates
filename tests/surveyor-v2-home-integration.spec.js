@@ -4907,7 +4907,7 @@ test('encrypted local backup restores only to a pristine database and excludes s
 
 test('owner can download encrypted backup while surveyor cannot access full export',async({page})=>{
  await login(page,'admin');
- await page.locator('.nav-btn[data-screen="settings"]').click();
+ await page.locator('#profileBtn').click();
  await expect(page.locator('#backupExportPanel')).toBeVisible();
  await expect(page.locator('#storageStatusDetail')).not.toHaveText('Проверяем состояние…');
  await page.locator('#backupExportPassphrase').fill('Long synthetic backup passphrase');
@@ -4929,10 +4929,10 @@ test('owner can download encrypted backup while surveyor cannot access full expo
  await expect(page.locator('#mainView')).toBeHidden();
  await page.locator('#loginInput').fill('admin');await page.locator('#passwordInput').fill('1234');await page.locator('#loginForm button[type="submit"]').click();
  await expect(page.locator('#mainView')).toBeVisible();
- await page.locator('.nav-btn[data-screen="settings"]').click();
+ await page.locator('#profileBtn').click();
  await expect(page.locator('#backupExportPanel')).toBeVisible();
  await page.locator('#logoutBtn').click();
  await login(page,'zamer');
- await page.locator('.nav-btn[data-screen="settings"]').click();
+ await page.locator('#profileBtn').click();
  await expect(page.locator('#backupExportPanel')).toBeHidden();
 });
