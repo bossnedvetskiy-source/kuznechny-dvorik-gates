@@ -4573,7 +4573,7 @@ test('server production adapter preserves pending work across offline reopen, id
   const final=await store.flush();const repeated=requests[0]===requests[1];
   principal=owner;const supervisor=make(owner);await supervisor.refresh();
   offline=true;const pendingAccept=await supervisor.enqueue('task-1','accept');
-  db.close();db=await open();const resumedSupervisor=make(owner);const ownerOffline=await resumedSupervisor.load();offline=false;
+  db.close();db=await open();store=make(actor);const resumedSupervisor=make(owner);const ownerOffline=await resumedSupervisor.load();offline=false;
   conflict=true;const blocked=await resumedSupervisor.flush();
   const retained=await resumedSupervisor.load();
   conflict=false;await resumedSupervisor.refresh();
