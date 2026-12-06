@@ -33,7 +33,9 @@ function identities(files){
     const file=spec.file.replace(/\\/g,'/');
     const relative=file.startsWith('tests/')?file:'tests/'+file;
     assert(allowed.has(relative),'Unexpected file in listing: '+relative);
-    keys.push(JSON.stringify([relative,spec.line,spec.column,path,spec.title,test.projectName??'',test.repeatEachIndex??0]));
+    // Source line/column can shift between Playwright's full and filtered JSON listings;
+    // stable identity is file + suite path + title + project + repeat index.
+    keys.push(JSON.stringify([relative,path,spec.title,test.projectName??'',test.repeatEachIndex??0]));
    }
   }
   for(const child of s.suites??[])visit(child,path);
