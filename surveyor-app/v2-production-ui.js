@@ -226,9 +226,10 @@ export function mountPersonalProductionQueue(root,{store,actor,isActive,online=(
   obscure();
   if(document.hidden)return;
   if(busy){needsCheck=true;return}
-  void update(owner&&online());
+  // Every role revalidates the session and sends its queue when back online.
+  void update(online());
  }
- function onNetwork(){if(owner)recheck()}
+ function onNetwork(){if(owner||online())recheck()}
  function onVisibility(){if(document.hidden)onHide();else recheck()}
  function onFocus(){if(obscured||!allowed()||view?.verifiedAt!=null&&(Date.now()<view.verifiedAt||Date.now()-view.verifiedAt>leaseMs))recheck()}
  function render(){

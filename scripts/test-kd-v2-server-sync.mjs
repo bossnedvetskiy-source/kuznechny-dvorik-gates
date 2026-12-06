@@ -325,8 +325,10 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
   check(local.offline,'actual browser network failure reported');
   browserCommands=local.commands;
   eq(browserCommands.length,2,'two stable command IDs');
+  // Reconnection alone must flush a worker's queue; no manual button press.
+  const posted=page.waitForRequest(r=>r.method()==='POST'&&new URL(r.url()).pathname==='/api/surveyor/production-tasks-v2');
   await context.setOffline(false);
-  await personal.getByRole('button',{name:'Синхронизировать · 2',exact:true}).click();
+  eq((await posted).postDataJSON().requestId,browserCommands[0].requestId,'worker automatic reconnect reuses pending request ID');
   await expect(personal.getByRole('button',{name:'Обновить',exact:true})).toBeEnabled();
   await expect(task).toContainText('На приёмке');
   await expect(task).not.toContainText('не подтверждено');

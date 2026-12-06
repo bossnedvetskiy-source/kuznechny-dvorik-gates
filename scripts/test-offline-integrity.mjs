@@ -1,5 +1,6 @@
 import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
+import {runInNewContext} from 'node:vm';
 
 const [sw, app, offlineApp, manifest, delivery, htaccess, devPreviewBuilder] = await Promise.all([
   readFile('site-sw.js','utf8'),
@@ -86,5 +87,30 @@ assert.equal(parsedManifest.display, 'standalone', 'PWA must remain standalone')
 
 assert(htaccess.includes('X-Frame-Options "DENY"'), 'Clickjacking protection missing');
 assert(htaccess.includes('Permissions-Policy'), 'Permissions-Policy missing');
+
+
+// Exercise the actual fetch listeners without a browser or external API.
+// An authenticated request and every private surveyor route must be left
+// entirely to the browser network stack (no respondWith/cache fallback).
+const privateWorkers=[sw,await readFile('surveyor-app/sw.js','utf8')];
+for(const source of privateWorkers){
+ let listener;
+ const origin='https://synthetic.invalid';
+ const self={location:{origin},addEventListener:(name,fn)=>{if(name==='fetch')listener=fn}};
+ runInNewContext(source,{self,URL,Request,Response,Headers});
+ assert.equal(typeof listener,'function');
+ for(const [path,headers,mode] of [
+  ['/api/surveyor/me',{},'same-origin'],
+  ['/api/surveyor/production-tasks-v2',{authorization:'Bearer synthetic-only'},'same-origin'],
+  ['/prefix/api/surveyor/production-assignees-v2',{},'same-origin'],
+  ['/private-data.json',{authorization:'Bearer synthetic-only'},'same-origin'],
+  ['/api/surveyor/production-tasks-v2',{},'navigate']
+ ]){
+  let intercepted=false;
+  listener({request:{url:origin+path,method:'GET',headers:new Headers(headers),mode},respondWith:()=>{intercepted=true}});
+  assert.equal(intercepted,false,'Private request intercepted by service worker: '+path);
+ }
+}
+console.log('Private production requests bypass both service worker fetch listeners');
 
 console.log(`Offline/app integrity checks passed: ${rows.length} settlements`);

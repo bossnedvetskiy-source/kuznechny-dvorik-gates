@@ -444,6 +444,8 @@ self.addEventListener('fetch',event=>{
   const request=event.request;
   const url=new URL(request.url);
   if(url.origin!==self.location.origin)return;
+  // Private surveyor/production requests must bypass every shared cache.
+  if(request.headers.has('authorization')||/(?:^|\/)api\/surveyor(?:\/|$)/i.test(url.pathname))return;
   if(request.method==='POST'&&url.pathname==='/api/leads'){
     event.respondWith((async()=>{
       try{return await fetch(request.clone())}
