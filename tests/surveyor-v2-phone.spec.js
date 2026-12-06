@@ -524,9 +524,14 @@ test('serial purpose selects compatible profiles and persists universal gate and
  await expect(home.locator('[data-swing-field="profile"] option')).toHaveCount(2);
  await home.locator('[data-swing-field="profile"]').selectOption('40x25x2');
  await expect(home.locator('[data-swing-live-leaf="1"]')).toHaveAttribute('data-width-mm','1665');
+ await home.locator('[data-swing-field="bolts"]').check();
+ await expect(home.locator('[data-swing-plan]')).toContainText('Задний комплект (закрывашка включена)');
+ await expect(home.locator('[data-swing-plan]')).not.toContainText('Задняя закрывашка · 40×20×2');
  const cutDetails=home.locator('[data-swing-live-details]');
  await cutDetails.locator(':scope > summary').click();
  await home.locator('[data-serial-cut-register]>summary').click();
+ await expect(home.locator('[data-serial-rear-kit]')).toContainText('5 м всего');
+ await expect(home.locator('[data-serial-cut-role="rear-closure"]')).toContainText('4200');
  const innerStock=home.locator('[data-serial-inner-stock]');
  await expect(innerStock).toBeVisible();
  await expect(innerStock).toContainText('хлысты 6 м — 5 шт.');

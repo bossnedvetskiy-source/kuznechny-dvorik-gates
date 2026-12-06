@@ -320,6 +320,26 @@ test('unified cut register keeps geometry, axis and nominal rows distinct',()=>{
 });
 
 
+test('approved standard rear kit includes closure once and does not invent pin lengths',()=>{
+ const draft=normalizeBasketDraft('frames',{gapMode:'serialConstructionV2',purpose:'sheet',profile:'40x25x2',bolts:true,includeRearClosure:true});
+ for(const product of ['gate','set'])for(const width of [3399,3400,3401,4500])for(const includeRearClosure of [false,true])for(const bolts of [false,true]){
+  const p=swingFramePlan({...draft,product,gateWidthMm:width,includeRearClosure,bolts});
+  assert.deepEqual(p.errors,[]);
+  const full=width===3400&&includeRearClosure&&bolts;
+  assert.equal(p.cutRegister.rearFullKitNominalMm,full?5000:null);
+  const materials=p.materials.filter(m=>m.profile==='40x20x2');
+  assert.equal(materials.length,includeRearClosure?1:0);
+  if(includeRearClosure)assert.equal(materials[0].mm,full?5000:width+800);
+  const closure=p.cutRegister.rows.filter(r=>r.role==='rear-closure');
+  assert.equal(closure.length,includeRearClosure?1:0);
+  if(includeRearClosure)assert.equal(closure[0].lengthMm,width+800);
+  assert.equal(p.cutRegister.rows.some(r=>r.role==='rear-pins'),false);
+  assert.equal(p.cutRegister.purchaseMm,null);assert.equal(p.cutRegister.canQuote,false);assert.equal(p.cutRegister.canReleaseProduction,false);
+ }
+ const wicket=swingFramePlan({...draft,product:'wicket'});assert.equal(wicket.cutRegister.rearFullKitNominalMm,null);
+ const built=swingFramePlan({...draft,profile:'60x40x2',wicketType:'builtIn',builtInGeometryVersion:'serialBuiltInFullHeight60V2'});assert.deepEqual(built.errors,[]);assert.equal(built.cutRegister.rearFullKitNominalMm,null);
+});
+
 test('serial drawings and material estimates use the same preliminary register',()=>{
  for(const [purpose,profile,total] of [['sheet','40x25x2',25880],['chess','60x40x2',25190],['universal','40x20x2',0],['louver','60x40x2',0]]){
   const draft=normalizeBasketDraft('frames',{gapMode:'serialConstructionV2',purpose,profile,includeReceivers:purpose!=='universal'});

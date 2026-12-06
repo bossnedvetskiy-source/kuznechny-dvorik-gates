@@ -110,10 +110,11 @@ export function serialSwingNominalGeometry(input={}){
   // The earlier workbook's W+800 is a nominal length, not an approved cut list.
   const {includeRearClosure=true,bolts=true}=input;
   if(typeof includeRearClosure!=='boolean'||typeof bolts!=='boolean')throw Error('Некорректная комплектация задней части');
-  const rear=receiverGeometry.leafWidthMm===null?null:{includeRearClosure,bolts,closureProfile:'40x20x2',closureNominalMm:includeRearClosure?input.widthMm+800:0,nominalOnly:true,pinCount:null};
+  const rear=receiverGeometry.leafWidthMm===null?null:{includeRearClosure,bolts,closureProfile:'40x20x2',closureNominalMm:includeRearClosure?input.widthMm+800:0,fullKitNominalMm:includeRearClosure&&bolts&&input.widthMm===3400?5000:null,nominalOnly:true,pinCount:null};
   const warnings=['Рез 3 мм, без дополнительной торцовки и припуска; полный раскрой и косые резы требуют проверки'];
   if(rear===null)warnings.push('Уточнить заднюю комплектацию отдельно стоящей калитки');
-  else if(rear.includeRearClosure||rear.bolts)warnings.push('Уточнить состав штырей и правила стоимости неполного комплекта');
+  else if(rear.fullKitNominalMm!==null)warnings.push('5 м на полный задний комплект, закрывашка включена; размеры штырей не подтверждены');
+  else if(rear.includeRearClosure||rear.bolts)warnings.push('Расход заднего комплекта не подтверждён; учтена только известная геометрия закрывашки');
   if(construction.inner)warnings.push('Уточнить стыки внутренней рамки');
   if(construction.bracing)warnings.push('Диагональ разделена средней горизонталью; осевая длина не является длиной заготовок. Заполнение выбирает клиент, пригодность под нагрузку не подтверждена');
   if(input.widthMm>4000&&receiverGeometry.leafWidthMm!==null)warnings.push('Уточнить усиление при проёме ворот более 4 м');
@@ -249,7 +250,7 @@ export function serialSwingCutRegister(input={}){
   // Only fully known square-ended inner members may use this stock projection.
   // Never infer an overall purchasing quantity from this partial calculation.
   const innerStock=inner.totalMm>0&&inner.groups.every(x=>x.lengthMm+SERIAL_SWING_KERF_MM<=6000)?serialSwingInnerStockPreview(input,SERIAL_SWING_CUT_POLICY):null;
-  return {version:'serialCutRegisterV1',unit:'mm',status:'preliminary',rows,pending,cutPolicyVersion:SERIAL_SWING_CUT_POLICY.version,kerfMm:SERIAL_SWING_KERF_MM,pieceAllowanceMm:SERIAL_SWING_CUT_POLICY.pieceAllowanceMm,endTrimMm:SERIAL_SWING_CUT_POLICY.endTrimMm,innerStock,purchaseMm:null,canQuote:false,canReleaseProduction:false};
+  return {version:'serialCutRegisterV1',unit:'mm',status:'preliminary',rows,pending,cutPolicyVersion:SERIAL_SWING_CUT_POLICY.version,kerfMm:SERIAL_SWING_KERF_MM,pieceAllowanceMm:SERIAL_SWING_CUT_POLICY.pieceAllowanceMm,endTrimMm:SERIAL_SWING_CUT_POLICY.endTrimMm,innerStock,rearFullKitNominalMm:g.rear?.fullKitNominalMm??null,purchaseMm:null,canQuote:false,canReleaseProduction:false};
 }
 // Known subset only: retain both outer frames, external receivers, rear
 // supplies and the unaffected leaf. The affected leaf's internal members
@@ -261,7 +262,7 @@ export function serialBuiltInKnownRegister(input={}){
   const rows=base.rows.filter(row=>row.leafIndex!==affected||row.role.startsWith('outer-'));
   const pending=base.pending.filter(row=>row.leafIndex!==affected);
   pending.push({role:'built-in-wicket',leafIndex:affected,reason:placement.topology?'Схема на всю высоту: верхняя труба и порог уже входят в наружную раму. Две стойки и полотно 60×40×2 согласованы. Их длины, длины трёх зон 20×20 и зазоры не рассчитаны. Ведомость неполная.':'Не рассчитаны две стойки, верхний узел, порог, полотно калитки, зазоры и замещаемые внутренние перемычки. Ведомость неполная.'});
-  return {...base,version:'serialBuiltInKnownRegisterV1',complete:false,rows,pending,innerStock:null,purchaseMm:null,canQuote:false,canReleaseProduction:false};
+  return {...base,version:'serialBuiltInKnownRegisterV1',complete:false,rows,pending,innerStock:null,rearFullKitNominalMm:null,purchaseMm:null,canQuote:false,canReleaseProduction:false};
 }
 export function simpleGateGeometry(input={}){
   const c={widthMm:3400,heightMm:1800,wicketWidthMm:1000,wicketHeightMm:1800,profile:'60x40x2',wicketType:'separate',gapMode:'excel',...input};
@@ -465,7 +466,7 @@ function buildFullHeight60Register(p,base,widthMm){
  if(!standard)pending.push({role:'built-in-reinforcement',reason:'Уточнить внутренние стойки и усиление нестандартных габаритов'});
  pending.push({role:'built-in-hardware',reason:'Проверить реальный узел петли при номинальном зазоре 0 мм, замок и раскрой'});
  const nominalTotalsMm=standard?Object.fromEntries(['60x40x2','20x20x1.5','40x20x2'].map(profile=>[profile,rows.filter(r=>r.profile===profile).reduce((n,r)=>n+r.count*r.lengthMm,0)])):null;
- return {...d,register:{...base,version:'serialBuiltInFullHeightRegisterV2',rows,pending,complete:false,geometryComplete:standard,nominalTotalsMm,innerStock:null,purchaseMm:null,canQuote:false,canReleaseProduction:false}};
+ return {...d,register:{...base,version:'serialBuiltInFullHeightRegisterV2',rows,pending,complete:false,geometryComplete:standard,nominalTotalsMm,innerStock:null,rearFullKitNominalMm:null,purchaseMm:null,canQuote:false,canReleaseProduction:false}};
 }
 export function serialBuiltInFullHeightGeometry(input={}){
  const p=serialBuiltInWicketPlacement(input);
