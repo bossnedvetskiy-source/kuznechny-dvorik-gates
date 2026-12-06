@@ -4544,6 +4544,7 @@ test('server production adapter preserves pending work across offline reopen, id
    if(offline)throw Object.assign(Error('Offline'),{network:true});
    if(revoked)fail(401);
    if(path==='/me')return {user:principal};
+   if(path==='/production-assignees-v2')return {assignees:[{id:actor.id,name:'Synthetic worker',role:'welder'}]};
    if(options.method==='GET')return {tasks:principal.role==='owner'||server.assigneeId===principal.id?[structuredClone(server)]:[],canReleaseProduction:false};
    const c=JSON.parse(options.body);requests.push(c.requestId);posts++;
    if(conflict)fail(409);
@@ -4571,19 +4572,20 @@ test('server production adapter preserves pending work across offline reopen, id
   offline=false;lost=true;const partial=await store.flush();
   const final=await store.flush();const repeated=requests[0]===requests[1];
   principal=owner;const supervisor=make(owner);await supervisor.refresh();
-  const pendingAccept=await supervisor.enqueue('task-1','accept');
-  conflict=true;const blocked=await supervisor.flush();
-  const retained=await supervisor.load();
-  conflict=false;await supervisor.refresh();
-  await supervisor.discardConflict(blocked.conflict.requestId);
-  await supervisor.enqueue('task-1','accept');
-  const accepted=await supervisor.flush();
+  offline=true;const pendingAccept=await supervisor.enqueue('task-1','accept');
+  db.close();db=await open();const resumedSupervisor=make(owner);const ownerOffline=await resumedSupervisor.load();offline=false;
+  conflict=true;const blocked=await resumedSupervisor.flush();
+  const retained=await resumedSupervisor.load();
+  conflict=false;await resumedSupervisor.refresh();
+  await resumedSupervisor.discardConflict(blocked.conflict.requestId);
+  await resumedSupervisor.enqueue('task-1','accept');
+  const accepted=await resumedSupervisor.flush();
   principal=actor;await store.refresh();revoked=true;
   let denied=false;try{await store.refresh()}catch{denied=true}
   const locked=await store.load();
   active=false;let logout=false;try{await store.load()}catch{logout=true}
   db.close();
-  return {initial,started,completed,selfAccept,reopened,isolated,expired,rolledBack,rollbackCommand,partial,final,repeated,posts,eventCount:events.size,pendingAccept,blocked,retained,accepted,denied,locked,logout};
+  return {initial,started,completed,selfAccept,reopened,isolated,expired,rolledBack,rollbackCommand,partial,final,repeated,posts,eventCount:events.size,pendingAccept,ownerOffline,blocked,retained,accepted,denied,locked,logout};
  });
  expect(result.initial.tasks[0]).toMatchObject({status:'assigned',revision:1,pendingCount:0});
  expect(result.started.tasks[0]).toMatchObject({status:'assigned',localStatus:'working',revision:1,localRevision:2});
@@ -4598,6 +4600,8 @@ test('server production adapter preserves pending work across offline reopen, id
  expect(result.final).toMatchObject({pendingCount:0,tasks:[{status:'completed',revision:3,accrual:null}]});
  expect(result.repeated).toBe(true);
  expect(result.pendingAccept.tasks[0]).toMatchObject({status:'completed',localStatus:'accepted',accrual:null});
+ expect(result.ownerOffline).toMatchObject({pendingCount:1,assignees:[{id:'surveyor:71',role:'welder'}],tasks:[{status:'completed',localStatus:'accepted',accrual:null}]});
+ expect(result.final.assignees).toEqual([]);
  expect(result.blocked.conflict.status).toBe(409);expect(result.retained.pendingCount).toBe(1);
  expect(result.accepted.tasks[0]).toMatchObject({status:'accepted',revision:4,accrual:{amountKop:null,status:'awaitingRate'}});
  expect(result.eventCount).toBe(3);expect(result.denied).toBe(true);expect(result.locked.tasks).toEqual([]);expect(result.logout).toBe(true);
@@ -4686,15 +4690,14 @@ test('owner production queue uses exact staff qualification and confirms accrual
   const root=document.createElement('main');root.id='owner-production-test';root.style.cssText='position:fixed;inset:0;background:white;z-index:99999;overflow:auto;color:black';document.body.append(root);
   const base={id:'owner-wait',assigneeId:null,operation:'fabrication',eligibleRole:'master',active:true,orderNumber:'SYN-001',title:'Ферма',status:'waiting',localStatus:'waiting',revision:0,localRevision:0,pendingCount:0,dueDate:null,lastReason:null,drawingRevision:'synthetic-1',accrual:null};
   const done={...base,id:'owner-done',eligibleRole:'welder',assigneeId:'surveyor:71',title:'Каркас',status:'completed',localStatus:'completed',revision:3,localRevision:3};
-  let state={tasks:[base,done],pendingCount:0,locked:false,conflict:null},net=true,cmd=null,hold=false;
+  let state={tasks:[base,done],pendingCount:0,locked:false,conflict:null,assignees:[{id:'surveyor:71',name:'Сварщик учебный',role:'welder'},{id:'surveyor:72',name:'Мастер учебный',role:'master'}]},net=true,cmd=null,hold=false;
   const store={load:async()=>structuredClone(state),flush:async()=>{
    if(cmd&&!hold){const row=state.tasks.find(t=>t.id===cmd.id);row.status=row.localStatus;row.revision=row.localRevision;row.pendingCount=0;if(cmd.action==='assign'){row.assigneeId=cmd.extra.assigneeId;row.dueDate=cmd.extra.dueDate}if(cmd.action==='accept')row.accrual={amountKop:50000,costGroup:'wages'};cmd=null;state.pendingCount=0}
    return structuredClone(state);
   },enqueue:async(id,action,extra)=>{
    cmd={id,action,extra};const row=state.tasks.find(t=>t.id===id);row.localStatus=action==='assign'?'assigned':'accepted';row.localRevision++;row.pendingCount=1;state.pendingCount=1;return structuredClone(state)
   }};
-  const directory={assignees:[{id:'surveyor:71',name:'Сварщик учебный',role:'welder'},{id:'surveyor:72',name:'Мастер учебный',role:'master'}]};
-  const view=mountPersonalProductionQueue(root,{store,actor,isActive:()=>true,online:()=>net,loadAssignees:async()=>directory});
+  const view=mountPersonalProductionQueue(root,{store,actor,isActive:()=>true,online:()=>net});
   window.__ownerProductionTest={hold:()=>{hold=true},release:()=>{hold=false},offline:()=>{net=false;window.dispatchEvent(new Event('offline'))},online:()=>{net=true;window.dispatchEvent(new Event('online'))},destroy:()=>view.destroy()};
  });
  const root=page.locator('#owner-production-test');
@@ -4706,17 +4709,17 @@ test('owner production queue uses exact staff qualification and confirms accrual
  await wait.locator('[data-owner-action="assign"]').click();
  await expect(wait).toContainText('Срок: 2026-12-10');
  await expect(wait).toContainText('Исполнитель: Мастер учебный');
- await page.evaluate(()=>window.__ownerProductionTest.hold());
+ await page.evaluate(()=>window.__ownerProductionTest.offline());
+ await expect(root).toContainText('Без интернета: действия сохраняются на телефоне');
  await done.locator('[data-owner-action="accept"]').click();
  await expect(done).toContainText('На телефоне: Принято · не подтверждено');
  await expect(root.locator('[data-personal-confirmed-accrual]')).toHaveCount(0);
- await page.evaluate(()=>window.__ownerProductionTest.release());
- await root.getByRole('button',{name:'Синхронизировать · 1',exact:true}).click();
+ await page.evaluate(()=>window.__ownerProductionTest.online());
  await expect(done).toHaveCount(0);
  await expect(root.locator('[data-personal-confirmed-accrual="owner-done"]')).toContainText('500');
  await page.evaluate(()=>window.__ownerProductionTest.offline());
- await expect(root).toContainText('Без интернета: просмотр');
- await expect(root.locator('[data-owner-action]')).toHaveCount(0);
+ await expect(root).toContainText('Без интернета: действия сохраняются на телефоне');
+ await expect(wait.locator('[data-owner-action="assign"]')).toBeVisible();
  await page.evaluate(()=>window.__ownerProductionTest.destroy());
  await expect(root.locator('[data-personal-production-queue]')).toHaveCount(0);
 });

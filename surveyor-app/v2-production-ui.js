@@ -199,10 +199,10 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
 // device session and destroy this view on logout. Never mount in the legacy
 // surveyor shell or use the training role selector as authentication.
 // The server is authoritative for prerequisites, acceptance and money.
-export function mountPersonalProductionQueue(root,{store,actor,isActive,online=()=>navigator.onLine,confirmDiscard=()=>false,loadAssignees}){
+export function mountPersonalProductionQueue(root,{store,actor,isActive,online=()=>navigator.onLine,confirmDiscard=()=>false}){
  const staff=['welder','master','painter','sheather','contractor'];
  const owner=actor?.role==='owner';
- if((!owner&&!staff.includes(actor?.role))||typeof actor.id!=='string'||typeof isActive!=='function'||!isActive()||owner&&typeof loadAssignees!=='function')throw Error('Персональный кабинет недоступен');
+ if((!owner&&!staff.includes(actor?.role))||typeof actor.id!=='string'||typeof isActive!=='function'||!isActive())throw Error('Персональный кабинет недоступен');
  const add=(parent,tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;parent.append(e);return e};
  const button=(parent,label,fn,primary=false)=>{const e=add(parent,'button',label);e.type='button';e.className='kd-v2-action'+(primary?' primary':'');e.onclick=fn;return e};
  const money=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n/100);
@@ -239,7 +239,7 @@ export function mountPersonalProductionQueue(root,{store,actor,isActive,online=(
   obscured=false;syncButton.disabled=false;
   if(view&&!view.locked&&Number.isSafeInteger(view.verifiedAt)){
    const remaining=view.verifiedAt+leaseMs-Date.now();
-   if(remaining<0||Date.now()<view.verifiedAt){view={...view,locked:true,tasks:[],conflict:null}}
+   if(remaining<0||Date.now()<view.verifiedAt){view={...view,locked:true,tasks:[],assignees:[],conflict:null};directory=[]}
    else leaseTimer=setTimeout(recheck,remaining+1);
   }
   syncButton.textContent=view?.pendingCount?'Синхронизировать · '+view.pendingCount:'Обновить';
@@ -276,7 +276,7 @@ export function mountPersonalProductionQueue(root,{store,actor,isActive,online=(
    if(owner)add(line,'small',(directoryById().get(t.assigneeId)?.name||t.assigneeId||'Исполнитель не назначен')+' · '+(t.accrual?.costGroup==='installation'?'Услуги монтажа':'Зарплата'));
    add(line,'p',Number.isSafeInteger(value)&&value>=0?money(value):'Ожидает расценки').dataset.personalConfirmedAccrual=t.id;
   }
-  if(owner&&!online())add(body,'p','Без интернета: просмотр. Назначение и приёмка требуют связи с сервером.');
+  if(owner&&!online())add(body,'p','Без интернета: действия сохраняются на телефоне. Начисления только после подтверждения сервера.');
   if(!activeRows.length)add(body,'p',owner?'Нет активных заданий.':'Нет активных назначенных заданий.');
   const ordered=owner?[...activeRows].sort((a,b)=>Number(b.status==='completed')-Number(a.status==='completed')||Number(b.status==='waiting')-Number(a.status==='waiting')):activeRows;
   for(const t of ordered){
@@ -292,8 +292,8 @@ export function mountPersonalProductionQueue(root,{store,actor,isActive,online=(
    if(owner){
     add(c,'p','Профессия: '+(roles[t.eligibleRole]||'Уточнить'));
     add(c,'p','Исполнитель: '+(directoryById().get(t.assigneeId)?.name||t.assigneeId||'Не назначен'));
-    if(!online()||view.pendingCount)continue;
-    const run=(action,extra={})=>{if(online())void perform(()=>store.enqueue(t.id,action,extra));else recheck()};
+    if(t.pendingCount)continue;
+    const run=(action,extra={})=>void perform(()=>store.enqueue(t.id,action,extra));
     if(['waiting','assigned'].includes(t.status)){
      const candidates=directory.filter(r=>r.role===t.eligibleRole);
      if(!candidates.length){add(c,'small','Нет доступных исполнителей этой профессии. Обновите список.');continue}
@@ -335,23 +335,13 @@ export function mountPersonalProductionQueue(root,{store,actor,isActive,online=(
    view=await fn();if(!allowed())return;
    if(send&&online())view=await store.flush();
    if(!allowed())return;
-   if(owner){
-    directory=[];
-    if(online()&&!view.locked){
-     const result=await loadAssignees();
-     if(!allowed())return;
-     if(!result||!Array.isArray(result.assignees)||result.assignees.length>500||
-        result.assignees.some(r=>!r||Object.keys(r).sort().join(',')!=='id,name,role'||typeof r.id!=='string'||!/^surveyor:[1-9]\d{0,9}$/.test(r.id)||typeof r.name!=='string'||!staff.includes(r.role))||
-        new Set(result.assignees.map(r=>r.id)).size!==result.assignees.length)throw Error('Список исполнителей не подтверждён');
-     directory=result.assignees;
-    }
-   }
+   if(owner)directory=view.locked?[]:view.assignees??[];
    status.textContent=view.conflict?'Требуется сверка':view.pendingCount?'Действия сохранены на телефоне':'Данные обновлены';
   }catch(e){
    if(!allowed())return;
    directory=[];
    if([401,403,503].includes(e?.status)){try{await store.lock()}catch{}view=null}
-   else try{view=await store.load()}catch{view=null}
+   else try{view=await store.load();if(owner&&!view.locked)directory=view.assignees??[]}catch{view=null}
    if(!allowed())return;
    status.textContent=e?.network?'Нет связи с сервером. Проверьте очередь.':(e?.message||'Не удалось выполнить действие');
   }finally{

@@ -36,7 +36,13 @@ function cleanList(response,actor){
  if(new Set(tasks.map(t=>t.id)).size!==tasks.length)throw err('Повтор задания');
  return tasks;
 }
-function empty(){return {version:1,serial:0,verifiedAt:null,lastClock:null,locked:false,tasks:[],pending:[],conflict:null}}
+function cleanAssignees(response){
+ if(!exact(response,['assignees'])||!Array.isArray(response.assignees)||response.assignees.length>500||
+    response.assignees.some(r=>!exact(r,['id','name','role'])||!staffId(r.id)||typeof r.name!=='string'||!r.name.trim()||r.name.length>120||!roles.slice(1).includes(r.role))||
+    new Set(response.assignees.map(r=>r.id)).size!==response.assignees.length)throw err('Список исполнителей не подтверждён');
+ return structuredClone(response.assignees);
+}
+function empty(){return {version:1,serial:0,verifiedAt:null,lastClock:null,locked:false,tasks:[],assignees:[],pending:[],conflict:null}}
 function usable(s,now){return !s.locked&&Number.isSafeInteger(s.verifiedAt)&&now>=s.verifiedAt&&now>=s.lastClock&&now-s.verifiedAt<=leaseMs}
 function project(s,actor,now){
  const allowed=usable(s,now);
@@ -52,7 +58,7 @@ function project(s,actor,now){
   }
   return {...t,localStatus,localRevision,localAssigneeId,pendingCount:pending.length,hasConflict:s.conflict?.taskId===t.id};
  }):[];
- return {tasks,pendingCount:s.pending.length,conflict:allowed?structuredClone(s.conflict):null,locked:!allowed,verifiedAt:allowed?s.verifiedAt:null};
+ return {tasks,assignees:allowed&&actor.role==='owner'?structuredClone(s.assignees??[]):[],pendingCount:s.pending.length,conflict:allowed?structuredClone(s.conflict):null,locked:!allowed,verifiedAt:allowed?s.verifiedAt:null};
 }
 export function createProductionSyncStore(db,actor,{isActive,request,clock=()=>Date.now()}){
  if(!roles.includes(actor?.role)||!(staffId(actor.id)||actor.role==='owner'&&/^admin:[1-9]\d{0,9}$/.test(actor.id))||typeof isActive!=='function'||typeof request!=='function')throw err('Персональная очередь недоступна');
@@ -87,7 +93,7 @@ export function createProductionSyncStore(db,actor,{isActive,request,clock=()=>D
   s.lastClock=Math.max(s.lastClock??0,t);
   return project(s,actor,t);
  });
- const lock=()=>run(true,s=>{s.tasks=[];s.locked=true;s.verifiedAt=null;s.conflict=null;return project(s,actor,now())});
+ const lock=()=>run(true,s=>{s.tasks=[];s.assignees=[];s.locked=true;s.verifiedAt=null;s.conflict=null;return project(s,actor,now())});
  async function identity(){
   check();
   const me=await request('/me',{method:'GET'});check();
@@ -97,9 +103,10 @@ export function createProductionSyncStore(db,actor,{isActive,request,clock=()=>D
   const serial=await run(false,s=>s.serial);
   await identity();
   const tasks=cleanList(await request('/production-tasks-v2',{method:'GET'}),actor);check();
+  const assignees=actor.role==='owner'?cleanAssignees(await request('/production-assignees-v2',{method:'GET'})):[];check();
   return run(true,s=>{
    if(s.serial!==serial)throw err('Очередь изменилась в другой вкладке. Обновите данные');
-   const t=now();s.tasks=tasks;s.verifiedAt=t;s.lastClock=t;s.locked=false;
+   const t=now();s.tasks=tasks;s.assignees=assignees;s.verifiedAt=t;s.lastClock=t;s.locked=false;
    return project(s,actor,t);
   });
  }
@@ -121,7 +128,7 @@ export function createProductionSyncStore(db,actor,{isActive,request,clock=()=>D
    // A stale local projection cannot produce further commands until reconciled.
    if(task.pendingCount&&task.localRevision!==task.revision+task.pendingCount)throw err('Сначала синхронизируйте прежние действия');
    if(action==='assign'){
-    if(!exact(extra,['assigneeId','dueDate'])||!staffId(extra.assigneeId)||!date(extra.dueDate))throw err('Проверьте исполнителя и срок');
+    if(!exact(extra,['assigneeId','dueDate'])||!staffId(extra.assigneeId)||!date(extra.dueDate)||!(s.assignees??[]).some(r=>r.id===extra.assigneeId&&r.role===task.eligibleRole))throw err('Проверьте исполнителя и срок');
    }else if(['return','block'].includes(action)){
     if(!exact(extra,['reason'])||typeof extra.reason!=='string'||!extra.reason.trim()||extra.reason.trim().length>250)throw err('Укажите причину');
     extra={reason:extra.reason.trim()};

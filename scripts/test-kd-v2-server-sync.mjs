@@ -211,7 +211,7 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
     const request=createProductionTransport(actor,token,isActive);
     const store=createProductionSyncStore(db,actor,{isActive,request});
     const root=document.createElement('main');root.id='owner-ci-root';document.body.append(root);
-    const view=mountPersonalProductionQueue(root,{store,actor,isActive,loadAssignees:()=>request('/production-assignees-v2',{method:'GET'})});
+    const view=mountPersonalProductionQueue(root,{store,actor,isActive});
     window.__ownerCI={load:()=>store.load(),close(){active=false;view.destroy();db.close()}};
    },{actor:ownerActor,token:owner});
    const root=page.locator('#owner-ci-root');
@@ -357,8 +357,16 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
   await expect(task.locator('[data-owner-action="accept"]')).toBeVisible();
   await expect(root.locator('[data-personal-confirmed-accrual="task-fab"]')).toHaveCount(0);
   // Capture the real request ID for exact replay of the confirmed acceptance.
-  const posted=page.waitForRequest(r=>r.method()==='POST'&&new URL(r.url()).pathname==='/api/surveyor/production-tasks-v2');
+  await ctx.setOffline(true);
+  await expect(root).toContainText('Без интернета: действия сохраняются на телефоне');
   await task.locator('[data-owner-action="accept"]').click();
+  await expect(task).toContainText('На телефоне: Принято · не подтверждено');
+  await expect(root.locator('[data-personal-confirmed-accrual="task-fab"]')).toHaveCount(0);
+  const local=await page.evaluate(()=>window.__ownerCI.load());
+  eq(local.pendingCount,1,'owner offline acceptance retained');
+  eq(local.tasks.find(t=>t.id==='task-fab').accrual,null,'owner offline acceptance not an accrual');
+  const posted=page.waitForRequest(r=>r.method()==='POST'&&new URL(r.url()).pathname==='/api/surveyor/production-tasks-v2');
+  await ctx.setOffline(false);
   acceptCommand=(await posted).postDataJSON();
   await expect(task).toHaveCount(0);
   await root.locator('summary').filter({hasText:'Подтверждённые начисления'}).click();
@@ -368,9 +376,8 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
   eq(acceptance.task.revision,9,'owner acceptance UI confirmed on PHP');
   eq(stored.pendingCount,0,'acceptance UI no pending commands');
   await ctx.setOffline(true);
-  await expect(root).toContainText('Без интернета: просмотр');
-  await expect(root.locator('[data-owner-action]')).toHaveCount(0);
-  check(true,'owner mobile acceptance and offline read-only verified');
+  await expect(root).toContainText('Без интернета: действия сохраняются на телефоне');
+  check(true,'owner mobile offline acceptance and server confirmation verified');
  });
  eq(acceptance.task.accrual,{costGroup:'wages',amountKop:12300,tariffRevision:'synthetic-rate-1',status:'accrued'},'accepted snapshot');
  const retry=await action(owner,'task-fab',8,'accept',acceptCommand.requestId);
