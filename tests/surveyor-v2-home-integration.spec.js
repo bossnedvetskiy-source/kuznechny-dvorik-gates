@@ -4857,7 +4857,7 @@ test('encrypted local backup restores only to a pristine database and excludes s
    employees:[{id:'owner-1',name:'Synthetic owner',login:'owner',role:'owner',active:true,passwordSalt:'salt-secret',passwordHash:'hash-secret'},{id:'surveyor-1',name:'Synthetic surveyor',login:'surveyor',role:'surveyor',active:true,passwordSalt:'salt-2',passwordHash:'hash-2'}],
    clients:[{id:'client-1',name:'SYNTHETIC_CLIENT_NAME',phone:'+79000000001',address:'Synthetic address'}],
    surveys:[{id:'survey-1',createdBy:'owner-1',clientId:'client-1',configuration:{ownerCosts:{private:'SYNTHETIC_PRIVATE_COST'}},optionalUndefined:undefined,syncState:'pending'}],
-   meta:[{key:'serverToken',value:'SYNTHETIC_SERVER_TOKEN'},{key:'serverUser',value:{id:'owner-1',name:'Synthetic owner'}},{key:'persistentSession',value:{id:'owner-1',signedInAt:1}},{key:'serverLastSync',value:'2026-12-06 00:00:00'},{key:'nextSurveyNumber',value:42}]
+   meta:[{key:'serverToken',value:'SYNTHETIC_SERVER_TOKEN'},{key:'serverUser',value:{id:'owner-1',name:'Synthetic owner'}},{key:'persistentSession',value:{id:'owner-1',signedInAt:1}},{key:'serverLastSync',value:'2026-12-06 00:00:00'},{key:'nextSurveyNumber',value:42},{key:'kd-v2-order-draft:order-1',value:{id:'order-1',status:'draft',optionalUndefined:undefined,items:[{id:'item-1',widthMm:3400}]}}]
   });
   const passphrase='Synthetic backup passphrase 2026';
   const backup=await createLocalBackup(source,{id:'owner-1',role:'owner'},passphrase);
@@ -4879,7 +4879,7 @@ test('encrypted local backup restores only to a pristine database and excludes s
   const kept=await get(occupied,'clients');
   const out={
    encrypted,counts,employees:restored.employees.map(x=>x.id).sort(),clientName:restored.clients[0]?.name,
-   survey:restored.surveys[0],metaKeys,restoredOwnerRequired,serverLastSync:restored.meta.find(x=>x.key==='serverLastSync')?.value,
+   survey:restored.surveys[0],metaKeys,restoredOwnerRequired,restoredOrderDraft:restored.meta.find(x=>x.key==='kd-v2-order-draft:order-1')?.value,serverLastSync:restored.meta.find(x=>x.key==='serverLastSync')?.value,
    wrong,wrongUnchanged,damagedDenied,damagedUnchanged:(await get(damagedDb,'clients')).length===0,
    overwriteDenied,kept:kept.map(x=>x.id)
   };
@@ -4887,11 +4887,14 @@ test('encrypted local backup restores only to a pristine database and excludes s
   return out;
  });
  expect(result.encrypted).toBe(true);
- expect(result.counts).toEqual({employees:2,clients:1,surveys:1,meta:3});
+ expect(result.counts).toEqual({employees:2,clients:1,surveys:1,meta:4});
  expect(result.employees).toEqual(['owner-1','surveyor-1']);
  expect(result.clientName).toBe('SYNTHETIC_CLIENT_NAME');
  expect(result.survey.configuration.ownerCosts.private).toBe('SYNTHETIC_PRIVATE_COST');
- expect(result.metaKeys).toEqual(['nextSurveyNumber','restoreOwnerRequired','serverLastSync']);
+ expect(result.metaKeys).toEqual(['kd-v2-order-draft:order-1','nextSurveyNumber','restoreOwnerRequired','serverLastSync']);
+ expect(result.restoredOrderDraft.id).toBe('order-1');
+ expect(result.restoredOrderDraft.items[0].widthMm).toBe(3400);
+ expect(result.restoredOrderDraft.optionalUndefined).toBeUndefined();
  expect(result.restoredOwnerRequired).toBe(true);
  expect(result.serverLastSync).toBe('2026-12-06 00:00:00');
  expect(result.wrong&&result.wrongUnchanged&&result.damagedDenied&&result.damagedUnchanged).toBe(true);
