@@ -1,5 +1,6 @@
 // Unmounted account-bound transport for a separately provisioned origin.
 // No shared legacy token, storage, cookies, alternate origin or arbitrary API.
+import {createProductionSyncStore,openProductionVault} from './v2-production-sync.js';
 const staffRoles=['welder','master','painter','sheather','contractor'];
 const fail=(message,status)=>Object.assign(new Error(message),{status});
 const scopedToken=token=>typeof token==='string'&&/^p2_[A-Za-z0-9_-]{64}$/.test(token);
@@ -89,4 +90,83 @@ export function createProductionTransport(actor,token,isActive){
   }
   return data;
  };
+}
+
+// The controller deliberately has no persistent bearer, password, or
+// automatic account substitution. The local passphrase protects queue bytes;
+// a server login is still necessary to transmit them after a cold restart.
+async function productionWorkspace(db,actor,vault,session){
+ const identity=Object.freeze({id:actor.id,role:actor.role});
+ let active=true,exiting=false,onlineSession=session,authenticating=false;
+ const isActive=()=>active;
+ const check=()=>{if(!active||exiting)throw fail('Кабинет закрыт',401)};
+ const request=async(path,options)=>{
+  check();
+  const current=onlineSession;
+  if(!current?.isActive())throw fail('Войдите онлайн для синхронизации',428);
+  try{
+   const result=await current.request(path,options);check();return result;
+  }catch(e){
+   if([401,403,503].includes(e?.status)&&onlineSession===current){
+    onlineSession=null;await current.close();
+   }
+   throw e;
+  }
+ };
+ const store=createProductionSyncStore(db,identity,{isActive,request,vault});
+ async function reconnect(username,password){
+  check();
+  if(authenticating)throw fail('Вход уже выполняется',409);
+  authenticating=true;
+  let candidate;
+  try{
+   candidate=await openProductionSession(username,password);
+   check();
+   if(candidate.actor.id!==identity.id||candidate.actor.role!==identity.role)
+    throw fail('Войдите под той же учётной записью',403);
+   const previous=onlineSession;onlineSession=candidate;candidate=null;
+   if(previous)await previous.close();
+   check();
+   return await store.flush();
+  }finally{authenticating=false;if(candidate)await candidate.close()}
+ }
+ let closing;
+ function close({logout=false}={}){
+  if(closing)return closing;
+  exiting=true;
+  closing=(async()=>{
+   let localLocked=false;
+   try{
+    // Explicit logout revokes the locally cached lease but keeps pending
+    // commands encrypted for the next legitimate online login.
+    if(logout){await store.lock();localLocked=true}
+   }finally{
+    active=false;vault.close();
+    const previous=onlineSession;onlineSession=null;
+    const remote=previous?await previous.close():{revoked:false};
+    if(logout&&!localLocked)throw fail('Не удалось подтвердить локальный выход. Требуется проверка',409);
+    return {localLocked,revoked:remote.revoked};
+   }
+  })();
+  return closing;
+ }
+ try{
+  const snapshot=session?await store.flush():await store.load();
+  return Object.freeze({actor:identity,store,isActive,hasOnlineSession:()=>active&&!!onlineSession?.isActive(),reconnect,close,snapshot});
+ }catch(e){
+  active=false;vault.close();if(session)await session.close();throw e;
+ }
+}
+export async function enrollProductionWorkspace(db,username,password,passphrase){
+ const session=await openProductionSession(username,password);
+ let vault;
+ try{
+  vault=await openProductionVault(db,session.actor,passphrase,{initialize:true});
+  return await productionWorkspace(db,session.actor,vault,session);
+ }catch(e){vault?.close();await session.close();throw e}
+}
+export async function unlockProductionWorkspace(db,actor,passphrase){
+ productionOrigin();
+ const vault=await openProductionVault(db,actor,passphrase);
+ return productionWorkspace(db,actor,vault,null);
 }
