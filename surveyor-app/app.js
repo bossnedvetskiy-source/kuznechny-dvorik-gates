@@ -618,8 +618,8 @@ async function updateLocalStorageStatus(requestPersistent=false) {
     if(!status.supported){output.textContent='Браузер не предоставляет сведения о хранилище.';return}
     const free=status.available===null?'':(' · свободно около '+Math.floor(status.available/1048576)+' МБ');
     if(status.low)output.textContent='Мало свободной памяти. Сохраните резервную копию отдельно.'+free;
-    else if(status.persistent)output.textContent='Постоянное хранение подтверждено.'+free;
-    else output.textContent='Постоянное хранение не подтверждено. Рекомендуется отдельная резервная копия.'+free;
+    else if(status.persistent)output.textContent='Браузер разрешил защиту от автоматической очистки.'+free;
+    else output.textContent='Браузер не подтвердил защиту от автоматической очистки. Сохраняйте копию отдельно.'+free;
   }catch{output.textContent='Не удалось проверить состояние хранилища. Сохраните резервную копию отдельно.'}
 }
 
