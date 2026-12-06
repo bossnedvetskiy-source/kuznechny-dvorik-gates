@@ -2757,7 +2757,44 @@ test('CRM creates one order, owner reopens register and saves draft payment offl
  await expect(orders.locator('[data-document-requirement="template"]')).toBeVisible();
  await orders.locator('[data-order-document-specification]').click();await expect(orders.locator('[data-order-specification]')).toContainText('Ворота: 3,4 × 1,8 м');
  await orders.locator('[data-order-add-payment]').click();await orders.locator('[data-order-field="label"]').fill('Аванс');await orders.locator('[data-order-field="amountKop"]').fill('123,45');
- await context.setOffline(true);try{await orders.locator('[data-order-save-payments]').click();await expect(orders.locator('[data-order-status]')).toHaveText('Сохранено');await expect(orders.locator('[data-order-field="amountKop"]')).toHaveValue('123.45');await orders.locator('[data-order-close]').click();await home.locator('[data-v2-action="workspace"]').click();await home.getByRole('button',{name:'Заказы',exact:true}).click();await expect(orders.locator('[data-order-record]')).toHaveCount(1);await orders.locator('[data-order-edit]').click();await expect(orders.locator('[data-order-field="amountKop"]')).toHaveValue('123.45');await expect(orders).toContainText('Фактически оплачено: нет данных');}finally{await context.setOffline(false)}
+ await context.setOffline(true);try{await orders.locator('[data-order-save-payments]').click();await expect(orders.locator('[data-order-status]')).toHaveText('Сохранено');await expect(orders.locator('[data-order-field="amountKop"]')).toHaveValue('123.45');await orders.locator('[data-order-close]').click();await home.locator('[data-v2-action="workspace"]').click();await home.getByRole('button',{name:'Заказы',exact:true}).click();await expect(orders.locator('[data-order-record]')).toHaveCount(1);await orders.locator('[data-order-edit]').click();await expect(orders.locator('[data-order-field="amountKop"]')).toHaveValue('123.45');await expect(orders).toContainText('Фактически оплачено: нет данных');
+  // Continue the same saved CRM order into the actual production UI, not a stub.
+  const identity=await orders.locator('[data-order-identity]').textContent();
+  await orders.locator('[data-order-documents] > summary').click();
+  await orders.locator('[data-order-document-specification]').click();
+  const itemId=await orders.locator('[data-order-specification]').first().getAttribute('data-order-specification');
+  expect(itemId).toBeTruthy();
+  await orders.locator('[data-order-close]').click();
+  await page.reload();await expect(home).toBeVisible();
+  await home.locator('[data-v2-action="factory"]').click();
+  const board=page.locator('[data-production-board]'),queue=board.locator('[data-production-blocked-orders]');
+  await queue.locator(':scope > summary').click();
+  const saved=queue.locator('[data-production-blocked-order]');
+  await expect(saved).toHaveCount(1);await expect(saved.locator('[data-order-identity]')).toHaveText(identity);
+  const check=saved.locator('[data-production-drawing-check]');
+  await check.locator(':scope > summary').click();
+  await expect(check.locator('[data-production-source-status]')).toContainText('замер соответствует комплектации');
+  const item=check.locator('[data-production-drawing-item]');
+  await expect(item).toHaveCount(1);await expect(item).toHaveAttribute('data-production-drawing-item',itemId);
+  await expect(item).toContainText('2D из расчётного ядра');
+  await expect(item.locator('[data-production-work-operation="fabrication"]')).toBeVisible();
+  await expect(check).toContainText('Выпуск ТЗ заблокирован');
+  await expect(board.locator('[data-production-task]')).toHaveCount(0);
+  for(const role of ['welder','painter','master','sheather','contractor']){
+   await board.locator('[data-production-role]').selectOption(role);
+   await expect(board.locator('[data-production-blocked-orders]')).toHaveCount(0);
+   await expect(board.locator('[data-production-task]')).toHaveCount(0);
+  }
+  await board.locator('[data-production-role]').selectOption('owner');
+  await board.locator('[data-production-close]').click();
+  await home.locator('[data-v2-action="workspace"]').click();
+  await home.getByRole('button',{name:'Заказы',exact:true}).click();
+  await expect(orders.locator('[data-order-record]')).toHaveCount(1);
+  await orders.locator('[data-order-edit]').click();
+  await expect(orders.locator('[data-order-identity]')).toHaveText(identity);
+  await expect(orders.locator('[data-order-field="amountKop"]')).toHaveValue('123.45');
+  await expect(orders).toContainText('Фактически оплачено: нет данных');
+ }finally{await context.setOffline(false)}
 });
 
 
