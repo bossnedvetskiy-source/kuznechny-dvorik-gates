@@ -4935,7 +4935,14 @@ test('owner can download encrypted backup while surveyor cannot access full expo
  await page.locator('#profileBtn').click();
  await expect(page.locator('#backupExportPanel')).toBeVisible();
  await page.locator('#logoutBtn').click();
- await login(page,'zamer');
+ await expect(page.locator('#loginView')).toBeVisible();
+ // Do not reload through the helper: the shell intentionally restores a valid
+ // same-tab session on navigation. Exercise a fresh login in this session.
+ await page.locator('#loginInput').fill('zamer');
+ await page.locator('#passwordInput').fill('1234');
+ await expect(page.locator('#loginForm button[type="submit"]')).toBeEnabled();
+ await page.locator('#loginForm button[type="submit"]').click();
+ await expect(page.locator('#mainView')).toBeVisible();
  await page.locator('#profileBtn').click();
  await expect(page.locator('#backupExportPanel')).toBeHidden();
 });
