@@ -4838,8 +4838,8 @@ test('encrypted local backup restores only to a pristine database and excludes s
  const result=await page.evaluate(async()=>{
   const {createLocalBackup,restoreLocalBackup}=await import('./v2-local-backup.js');
   const names=['employees','clients','surveys','meta'],created=[];
-  const open=name=>new Promise((resolve,reject)=>{
-   const q=indexedDB.open(name,1);
+  const open=(name,version=1)=>new Promise((resolve,reject)=>{
+   const q=indexedDB.open(name,version);
    q.onupgradeneeded=()=>{for(const store of names)q.result.createObjectStore(store,{keyPath:store==='meta'?'key':'id'})};
    q.onsuccess=()=>{created.push({name,db:q.result});resolve(q.result)};
    q.onerror=()=>reject(q.error);
@@ -4873,6 +4873,8 @@ test('encrypted local backup restores only to a pristine database and excludes s
   const damaged=JSON.parse(backup),raw=atob(damaged.ciphertext),bytes=Uint8Array.from(raw,x=>x.charCodeAt(0));bytes[0]^=1;damaged.ciphertext=btoa(String.fromCharCode(...bytes));
   const damagedDb=await open('kd-backup-damaged-'+crypto.randomUUID());
   let damagedDenied=false;try{await restoreLocalBackup(damagedDb,JSON.stringify(damaged),passphrase)}catch{damagedDenied=true}
+  const wrongVersionDb=await open('kd-backup-version-'+crypto.randomUUID(),2);
+  let versionDenied=false;try{await restoreLocalBackup(wrongVersionDb,backup,passphrase)}catch{versionDenied=true}
   const occupied=await open('kd-backup-occupied-'+crypto.randomUUID());
   await put(occupied,{employees:[{id:'owner-existing',role:'owner',active:true,login:'existing'}],clients:[{id:'keep-client',name:'KEEP'}],meta:[{key:'nextSurveyNumber',value:2}]});
   let overwriteDenied=false;try{await restoreLocalBackup(occupied,backup,passphrase)}catch{overwriteDenied=true}
@@ -4881,6 +4883,7 @@ test('encrypted local backup restores only to a pristine database and excludes s
    encrypted,counts,employees:restored.employees.map(x=>x.id).sort(),clientName:restored.clients[0]?.name,
    survey:restored.surveys[0],metaKeys,restoredOwnerRequired,restoredOrderDraft:restored.meta.find(x=>x.key==='kd-v2-order-draft:order-1')?.value,serverLastSync:restored.meta.find(x=>x.key==='serverLastSync')?.value,
    wrong,wrongUnchanged,damagedDenied,damagedUnchanged:(await get(damagedDb,'clients')).length===0,
+   versionDenied,versionUnchanged:(await get(wrongVersionDb,'clients')).length===0,
    overwriteDenied,kept:kept.map(x=>x.id)
   };
   for(const item of created){item.db.close();await new Promise(resolve=>{const q=indexedDB.deleteDatabase(item.name);q.onsuccess=q.onerror=q.onblocked=resolve})}
@@ -4897,7 +4900,7 @@ test('encrypted local backup restores only to a pristine database and excludes s
  expect(result.restoredOrderDraft.optionalUndefined).toBeUndefined();
  expect(result.restoredOwnerRequired).toBe(true);
  expect(result.serverLastSync).toBe('2026-12-06 00:00:00');
- expect(result.wrong&&result.wrongUnchanged&&result.damagedDenied&&result.damagedUnchanged).toBe(true);
+ expect(result.wrong&&result.wrongUnchanged&&result.damagedDenied&&result.damagedUnchanged&&result.versionDenied&&result.versionUnchanged).toBe(true);
  expect(result.overwriteDenied).toBe(true);
  expect(result.kept).toEqual(['keep-client']);
 });
@@ -4928,4 +4931,8 @@ test('owner can download encrypted backup while surveyor cannot access full expo
  await expect(page.locator('#mainView')).toBeVisible();
  await page.locator('.nav-btn[data-screen="settings"]').click();
  await expect(page.locator('#backupExportPanel')).toBeVisible();
+ await page.locator('#logoutBtn').click();
+ await login(page,'zamer');
+ await page.locator('.nav-btn[data-screen="settings"]').click();
+ await expect(page.locator('#backupExportPanel')).toBeHidden();
 });

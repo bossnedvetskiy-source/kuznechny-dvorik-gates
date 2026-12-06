@@ -51,8 +51,8 @@ function readSnapshot(db){
   tx.onerror=()=>{problem=problem||tx.error};
  });
 }
-function validatePayload(payload){
- if(!exact(payload,['format','version','database','exportedAt','stores'])||payload.format!==FORMAT||payload.version!==1||payload.database!==DB_NAME||
+function validatePayload(payload,databaseVersion){
+ if(!Number.isSafeInteger(databaseVersion)||databaseVersion<1||!exact(payload,['format','version','database','databaseVersion','exportedAt','stores'])||payload.format!==FORMAT||payload.version!==1||payload.database!==DB_NAME||payload.databaseVersion!==databaseVersion||
     typeof payload.exportedAt!=='string'||!Number.isFinite(Date.parse(payload.exportedAt))||new Date(payload.exportedAt).toISOString()!==payload.exportedAt||
     !exact(payload.stores,STORE_NAMES))throw Error('Некорректная структура резервной копии');
  const stores=payload.stores;
@@ -133,8 +133,8 @@ export async function createLocalBackup(db,actor,passphrase){
   surveys:snapshot.surveys,
   meta:snapshot.meta.filter(row=>!SECRET_META_KEYS.has(row.key))
  };
- const payload={format:FORMAT,version:1,database:DB_NAME,exportedAt:new Date().toISOString(),stores};
- validatePayload(payload);
+ const payload={format:FORMAT,version:1,database:DB_NAME,databaseVersion:db.version,exportedAt:new Date().toISOString(),stores};
+ validatePayload(payload,db.version);
  const plaintext=encoder.encode(JSON.stringify(payload));
  if(plaintext.length>MAX_PLAINTEXT_BYTES){plaintext.fill(0);throw Error('Резервная копия слишком велика для безопасного экспорта')}
  const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
@@ -157,7 +157,7 @@ export async function restoreLocalBackup(db,raw,passphrase){
   const key=await derive(passphrase,salt);
   plaintext=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv,additionalData:backupAad()},key,ciphertext));
   if(plaintext.length>MAX_PLAINTEXT_BYTES)throw Error('Backup payload too large');
-  stores=validatePayload(JSON.parse(decoder.decode(plaintext)));
+  stores=validatePayload(JSON.parse(decoder.decode(plaintext)),db.version);
  }catch{
   throw Error('Не удалось открыть резервную копию. Проверьте файл и фразу восстановления');
  }finally{plaintext?.fill(0)}
