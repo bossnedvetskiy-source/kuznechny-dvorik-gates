@@ -525,7 +525,9 @@ test('G-01 training order shares the editor geometry and keeps documents and ope
  const plan=swingFramePlan(order.source.items[0].draft),drawing=swingDimensionModel(order.source.items[0].draft);
  assert.deepEqual(plan.errors,[]);
  assert.deepEqual(drawing.leaves.map(({widthMm,heightMm})=>[widthMm,heightMm]),[[1665,1800],[1665,1800],[940,1800]]);
- assert.deepEqual(plan.materials.map(({mm})=>mm),[26540,25880,4200]);
+ assert.deepEqual(plan.materials.map(({mm})=>mm),[26540,25880,5000]);
+ assert.equal(plan.cutRegister.rearFullKitNominalMm,5000);
+ assert.deepEqual(plan.cutRegister.rows.filter(r=>r.role==='rear-closure').map(r=>[r.count,r.lengthMm]),[[1,4200]]);
  const requirement=orderDrawingRequirements(order,actor).rows[0];
  assert.deepEqual(requirement.work.operations.map(({operation})=>operation),['fabrication','painting']);
  assert.equal(requirement.status,'geometryApprovalPending');
@@ -535,6 +537,7 @@ test('G-01 training order shares the editor geometry and keeps documents and ope
  assert.equal(demand.configurationRevision,order.configurationRevision);
  assert.deepEqual(demand.lines[0].rows.map(({rowKey,used,buy})=>[rowKey,used,buy]),requirement.materials.rows.filter(r=>!r.referenceOnly).map(r=>[r.key,r.used,r.buy]));
  assert.ok(requirement.materials.rows.filter(r=>r.unit==='м').every(r=>r.referenceOnly&&r.buy===null));
+ assert.deepEqual(requirement.materials.rows.filter(r=>r.unit==='м').map(r=>r.used),[26.54,25.88,5]);
  assert.equal(demand.canReserve,false);assert.equal(demand.canPurchase,false);assert.equal(demand.canIssue,false);
  const documents=orderDocumentDrafts(order,actor);
  assert.equal(documents.canIssue,false);
@@ -557,6 +560,11 @@ test('G-01 training order shares the editor geometry and keeps documents and ope
  const revisedMaterials=orderDrawingRequirements(revised,actor).rows[0].materials;
  assert.equal(revisedMaterials.configurationRevision,2);
  assert.notEqual(revisedMaterials.rows[0].used,requirement.materials.rows[0].used);
+ const revisedPlan=swingFramePlan(revised.source.items[0].draft);
+ assert.equal(revisedPlan.cutRegister.rearFullKitNominalMm,null);
+ assert.equal(revisedPlan.materials.filter(m=>m.profile==='40x20x2')[0].mm,4300);
+ assert.equal(revisedMaterials.rows.filter(r=>r.unit==='м').at(-1).used,4.3);
+ assert.ok(revisedMaterials.rows.filter(r=>r.unit==='м').every(r=>r.referenceOnly&&r.buy===null));
  assert.equal(preliminaryOrderDemand([revised],actor)[0].configurationRevision,2);
  assert.deepEqual(draftFinanceQueue([revised],actor,'2026-12-06')[0].plannedPayments,[]);
  assert.equal(draftFulfillmentQueue([revised],actor)[0].status,'outdated');
