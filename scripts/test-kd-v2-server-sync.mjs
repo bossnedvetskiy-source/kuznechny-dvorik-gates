@@ -233,6 +233,9 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
    const root=page.locator('#owner-ci-root');
    await expect(root.getByRole('heading',{name:'Производственные задания'})).toBeVisible();
    await fn(page,ctx,root);
+   // A previous owner scenario intentionally finishes offline. Restore the
+   // network before asserting an actual server-side logout confirmation.
+   await ctx.setOffline(false);
    const logoutRequest=page.waitForRequest(r=>r.method()==='POST'&&new URL(r.url()).pathname==='/api/surveyor/logout');
    const closed=await page.evaluate(()=>window.__ownerCI.close());
    eq(closed.revoked,true,'owner browser logout confirmed');
@@ -367,6 +370,19 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
   noDisclosure(await request('surveyor/me',logoutToken,undefined,401),'worker browser token revoked');
   await expect(personal.locator('[data-personal-production-queue]')).toHaveCount(0);
   check(true,'real mobile viewport UI offline actions, reopen, sync and logout verified');
+  // Local logout must also terminate the in-memory session if the server
+  // cannot be reached. Do not claim server revocation in this case.
+  await page.evaluate(async password=>{
+   const {openProductionSession}=await import('/surveyor-app/v2-production-transport.js');
+   window.__offlineExitCI=await openProductionSession('other',password);
+  },password);
+  await context.setOffline(true);
+  eq(await page.evaluate(async()=>{
+   const session=window.__offlineExitCI;
+   const result=await session.close();
+   let stopped=false;try{await session.request('/me',{method:'GET'})}catch(e){stopped=e.status===401}
+   return {revoked:result.revoked,active:session.isActive(),stopped};
+  }),{revoked:false,active:false,stopped:true},'offline logout stops local session without claiming revocation');
   await context.close();
  }finally{await browser.close()}
  // Preserve the original HTTP checks, now as exact replay after the browser
