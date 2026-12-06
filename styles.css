@@ -145,3 +145,5 @@
   backface-visibility:hidden;
   -webkit-backface-visibility:hidden;
 }
+
+.catalog-warranty{margin:-6px 0 16px;color:var(--muted);font-size:12px;font-weight:750}
