@@ -4709,12 +4709,12 @@ test('server production adapter preserves pending work across offline reopen, id
   await resumedSupervisor.discardConflict(blocked.conflict.requestId);
   await resumedSupervisor.enqueue('task-1','accept');
   const accepted=await resumedSupervisor.flush();
-  principal=actor;await store.refresh();revoked=true;
+  principal=actor;const workerConfirmed=await store.refresh();revoked=true;
   let denied=false;try{await store.refresh()}catch{denied=true}
   const locked=await store.load();
   active=false;let logout=false;try{await store.load()}catch{logout=true}
   db.close();
-  return {initial,started,completed,selfAccept,reopened,isolated,expired,rolledBack,rollbackCommand,partial,final,repeated,posts,eventCount:events.size,pendingAccept,ownerOffline,blocked,retained,accepted,denied,locked,logout};
+  return {initial,started,completed,selfAccept,reopened,isolated,expired,rolledBack,rollbackCommand,partial,final,repeated,posts,eventCount:events.size,pendingAccept,ownerOffline,blocked,retained,accepted,workerConfirmed,denied,locked,logout};
  });
  expect(result.initial.tasks[0]).toMatchObject({status:'assigned',revision:1,pendingCount:0});
  expect(result.started.tasks[0]).toMatchObject({status:'assigned',localStatus:'working',revision:1,localRevision:2});
@@ -4733,6 +4733,16 @@ test('server production adapter preserves pending work across offline reopen, id
  expect(result.final.assignees).toEqual([]);
  expect(result.blocked.conflict.status).toBe(409);expect(result.retained.pendingCount).toBe(1);
  expect(result.accepted.tasks[0]).toMatchObject({status:'accepted',revision:4,accrual:{amountKop:null,status:'awaitingRate'}});
+ // The financial projections must use confirmed events, not optimistic local labels.
+ for(const v of [result.pendingAccept,result.ownerOffline,result.blocked,result.retained]){
+  expect(v.monthlyAccruals).toEqual([]);
+  expect(v.orderAccruals).toMatchObject([{orderId:'order-1',configurationRevision:2,contractRevision:1,acceptedCount:0,unacceptedCount:1,acceptedAccruedKop:null,paidKop:null,actualCostKop:null,profitKop:null,canPostPayment:false}]);
+ }
+ expect(result.accepted.orderAccruals).toMatchObject([{orderId:'order-1',configurationRevision:2,contractRevision:1,acceptedCount:1,unacceptedCount:0,knownCount:0,unknownCount:1,acceptedAccruedKop:null,paidKop:null,actualCostKop:null,profitKop:null,canPostPayment:false}]);
+ expect(result.accepted.monthlyAccruals).toMatchObject([{month:'2026-12',payees:[{payeeId:'surveyor:71',costGroup:'wages',acceptedCount:1,knownCount:0,unknownCount:1,totalAccruedKop:null,paidKop:null,remainingKop:null,advanceDate:'2026-12-25',finalDate:'2027-01-10',canPostPayment:false}]}]);
+ expect(result.workerConfirmed.monthlyAccruals).toEqual(result.accepted.monthlyAccruals);
+ expect(result.workerConfirmed).not.toHaveProperty('orderAccruals');
+ expect(result.locked.monthlyAccruals).toEqual([]);
  expect(result.eventCount).toBe(3);expect(result.denied).toBe(true);expect(result.locked.tasks).toEqual([]);expect(result.logout).toBe(true);
 });
 
