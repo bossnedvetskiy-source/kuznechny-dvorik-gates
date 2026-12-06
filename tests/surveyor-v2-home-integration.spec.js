@@ -4866,7 +4866,7 @@ test('encrypted local backup restores only to a pristine database and excludes s
   await put(target,{employees:[{id:'emp_owner',name:'Demo owner',login:'admin',role:'owner',active:true,previewOnly:true},{id:'emp_surveyor',name:'Demo surveyor',login:'zamer',role:'surveyor',active:true,previewOnly:true}],meta:[{key:'nextSurveyNumber',value:1}]});
   const counts=await restoreLocalBackup(target,backup,passphrase);
   const restored={employees:await get(target,'employees'),clients:await get(target,'clients'),surveys:await get(target,'surveys'),meta:await get(target,'meta')};
-  const metaKeys=restored.meta.map(x=>x.key).sort();
+  const metaKeys=restored.meta.map(x=>x.key).sort(),restoredOwnerRequired=restored.meta.find(x=>x.key==='restoreOwnerRequired')?.value;
   const wrongDb=await open('kd-backup-wrong-'+crypto.randomUUID());
   let wrong=false;try{await restoreLocalBackup(wrongDb,backup,'Wrong passphrase 2026')}catch{wrong=true}
   const wrongUnchanged=(await get(wrongDb,'clients')).length===0;
@@ -4879,7 +4879,7 @@ test('encrypted local backup restores only to a pristine database and excludes s
   const kept=await get(occupied,'clients');
   const out={
    encrypted,counts,employees:restored.employees.map(x=>x.id).sort(),clientName:restored.clients[0]?.name,
-   survey:restored.surveys[0],metaKeys,serverLastSync:restored.meta.find(x=>x.key==='serverLastSync')?.value,
+   survey:restored.surveys[0],metaKeys,restoredOwnerRequired,serverLastSync:restored.meta.find(x=>x.key==='serverLastSync')?.value,
    wrong,wrongUnchanged,damagedDenied,damagedUnchanged:(await get(damagedDb,'clients')).length===0,
    overwriteDenied,kept:kept.map(x=>x.id)
   };
@@ -4887,11 +4887,12 @@ test('encrypted local backup restores only to a pristine database and excludes s
   return out;
  });
  expect(result.encrypted).toBe(true);
- expect(result.counts).toEqual({employees:2,clients:1,surveys:1,meta:2});
+ expect(result.counts).toEqual({employees:2,clients:1,surveys:1,meta:3});
  expect(result.employees).toEqual(['owner-1','surveyor-1']);
  expect(result.clientName).toBe('SYNTHETIC_CLIENT_NAME');
  expect(result.survey.configuration.ownerCosts.private).toBe('SYNTHETIC_PRIVATE_COST');
- expect(result.metaKeys).toEqual(['nextSurveyNumber','serverLastSync']);
+ expect(result.metaKeys).toEqual(['nextSurveyNumber','restoreOwnerRequired','serverLastSync']);
+ expect(result.restoredOwnerRequired).toBe(true);
  expect(result.serverLastSync).toBe('2026-12-06 00:00:00');
  expect(result.wrong&&result.wrongUnchanged&&result.damagedDenied&&result.damagedUnchanged).toBe(true);
  expect(result.overwriteDenied).toBe(true);
@@ -4912,7 +4913,16 @@ test('owner can download encrypted backup while surveyor cannot access full expo
  await page.locator('#logoutBtn').click();
  await expect(page.locator('#loginView')).toBeVisible();
  await expect(page.locator('#backupRestorePanel')).toBeVisible();
- await login(page,'zamer');
+ await page.evaluate(async()=>{
+  const db=await new Promise((resolve,reject)=>{const q=indexedDB.open('kd-surveyor-stage1');q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});
+  await new Promise((resolve,reject)=>{const tx=db.transaction('meta','readwrite');tx.objectStore('meta').put({key:'restoreOwnerRequired',value:true});tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error)});
+  db.close();
+ });
+ await page.locator('#loginInput').fill('zamer');await page.locator('#passwordInput').fill('1234');await page.locator('#loginForm button[type="submit"]').click();
+ await expect(page.locator('#loginError')).toContainText('собственника');
+ await expect(page.locator('#mainView')).toBeHidden();
+ await page.locator('#loginInput').fill('admin');await page.locator('#passwordInput').fill('1234');await page.locator('#loginForm button[type="submit"]').click();
+ await expect(page.locator('#mainView')).toBeVisible();
  await page.locator('.nav-btn[data-screen="settings"]').click();
- await expect(page.locator('#backupExportPanel')).toBeHidden();
+ await expect(page.locator('#backupExportPanel')).toBeVisible();
 });

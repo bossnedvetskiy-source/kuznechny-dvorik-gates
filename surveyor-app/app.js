@@ -2500,6 +2500,15 @@ function bindEvents() {
         $('#loginError').hidden = false;
         return;
       }
+      const ownerRequiredAfterRestore=await metaGet('restoreOwnerRequired',false);
+      if(ownerRequiredAfterRestore&&user.role!=='owner'){
+        if(API_ENABLED&&navigator.onLine&&await metaGet('serverToken','')){try{await apiRequest('/logout',{method:'POST',body:'{}'})}catch{}}
+        await metaDelete('serverToken');await metaDelete('serverUser');
+        $('#loginError').textContent='Восстановлена полная копия предприятия. Войдите под учётной записью собственника.';
+        $('#loginError').hidden=false;
+        return;
+      }
+      if(ownerRequiredAfterRestore)await metaDelete('restoreOwnerRequired');
       await saveSession(user);
       currentUser = user;
       void updateLocalStorageStatus(true);

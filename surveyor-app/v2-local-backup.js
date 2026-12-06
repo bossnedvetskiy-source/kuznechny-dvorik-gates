@@ -104,6 +104,7 @@ function replaceOnlyIfPristine(db,stores){
       store.clear();
       for(const row of stores[storeName])store.put(row);
      }
+     tx.objectStore('meta').put({key:'restoreOwnerRequired',value:true});
     }catch(error){abort(error)}
    };
    request.onerror=()=>abort(request.error||Error('Не удалось проверить локальное хранилище'));
@@ -161,7 +162,7 @@ export async function restoreLocalBackup(db,raw,passphrase){
   throw Error('Не удалось открыть резервную копию. Проверьте файл и фразу восстановления');
  }finally{plaintext?.fill(0)}
  await replaceOnlyIfPristine(db,stores);
- return Object.fromEntries(STORE_NAMES.map(name=>[name,stores[name].length]));
+ return Object.fromEntries(STORE_NAMES.map(name=>[name,stores[name].length+(name==='meta'&&!stores.meta.some(row=>row.key==='restoreOwnerRequired')?1:0)]));
 }
 export async function inspectLocalStorage({requestPersistent=false}={}){
  const storage=globalThis.navigator?.storage;
