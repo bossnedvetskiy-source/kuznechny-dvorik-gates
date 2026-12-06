@@ -65,7 +65,11 @@ for (const [article, scenario, gateWidth, gateHeight, wicketWidth, wicketHeight,
 }
 
 for (const [article, model] of Object.entries(context.GATE_CALC_MODELS.models)) {
-  if (!model.standard) continue;
+  if (!model.standard) {
+    failures += 1;
+    console.error(`STANDARD MISSING ${article}: нет контрольных данных Excel`);
+    continue;
+  }
   const s = model.standard;
   const expected = Number(s.total_round100);
   const actual = context.GATE_CALC.calculateGate({
@@ -80,6 +84,59 @@ for (const [article, model] of Object.entries(context.GATE_CALC_MODELS.models)) 
     console.error(`STANDARD FAIL ${article}: expected ${expected}, got ${actual.total}`);
   }
 }
+
+// Cover every available article, not just the three independently checked
+// Excel families. These are arithmetic/contract invariants, not independent
+// estimates for nonstandard dimensions or manufacturing approval.
+let matrixChecks = 0;
+const variants = [
+  ['standard', {}],
+  ['gate-width', { gateWidth: 3.8 }],
+  ['height', { gateHeight: 2, wicketHeight: 2 }],
+  ['wicket-width', { wicketWidth: 1.1 }],
+  ['combined', { gateWidth: 4, gateHeight: 2, wicketWidth: 1.1, wicketHeight: 2 }],
+];
+for (const [article, model] of Object.entries(context.GATE_CALC_MODELS.models)) {
+  const s = model.standard;
+  if (!s) continue;
+  const standard = {
+    gateWidth: Number(s.gate_width_m), gateHeight: Number(s.gate_height_m),
+    wicketWidth: Number(s.wicket_width_m), wicketHeight: Number(s.wicket_height_m),
+  };
+  for (const [scenario, patch] of variants) {
+    matrixChecks++;
+    try {
+      const input = { article, ...standard, ...patch };
+      const a = context.GATE_CALC.calculateGate(input);
+      const b = context.GATE_CALC.calculateGate({ ...input, article: 'Арт.' + article });
+      const sum = a.gatePrice + a.wicketPrice;
+      // Independent positive-price rounding rule (nearest 100 rubles).
+      const rounded = Math.floor(sum / 100 + 0.5) * 100;
+      if (!(Number.isFinite(a.gatePrice) && a.gatePrice > 0 &&
+            Number.isFinite(a.wicketPrice) && a.wicketPrice > 0 &&
+            a.totalRaw === sum && a.total === rounded && a.article === article &&
+            a.gatePrice === b.gatePrice && a.wicketPrice === b.wicketPrice && a.total === b.total)) {
+        throw new Error('inconsistent prices, rounding or article alias');
+      }
+    } catch (error) {
+      failures++;
+      console.error('MATRIX FAIL', article, scenario, error.message);
+    }
+  }
+  for (const field of Object.keys(standard)) {
+    for (const invalid of [0, -1, NaN, Infinity]) {
+      matrixChecks++;
+      let rejected = false;
+      try { context.GATE_CALC.calculateGate({ article, ...standard, [field]: invalid }); }
+      catch { rejected = true; }
+      if (!rejected) {
+        failures++;
+        console.error('INVALID SIZE ACCEPTED', article, field, invalid);
+      }
+    }
+  }
+}
+console.log('Catalog matrix: ' + matrixChecks + ' scenarios across ' + Object.keys(context.GATE_CALC_MODELS.models).length + ' models; invariants, not new independent Excel price references.');
 
 const correctedRegressions = [
   ['9-3','Ворота 3,8; калитка 0,9',3.8,1.8,0.9,1.8,109400],
