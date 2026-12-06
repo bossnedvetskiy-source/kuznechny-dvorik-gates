@@ -100,7 +100,7 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
   echo '<!doctype html><meta charset="utf-8"><title>Synthetic production CI</title>';
   return true;
  }
- if(in_array($path,['/api/surveyor/me','/api/surveyor/production-tasks-v2','/api/surveyor/production-assignees-v2'],true)){
+ if(in_array($path,['/api/surveyor/me','/api/surveyor/production-login-v2','/api/surveyor/logout','/api/surveyor/production-tasks-v2','/api/surveyor/production-assignees-v2'],true)){
   $_GET['__route']=substr($path,5);
   require $_SERVER['DOCUMENT_ROOT'].'/local-api.php';
   return true;
@@ -193,7 +193,7 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
  // actual authenticated PHP requests. Do not mount the legacy shell.
  // Real restricted sessions, using the same login/password and session table.
  const productionLogin=async username=>(await request('surveyor/production-login-v2',null,{username,password})).token;
- const scopedOwner=await productionLogin('owner'),scopedWorker=await productionLogin('worker');
+ const scopedOwner=await productionLogin('owner'),scopedWorker=await productionLogin('worker'),scopedOther=await productionLogin('other');
  check(/^p2_[A-Za-z0-9_-]{64}$/.test(scopedOwner)&&/^p2_[A-Za-z0-9_-]{64}$/.test(scopedWorker),'distinct restricted token format');
  eq((await request('surveyor/me',scopedOwner)).user,(await request('surveyor/me',owner)).user,'restricted owner identity');
  eq((await request('surveyor/me',scopedWorker)).user,(await request('surveyor/me',workerToken)).user,'restricted worker identity');
@@ -208,15 +208,16 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
  const disposableScoped=await productionLogin('owner');
  await request('surveyor/logout',disposableScoped,{});
  noDisclosure(await request('surveyor/me',disposableScoped,undefined,401),'restricted logout revokes server token');
- const ownerActor=(await request('surveyor/me',scopedOwner)).user;
- async function withOwnerScreen(fn){
+  async function withOwnerScreen(fn){
   const browser=await chromium.launch();
   try{
    const ctx=await browser.newContext({serviceWorkers:'block',viewport:{width:390,height:844},isMobile:true,hasTouch:true});
    const page=await ctx.newPage();
    await page.goto(origin+'/__kd-ci-production.html');
-   await page.evaluate(async({actor,token})=>{
-    const {createProductionTransport}=await import('/surveyor-app/v2-production-transport.js');
+   await page.evaluate(async({password})=>{
+    const {openProductionSession}=await import('/surveyor-app/v2-production-transport.js');
+    const session=await openProductionSession('owner',password);
+    const {actor,request,isActive}=session;
     const {createProductionSyncStore}=await import('/surveyor-app/v2-production-sync.js');
     const {mountPersonalProductionQueue}=await import('/surveyor-app/v2-production-ui.js');
     const db=await new Promise((resolve,reject)=>{
@@ -224,17 +225,19 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
      q.onupgradeneeded=()=>q.result.createObjectStore('meta',{keyPath:'key'});
      q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);
     });
-    let active=true;const isActive=()=>active;
-    const request=createProductionTransport(actor,token,isActive);
     const store=createProductionSyncStore(db,actor,{isActive,request});
     const root=document.createElement('main');root.id='owner-ci-root';document.body.append(root);
     const view=mountPersonalProductionQueue(root,{store,actor,isActive});
-    window.__ownerCI={load:()=>store.load(),close(){active=false;view.destroy();db.close()}};
-   },{actor:ownerActor,token:scopedOwner});
+    window.__ownerCI={load:()=>store.load(),async close(){view.destroy();db.close();return session.close()}};
+   },{password});
    const root=page.locator('#owner-ci-root');
    await expect(root.getByRole('heading',{name:'Производственные задания'})).toBeVisible();
    await fn(page,ctx,root);
-   await page.evaluate(()=>window.__ownerCI.close());
+   const logoutRequest=page.waitForRequest(r=>r.method()==='POST'&&new URL(r.url()).pathname==='/api/surveyor/logout');
+   const closed=await page.evaluate(()=>window.__ownerCI.close());
+   eq(closed.revoked,true,'owner browser logout confirmed');
+   const logoutToken=(await logoutRequest).headers().authorization.slice(7);
+   noDisclosure(await request('surveyor/me',logoutToken,undefined,401),'owner browser token revoked');
    await expect(root.locator('[data-personal-production-queue]')).toHaveCount(0);
    await ctx.close();
   }finally{await browser.close()}
@@ -268,18 +271,20 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
   const context=await browser.newContext({serviceWorkers:'block',viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   const page=await context.newPage();
   await page.goto(origin+'/__kd-ci-production.html');
-  const initial=await page.evaluate(async({workerId,workerToken,otherId,otherToken})=>{
-   const {createProductionTransport}=await import('/surveyor-app/v2-production-transport.js');
+  const initial=await page.evaluate(async({workerId,workerToken,otherId,otherToken,legacyToken,password})=>{
+   const {createProductionTransport,openProductionSession}=await import('/surveyor-app/v2-production-transport.js');
    const {createProductionSyncStore}=await import('/surveyor-app/v2-production-sync.js');
    const {mountPersonalProductionQueue}=await import('/surveyor-app/v2-production-ui.js');
    const actor={id:workerId,role:'welder'},other={id:otherId,role:'welder'};
-   let active=true;
-   const isActive=()=>active;
-   const worker=createProductionTransport(actor,workerToken,isActive);
+   const session=await openProductionSession('worker',password);
+   const {isActive,request:worker}=session;
+   if(session.actor.id!==actor.id||session.actor.role!==actor.role)throw Error('Incorrect browser login identity');
+   const unverifiedTransport=createProductionTransport(actor,workerToken,isActive);
+   let legacyDenied=false;try{createProductionTransport(actor,legacyToken,isActive)}catch(e){legacyDenied=e.status===403}
    const otherRequest=createProductionTransport(other,otherToken,()=>true);
    const wrong=createProductionTransport(actor,otherToken,()=>true);
    const denied=async(fn,status)=>{try{await fn();return false}catch(e){return e.status===status}};
-   const unverified=await denied(()=>worker('/production-tasks-v2',{method:'GET'}),403);
+   const unverified=await denied(()=>unverifiedTransport('/production-tasks-v2',{method:'GET'}),403);
    const mismatch=await denied(()=>wrong('/me',{method:'GET'}),403);
    const mismatchedTask=await denied(()=>wrong('/production-tasks-v2',{method:'GET'}),403);
    const arbitraryRoute=await denied(()=>worker('/owner-costs',{method:'GET'}),403);
@@ -304,12 +309,13 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
      const q=db.transaction('meta').objectStore('meta').get('kd-v2-server-production:welder:'+workerId);
      q.onsuccess=()=>resolve(q.result.value.pending);q.onerror=()=>reject(q.error);
     });
-   },async close(){active=false;mounted?.destroy();const stopped=await denied(()=>worker('/me',{method:'GET'}),401);db.close();return stopped}};
-   return {first,second,unverified,mismatch,mismatchedTask,arbitraryRoute};
-  },{workerId,workerToken:scopedWorker,otherId,otherToken});
+   },async close(){mounted?.destroy();db.close();const closed=await session.close();const stopped=await denied(()=>worker('/me',{method:'GET'}),401);return {stopped,revoked:closed.revoked}}};
+   return {first,second,unverified,mismatch,mismatchedTask,arbitraryRoute,legacyDenied,credentialsNotExposed:!Object.hasOwn(session,'token')&&!Object.hasOwn(session,'password')&&localStorage.length===0&&sessionStorage.length===0};
+  },{workerId,workerToken:scopedWorker,otherId,otherToken:scopedOther,legacyToken:workerToken,password});
   eq(ids(initial.first.tasks),['task-fab'],'real browser reads personal tasks');
   eq(initial.second.tasks,[],'real browser same role account isolated');
-  check(initial.unverified&&initial.mismatch&&initial.mismatchedTask&&initial.arbitraryRoute,'transport rejects wrong account and legacy route');
+  check(initial.unverified&&initial.mismatch&&initial.mismatchedTask&&initial.arbitraryRoute&&initial.legacyDenied,'transport rejects wrong account, broad token and legacy route');
+  check(initial.credentialsNotExposed,'client login does not expose or persist credentials');
   await context.setOffline(true);
   await page.evaluate(()=>window.__productionCI.mount());
   const personal=page.locator('#production-ci-root');
@@ -355,7 +361,10 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
   eq(completed.tasks[0].status,'completed','real browser server status');
   eq(completed.tasks[0].revision,3,'real browser server revision');
   eq(completed.tasks[0].accrual,null,'no accrual before acceptance');
-  check(await page.evaluate(()=>window.__productionCI.close()),'inactive session cannot send request');
+  const logoutRequest=page.waitForRequest(r=>r.method()==='POST'&&new URL(r.url()).pathname==='/api/surveyor/logout');
+  eq(await page.evaluate(()=>window.__productionCI.close()),{stopped:true,revoked:true},'worker client logout confirmed');
+  const logoutToken=(await logoutRequest).headers().authorization.slice(7);
+  noDisclosure(await request('surveyor/me',logoutToken,undefined,401),'worker browser token revoked');
   await expect(personal.locator('[data-personal-production-queue]')).toHaveCount(0);
   check(true,'real mobile viewport UI offline actions, reopen, sync and logout verified');
   await context.close();
