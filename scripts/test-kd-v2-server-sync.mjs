@@ -383,52 +383,6 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
    let stopped=false;try{await session.request('/me',{method:'GET'})}catch(e){stopped=e.status===401}
    return {revoked:result.revoked,active:session.isActive(),stopped};
   }),{revoked:false,active:false,stopped:true},'offline logout stops local session without claiming revocation');
-  await context.setOffline(false);
-  // Real browser controller: enroll once, close, reopen the encrypted queue
-  // offline, reject another employee, then explicitly authenticate to sync.
-  const workspaceInit=await page.evaluate(async({password,workerId})=>{
-   const {enrollProductionWorkspace,unlockProductionWorkspace}=await import('/surveyor-app/v2-production-transport.js');
-   const name='synthetic-encrypted-workspace-ci',passphrase='synthetic local unlock phrase';
-   const open=()=>new Promise((resolve,reject)=>{
-    const q=indexedDB.open(name,1);q.onupgradeneeded=()=>q.result.createObjectStore('meta',{keyPath:'key'});
-    q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);
-   });
-   let db=await open(),ws=await enrollProductionWorkspace(db,'worker',password,passphrase);
-   const initial=ws.snapshot;
-   const closed=await ws.close();
-   const stopped=!ws.isActive();
-   db.close();ws=null;
-   window.__workspaceCI={
-    async unlock(){db=await open();ws=await unlockProductionWorkspace(db,{id:workerId,role:'welder'},passphrase);return ws.snapshot},
-    async reconnect(username,password){return ws.reconnect(username,password)},
-    async probe(){try{await ws.store.flush();return 0}catch(e){return e.status}},
-    async close(){const result=await ws.close({logout:true});db.close();ws=null;return result},
-    async closeAfterUnlock(){const snapshot=await this.unlock();await ws.close();db.close();ws=null;return snapshot},
-    hasOnlineSession:()=>ws.hasOnlineSession(),
-    load:()=>ws.store.load()
-   };
-   return {initial,stopped,closed};
-  },{password,workerId});
-  eq(ids(workspaceInit.initial.tasks),['task-fab'],'encrypted controller enrolls assigned employee');
-  check(workspaceInit.stopped&&workspaceInit.closed.revoked,'controller closes previous server session');
-  await context.setOffline(true);
-  const reopenedWorkspace=await page.evaluate(()=>window.__workspaceCI.unlock());
-  eq(reopenedWorkspace.tasks[0].status,'completed','encrypted controller reopens without network');
-  eq(await page.evaluate(()=>window.__workspaceCI.hasOnlineSession()),false,'offline unlock not a server session');
-  eq(await page.evaluate(()=>window.__workspaceCI.probe()),428,'offline unlock cannot transmit without new authentication');
-  await context.setOffline(false);
-  const wrongAccount=await page.evaluate(async password=>{
-   try{await window.__workspaceCI.reconnect('other',password);return false}catch(e){return e.status===403}
-  },password);
-  check(wrongAccount,'controller refuses different employee');
-  eq(await page.evaluate(()=>window.__workspaceCI.hasOnlineSession()),false,'wrong employee does not replace session');
-  const sameAccount=await page.evaluate(password=>window.__workspaceCI.reconnect('worker',password),password);
-  eq(ids(sameAccount.tasks),['task-fab'],'same employee reconnects');
-  eq(await page.evaluate(()=>window.__workspaceCI.hasOnlineSession()),true,'controller online session restored');
-  eq(await page.evaluate(()=>window.__workspaceCI.close()),{localLocked:true,revoked:true},'explicit logout locks cached lease and revokes session');
-  await context.setOffline(true);
-  const afterLogout=await page.evaluate(()=>window.__workspaceCI.closeAfterUnlock());
-  check(afterLogout.locked&&afterLogout.tasks.length===0,'offline unlock after explicit logout cannot expose tasks');
   await context.close();
  }finally{await browser.close()}
  // Preserve the original HTTP checks, now as exact replay after the browser
@@ -515,8 +469,83 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
  check(issuedRows.every(x=>x.configurationRevision===2&&x.contractRevision===1&&x.drawingRevision==='synthetic-drawing-2'&&x.accrual===null),'approved revisions and no early accrual');
  const fab=issuedRows.find(x=>x.operation==='fabrication');
  await action(owner,fab.id,0,'assign','release-assign',{assigneeId:workerId,dueDate:null});
- await action(workerToken,fab.id,1,'start','release-start');
- await action(workerToken,fab.id,2,'complete','release-complete');
+ // Use the newly issued synthetic job for the encrypted controller E2E,
+ // instead of repeating an already completed job or creating more fixtures.
+ // The existing owner acceptance below verifies the resulting real accrual.
+ const encryptedBrowser=await chromium.launch();
+ try{
+  const ctx=await encryptedBrowser.newContext({serviceWorkers:'block',viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  const page=await ctx.newPage();
+  await page.goto(origin+'/__kd-ci-production.html');
+  const initial=await page.evaluate(async({password,workerId})=>{
+   const {enrollProductionWorkspace,unlockProductionWorkspace}=await import('/surveyor-app/v2-production-transport.js');
+   const {mountPersonalProductionQueue}=await import('/surveyor-app/v2-production-ui.js');
+   const name='synthetic-encrypted-workspace-ci',passphrase='synthetic local unlock phrase';
+   const open=()=>new Promise((resolve,reject)=>{
+    const q=indexedDB.open(name,1);q.onupgradeneeded=()=>q.result.createObjectStore('meta',{keyPath:'key'});
+    q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);
+   });
+   let db=await open(),ws=await enrollProductionWorkspace(db,'worker',password,passphrase);
+   const root=document.createElement('main');root.id='encrypted-workspace-ci';document.body.append(root);
+   let view;
+   const mount=()=>view=mountPersonalProductionQueue(root,{store:ws.store,actor:ws.actor,isActive:ws.isActive});
+   const initial=ws.snapshot;mount();
+   window.__workspaceCI={
+    async suspend(){view?.destroy();const result=await ws.close();const stopped=!ws.isActive();db.close();ws=null;return {result,stopped}},
+    async unlock(){db=await open();ws=await unlockProductionWorkspace(db,{id:workerId,role:'welder'},passphrase);const snapshot=ws.snapshot;mount();return snapshot},
+    async reconnect(username,password){view?.destroy();try{return await ws.reconnect(username,password)}finally{mount()}},
+    async close(){view?.destroy();const result=await ws.close({logout:true});db.close();ws=null;return result},
+    hasOnlineSession:()=>ws.hasOnlineSession(),
+    load:()=>ws.store.load()
+   };
+   return initial;
+  },{password,workerId});
+  eq(initial.tasks.find(x=>x.id===fab.id).status,'assigned','encrypted controller enrolls assigned employee');
+  const root=page.locator('#encrypted-workspace-ci'),task=root.locator('[data-personal-task="'+fab.id+'"]');
+  await expect(task.locator('[data-personal-action="start"]')).toBeEnabled();
+  await ctx.setOffline(true);
+  await task.locator('[data-personal-action="start"]').click();
+  await expect(task).toContainText('На телефоне: В работе · не подтверждено');
+  eq((await page.evaluate(()=>window.__workspaceCI.load())).pendingCount,1,'first encrypted offline command');
+  const suspended=await page.evaluate(()=>window.__workspaceCI.suspend());
+  check(suspended.stopped&&!suspended.result.revoked,'offline suspend closes memory without claiming server revocation');
+  const reopened=await page.evaluate(()=>window.__workspaceCI.unlock());
+  eq(reopened.pendingCount,1,'encrypted controller restores unsent command after reopening');
+  eq(reopened.tasks.find(x=>x.id===fab.id).localStatus,'working','encrypted controller restores local task status');
+  eq(await page.evaluate(()=>window.__workspaceCI.hasOnlineSession()),false,'offline unlock not a server session');
+  await expect(task.locator('[data-personal-action="complete"]')).toBeEnabled();
+  await task.locator('[data-personal-action="complete"]').click();
+  await expect(task).toContainText('На телефоне: На приёмке · не подтверждено');
+  eq((await page.evaluate(()=>window.__workspaceCI.load())).pendingCount,2,'second offline command persisted');
+  await ctx.setOffline(false);
+  await expect(root.getByRole('status')).toContainText('Войдите онлайн для синхронизации');
+  await expect(root.getByRole('button',{name:'Синхронизировать · 2',exact:true})).toBeEnabled();
+  const wrongAccount=await page.evaluate(async password=>{
+   try{await window.__workspaceCI.reconnect('other',password);return false}catch(e){return e.status===403}
+  },password);
+  check(wrongAccount,'controller refuses different employee');
+  eq(await page.evaluate(()=>window.__workspaceCI.hasOnlineSession()),false,'wrong employee does not replace session');
+  await expect(root.getByRole('button',{name:'Синхронизировать · 2',exact:true})).toBeEnabled();
+  const pendingRequests=[];
+  const onRequest=r=>{if(r.method()==='POST'&&new URL(r.url()).pathname==='/api/surveyor/production-tasks-v2')pendingRequests.push(r.postDataJSON())};
+  page.on('request',onRequest);
+  const sameAccount=await page.evaluate(password=>window.__workspaceCI.reconnect('worker',password),password);
+  page.off('request',onRequest);
+  eq(sameAccount.pendingCount,0,'same employee synchronizes encrypted commands');
+  eq(sameAccount.tasks.find(x=>x.id===fab.id).status,'completed','server confirms restored offline work');
+  eq(sameAccount.tasks.find(x=>x.id===fab.id).revision,3,'no duplicate revisions');
+  eq(sameAccount.tasks.find(x=>x.id===fab.id).accrual,null,'no accrual before owner acceptance');
+  eq(pendingRequests.map(c=>c.action),['start','complete'],'only two expected operations transmitted');
+  for(const c of pendingRequests)eq((await action(workerToken,fab.id,c.expectedRevision,c.action,c.requestId)).replayed,true,'encrypted offline operation idempotent');
+  await expect(task).not.toContainText('не подтверждено');
+  await expect(root.getByRole('button',{name:'Обновить',exact:true})).toBeEnabled();
+  eq(await page.evaluate(()=>window.__workspaceCI.close()),{localLocked:true,revoked:true},'explicit logout locks cached lease and revokes session');
+  await ctx.setOffline(true);
+  const afterLogout=await page.evaluate(()=>window.__workspaceCI.unlock());
+  check(afterLogout.locked&&afterLogout.tasks.length===0,'offline unlock after explicit logout cannot expose tasks');
+  await page.evaluate(()=>window.__workspaceCI.suspend());
+  await ctx.close();
+ }finally{await encryptedBrowser.close()}
  const done=await action(owner,fab.id,3,'accept','release-accept');
  eq(done.task.accrual.amountKop,23400,'approved release snapshot survives to accrual');
  eq((await release(owner,'approved-order')).taskIds,issued.taskIds,'release retry after acceptance keeps same tasks');
