@@ -3,10 +3,13 @@ import { gunzipSync } from 'node:zlib';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import {ART_GATE_CATALOG,ART_GATE_STANDARD,FORGED_FRAME_LABEL,FORGED_HARDWARE_LABELS,FORGED_MODE_LABELS} from '../surveyor-app/v2-art-gates.js';
-import {basketLine,readBasket} from '../surveyor-app/v2-basket.js';
 import {recoveryDraft} from '../surveyor-app/v2-basket-input.js';
-import {prepareProposal} from '../surveyor-app/v2-proposal-preparation.js';
-import {orderDrawingRequirements} from '../surveyor-app/v2-order-draft.js';
+// Use the existing isolated Node namespace convention for the legacy canopy
+// modules imported by basket/order code. No browser or application changes.
+globalThis.window={};
+const {basketLine,readBasket}=await import('../surveyor-app/v2-basket.js');
+const {prepareProposal}=await import('../surveyor-app/v2-proposal-preparation.js');
+const {orderDrawingRequirements}=await import('../surveyor-app/v2-order-draft.js');
 
 const root = new URL('../', import.meta.url);
 const read = name => readFile(new URL(name, root), 'utf8');
