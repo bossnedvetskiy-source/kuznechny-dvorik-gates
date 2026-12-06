@@ -28,6 +28,8 @@ function cleanTask(raw,actor){
  if(raw.status==='accepted'){
   if(!raw.acceptedAt||!exact(a,['costGroup','amountKop','tariffRevision','status'])||a.costGroup!==(raw.operation==='installation'?'installation':'wages')||
     (a.amountKop===null?(a.tariffRevision!==null||a.status!=='awaitingRate'):(!Number.isSafeInteger(a.amountKop)||a.amountKop<0||!id(a.tariffRevision)||a.status!=='accrued')))throw err('Некорректное начисление');
+  // The order and monthly projections must reject the same invalid acceptance date.
+  productionAcceptanceDate(raw.acceptedAt);
  }else if(a!==null||raw.acceptedAt!==null)throw err('Начисление до приёмки');
  return structuredClone(raw);
 }

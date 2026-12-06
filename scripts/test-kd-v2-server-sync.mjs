@@ -654,6 +654,11 @@ HTML;
    const rejects=(input,who)=>{try{productionOrderAccruals(input,who);return false}catch{return true}};
    const accepted=response.tasks.find(t=>t.status==='accepted'&&t.accrual.amountKop!==null);
    const duplicate={...response,tasks:[...response.tasks,{...accepted,id:accepted.id+'-duplicate'}]};
+   const invalidDateRejected=['2026-02-30 12:00:00.000000','2026-12-01 25:00:00.000000','not-a-date'].every(acceptedAt=>{
+    const invalid={...response,tasks:response.tasks.map(t=>t.id===accepted.id?{...t,acceptedAt}:t)};
+    let monthlyRejected=false;try{productionMonthlyAccruals(invalid,actor)}catch{monthlyRejected=true}
+    return rejects(invalid,actor)&&monthlyRejected;
+   });
    const pilot=response.tasks.find(t=>t.orderId==='approved-order'&&t.accrual?.amountKop!==null&&t.accrual);
    const historical={...pilot,id:'synthetic-previous-approved',configurationRevision:1,active:false};
    const versions=productionOrderAccruals({...response,tasks:[...response.tasks,historical]},actor).filter(g=>g.orderId==='approved-order');
@@ -683,13 +688,14 @@ HTML;
    apply('operationPayment',payment(w,13400,'ci-balance'));
    const final=trainingPayrollAccountMonth(account,owner,month,'2026-12-10');
    const settlement=trainingPayrollAccountSettlement(account,owner).summary;
-   return {groups,versions,monthly,own,boundary,afterAdvance,final,settlement,unknownDenied,overpayDenied,duplicate:rejects(duplicate,actor),staff:rejects(response,{id:'surveyor:71',role:'welder'})};
+   return {groups,versions,monthly,own,boundary,afterAdvance,final,settlement,unknownDenied,overpayDenied,invalidDateRejected,duplicate:rejects(duplicate,actor),staff:rejects(response,{id:'surveyor:71',role:'welder'})};
   },ownerSnapshot);
   const pilot=projection.groups.find(g=>g.orderId==='approved-order');
   eq([pilot.knownAccruedKop,pilot.acceptedCount,pilot.unknownCount,pilot.unacceptedCount,pilot.acceptedAccruedKop,pilot.paidKop,pilot.actualCostKop,pilot.profitKop,pilot.canPostPayment],[23400,2,1,0,null,null,null,null,false],'pilot accounting source: no invented rate, payment or profit');
   const previous=projection.groups.find(g=>g.orderId==='synthetic-order');
   eq([previous.wages.knownKop,previous.installation.knownKop,previous.knownAccruedKop,previous.unknownCount],[12300,45600,57900,1],'contractor and wages kept separate');
   check(projection.duplicate&&projection.staff,'duplicate operation and employee finance projection denied');
+  check(projection.invalidDateRejected,'invalid acceptance dates denied in both order and monthly accrual projections');
   eq(projection.versions.map(g=>[g.configurationRevision,g.activeCount,g.knownAccruedKop,g.acceptedAccruedKop]).sort((a,b)=>a[0]-b[0]),[[1,0,23400,23400],[2,2,23400,null]],'historical accepted accrual remains in separate revision');
   const monthRows=projection.monthly[0].payees;
   eq(projection.monthly[0].month,'2026-11','accepted work grouped by enterprise business month');
