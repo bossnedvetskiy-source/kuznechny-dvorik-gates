@@ -60,14 +60,108 @@ function project(s,actor,now){
  }):[];
  return {tasks,assignees:allowed&&actor.role==='owner'?structuredClone(s.assignees??[]):[],pendingCount:s.pending.length,conflict:allowed?structuredClone(s.conflict):null,locked:!allowed,verifiedAt:allowed?s.verifiedAt:null};
 }
-export function createProductionSyncStore(db,actor,{isActive,request,clock=()=>Date.now()}){
+// Optional encrypted persistence for the future separately authenticated
+// workspace. This protects stored bytes, NOT a server login or trusted clock.
+// Do not mount on a shared/public origin. No server bearer is persisted.
+const queueKey=actor=>'kd-v2-server-production:'+actor.role+':'+actor.id;
+const validActor=a=>roles.includes(a?.role)&&(staffId(a.id)||a.role==='owner'&&/^admin:[1-9]\d{0,9}$/.test(a.id));
+const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
+const bytes=(v,n)=>v instanceof Uint8Array&&v.length===n;
+const vaultError=()=>err('Не удалось открыть защищённую очередь');
+function readRecord(db,key){
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction(['meta'],'readonly'),q=tx.objectStore('meta').get(key);
+  tx.oncomplete=()=>resolve(q.result?.value??null);
+  tx.onabort=()=>reject(tx.error||vaultError());
+  tx.onerror=()=>reject(tx.error||vaultError());
+ });
+}
+function compareAndWrite(db,key,previous,value,check){
+ return new Promise((resolve,reject)=>{
+  check();
+  const tx=db.transaction(['meta'],'readwrite'),meta=tx.objectStore('meta'),q=meta.get(key);
+  let problem;
+  q.onsuccess=()=>{try{
+   check();
+   const current=q.result?.value??null;
+   if(previous===null?current!==null:current?.format!==previous.format||current?.revision!==previous.revision||
+      !bytes(current?.salt,16)||current.salt.some((b,i)=>b!==previous.salt[i]))
+    throw err('Очередь изменилась в другой вкладке. Обновите данные');
+   meta.put({key,value});
+  }catch(e){problem=e;tx.abort()}};
+  tx.oncomplete=()=>resolve();
+  tx.onabort=()=>reject(problem||tx.error||vaultError());
+  tx.onerror=()=>{problem=problem||tx.error};
+ });
+}
+export async function openProductionVault(db,actor,passphrase,{initialize=false}={}){
+ if(!validActor(actor)||typeof passphrase!=='string'||passphrase.length<12||passphrase.length>256||!globalThis.crypto?.subtle)
+  throw vaultError();
+ const key=queueKey(actor),existing=await readRecord(db,key);
+ // Never overwrite or silently migrate a plaintext queue or a damaged record.
+ const valid=v=>v?.format===1&&typeof v.revision==='string'&&/^[a-f0-9-]{36}$/.test(v.revision)&&
+  bytes(v.salt,16)&&bytes(v.iv,12)&&v.ciphertext instanceof Uint8Array&&v.ciphertext.length>=16&&v.ciphertext.length<=4194320;
+ if(existing===null?!initialize:!valid(existing))throw vaultError();
+ const salt=existing?.salt??crypto.getRandomValues(new Uint8Array(16));
+ const material=await crypto.subtle.importKey('raw',encoder.encode(passphrase),'PBKDF2',false,['deriveKey']);
+ passphrase='';
+ let secret=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:600000},material,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+ const check=()=>{if(!secret)throw err('Защищённая очередь закрыта')};
+ const aad=revision=>encoder.encode(JSON.stringify(['kd-v2-queue-vault',1,key,revision]));
+ async function seal(state){
+  check();
+  const plaintext=encoder.encode(JSON.stringify(state));
+  if(plaintext.length>4194304)throw err('Очередь слишком велика');
+  const revision=crypto.randomUUID(),iv=crypto.getRandomValues(new Uint8Array(12));
+  try{
+   const ciphertext=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad(revision)},secret,plaintext));
+   check();return {format:1,revision,salt,iv,ciphertext};
+  }finally{plaintext.fill(0)}
+ }
+ async function unseal(record){
+  check();
+  if(!valid(record)||record.salt.some((b,i)=>b!==salt[i]))throw vaultError();
+  let plaintext;
+  try{
+   plaintext=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:record.iv,additionalData:aad(record.revision)},secret,record.ciphertext));
+   check();return JSON.parse(decoder.decode(plaintext));
+  }catch{throw vaultError()}finally{plaintext?.fill(0)}
+ }
+ try{
+  if(existing===null)await compareAndWrite(db,key,null,await seal(empty()),check);
+  else await unseal(existing);
+ }catch(e){secret=null;throw e}
+ const run=async(write,mutate,active)=>{
+  const guard=()=>{check();active()};
+  guard();
+  const record=await readRecord(db,key),state=await unseal(record);
+  guard();
+  const result=mutate(state);
+  if(write){
+   state.serial++;
+   // Crypto is asynchronous; use a short compare-and-swap IDB transaction.
+   // Snapshot and pending commands remain one atomic encrypted record.
+   const encrypted=await seal(state);guard();
+   await compareAndWrite(db,key,record,encrypted,guard);
+  }
+  guard();return structuredClone(result);
+ };
+ return Object.freeze({key,run,close(){secret=null}});
+}
+
+export function createProductionSyncStore(db,actor,{isActive,request,clock=()=>Date.now(),vault=null}){
  if(!roles.includes(actor?.role)||!(staffId(actor.id)||actor.role==='owner'&&/^admin:[1-9]\d{0,9}$/.test(actor.id))||typeof isActive!=='function'||typeof request!=='function')throw err('Персональная очередь недоступна');
  actor=Object.freeze({id:actor.id,role:actor.role});
- const key='kd-v2-server-production:'+actor.role+':'+actor.id;
+ const key=queueKey(actor);
+ if(vault!==null&&(vault.key!==key||typeof vault.run!=='function'))throw err('Защищённая очередь другого сотрудника');
  const check=()=>{if(!isActive())throw err('Войдите повторно')};
  const now=()=>{const t=clock();if(!Number.isSafeInteger(t)||t<0)throw err('Проверьте время устройства');return t};
  let onlineBusy=false;
  function run(write,mutate){
+  if(vault)return vault.run(write,s=>{
+   if(s.version!==1||!Number.isSafeInteger(s.serial)||!Array.isArray(s.tasks)||!Array.isArray(s.pending))throw err('Очередь повреждена');
+   return mutate(s);
+  },check);
   return new Promise((resolve,reject)=>{
    let tx,result,problem;
    try{check();tx=db.transaction(['meta'],write?'readwrite':'readonly')}catch(e){reject(e);return}

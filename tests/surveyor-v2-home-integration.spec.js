@@ -4607,6 +4607,66 @@ test('server production adapter preserves pending work across offline reopen, id
  expect(result.eventCount).toBe(3);expect(result.denied).toBe(true);expect(result.locked.tasks).toEqual([]);expect(result.logout).toBe(true);
 });
 
+test('encrypted production queue restores pending work without plaintext or silent overwrite',async({page})=>{
+ await login(page,'admin');
+ const result=await page.evaluate(async()=>{
+  const {createProductionSyncStore,openProductionVault}=await import('./v2-production-sync.js');
+  const dbName='kd-production-vault-'+crypto.randomUUID(),actor={id:'surveyor:71',role:'welder'},other={id:'surveyor:72',role:'welder'};
+  const passphrase='synthetic only long passphrase',key='kd-v2-server-production:welder:surveyor:71';
+  const open=()=>new Promise((resolve,reject)=>{const q=indexedDB.open(dbName,1);q.onupgradeneeded=()=>q.result.createObjectStore('meta',{keyPath:'key'});q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});
+  let db=await open(),vault=await openProductionVault(db,actor,passphrase,{initialize:true});
+  const read=(k=key)=>new Promise((resolve,reject)=>{const q=db.transaction('meta').objectStore('meta').get(k);q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});
+  const put=record=>new Promise((resolve,reject)=>{const tx=db.transaction('meta','readwrite');tx.objectStore('meta').put(record);tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error)});
+  let now=Date.parse('2026-12-05T05:30:00Z'),offline=false;
+  const task={id:'task-vault',orderId:'order-1',orderNumber:'SYN-001',configurationRevision:2,contractRevision:1,itemId:'item-1',operation:'fabrication',eligibleRole:'welder',title:'Private synthetic frame',drawingRevision:'draw-1',revision:1,status:'assigned',active:true,dueDate:null,assigneeId:actor.id,lastReason:null,acceptedAt:null,accrual:null};
+  const request=async path=>{
+   if(offline)throw Object.assign(Error('Offline'),{network:true});
+   return path==='/me'?{user:actor}:{tasks:[task],canReleaseProduction:false};
+  };
+  const make=(v,a=actor)=>createProductionSyncStore(db,a,{isActive:()=>true,request,clock:()=>now,vault:v});
+  let store=make(vault);
+  await store.refresh();offline=true;
+  const started=await store.enqueue(task.id,'start');
+  const first=(await read()).value;
+  const plaintextAbsent=first.format===1&&!Object.hasOwn(first,'tasks')&&!Object.hasOwn(first,'pending')&&!Object.hasOwn(first,'passphrase')&&first.ciphertext instanceof Uint8Array;
+  vault.close();let closed=false;try{await store.load()}catch{closed=true}
+  db.close();db=await open();
+  let wrong=false;try{await openProductionVault(db,actor,'wrong synthetic passphrase')}catch{wrong=true}
+  let foreign=false;try{await openProductionVault(db,other,passphrase)}catch{foreign=true}
+  vault=await openProductionVault(db,actor,passphrase);store=make(vault);
+  let mismatch=false;try{make(vault,other)}catch{mismatch=true}
+  now+=6*86400000;
+  const reopened=await store.load(),beforeConcurrent=(await read()).value;
+  const second=await openProductionVault(db,actor,passphrase);
+  // Both writers operate against the same snapshot. Either one wins CAS,
+  // or the other observes a new status and is denied. No duplicate command.
+  const concurrent=await Promise.allSettled([store.enqueue(task.id,'complete'),make(second).enqueue(task.id,'complete')]);
+  const afterConcurrent=await store.load();
+  const stored=await read();
+  const freshIv=stored.value.iv.some((b,i)=>b!==beforeConcurrent.iv[i]);
+  now+=2*86400000;const expired=await store.load();
+  const saved=await read(),damaged=structuredClone(saved);damaged.value.ciphertext[0]^=1;
+  await put(damaged);vault.close();second.close();
+  let tampered=false;try{await openProductionVault(db,actor,passphrase,{initialize:true})}catch{tampered=true}
+  const notOverwritten=(await read()).value.ciphertext[0]===damaged.value.ciphertext[0];
+  await put(saved);vault=await openProductionVault(db,actor,passphrase);const restored=await make(vault).load();vault.close();
+  // A record copied to another employee's key must fail authenticated decryption.
+  await put({...saved,key:'kd-v2-server-production:welder:surveyor:72'});
+  let copied=false;try{await openProductionVault(db,other,passphrase)}catch{copied=true}
+  db.close();
+  return {started,plaintextAbsent,closed,wrong,foreign,mismatch,reopened,winners:concurrent.filter(x=>x.status==='fulfilled').length,afterConcurrent,freshIv,expired,tampered,notOverwritten,restored,copied};
+ });
+ expect(result.started.pendingCount).toBe(1);
+ expect(result.plaintextAbsent&&result.closed&&result.wrong&&result.foreign&&result.mismatch).toBe(true);
+ expect(result.reopened).toMatchObject({pendingCount:1,tasks:[{localStatus:'working',status:'assigned',accrual:null}]});
+ expect(result.winners).toBe(1);
+ expect(result.afterConcurrent).toMatchObject({pendingCount:2,tasks:[{localStatus:'completed',status:'assigned',accrual:null}]});
+ expect(result.freshIv).toBe(true);
+ expect(result.expired).toMatchObject({locked:true,tasks:[],pendingCount:2});
+ expect(result.tampered&&result.notOverwritten&&result.copied).toBe(true);
+ expect(result.restored).toMatchObject({locked:true,tasks:[],pendingCount:2});
+});
+
 test('legacy shell refuses production accounts on restore and local sign-in',async({page})=>{
  await login(page,'zamer','legacy');
  const dbName='kd-surveyor-stage1';
