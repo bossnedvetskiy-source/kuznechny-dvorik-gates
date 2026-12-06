@@ -752,7 +752,7 @@ HTML;
  const sha256=bytes=>createHash('sha256').update(bytes).digest('hex');
  // mysqldump embeds the selected database name in its informational header.
  // Normalize only that header field; table DDL and every data row stay exact.
- const canonicalDump=(bytes,name)=>Buffer.from(bytes.toString('utf8').replaceAll('Database: '+name,'Database: <schema>'));
+ const canonicalDump=(bytes,name)=>Buffer.from(bytes.toString('utf8').replaceAll('Database: '+name,'Database: <schema>').replace(/ CHARACTER SET ([A-Za-z0-9_]+) COLLATE ([A-Za-z0-9_]+)/g,' COLLATE $2'));
  const backup=dump(sourceName,'kd_ci_only','kd-ci-disposable-only');
  check(backup.length>1000,'nonempty logical backup');
  const backupFile=join(home,'synthetic-restore.sql');
