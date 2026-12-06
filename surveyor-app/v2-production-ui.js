@@ -126,7 +126,16 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
      const material=add(item,'details');material.dataset.productionMaterials=line.itemId;
      add(material,'summary','Материалы · предварительно');
      const fmt=(n,unit)=>n===null?'Не определено':new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3}).format(n)+' '+unit;
-     for(const r of line.materials.rows){const m=add(material,'div');m.dataset.productionMaterialRow=r.key;add(m,'b',r.label);add(m,'p',(r.referenceOnly?'Справочный / номинальный расход: ':'Чистый расход: ')+fmt(r.used,r.unit));add(m,'p','Закупка: '+fmt(r.buy,r.unit));}
+     for(const r of line.materials.rows){
+      const m=add(material,'div');m.dataset.productionMaterialRow=r.key;add(m,'b',r.label);
+      if(r.referenceOnly){
+       if(r.used!==null)add(m,'p','Справочный / номинальный расход: '+fmt(r.used,r.unit));
+       if(r.buy!==null)add(m,'p','Справочный размер / количество: '+fmt(r.buy,r.unit));
+       add(m,'small','Не включено в закупку');
+      }else{
+       add(m,'p','Чистый расход: '+fmt(r.used,r.unit));add(m,'p','Закупка: '+fmt(r.buy,r.unit));
+      }
+     }
      for(const r of line.materials.sheets){const m=add(material,'div');m.dataset.productionSheetRow=r.lineKey;add(m,'b',r.material==='profileSheet'?'Профнастил':r.material==='polycarbonate'?'Поликарбонат':'Заполнение');add(m,'p','Цвет: '+(r.color??'не определён')+' · длина: '+fmt(r.lengthMm===null?null:r.lengthMm/1000,'м')+' · количество: '+fmt(r.quantity,'шт.'));}
      for(const reason of line.materials.missing)add(material,'p',reason);
      add(material,'small','Не складской остаток и не заказ поставщику. Закупочные листы не суммировать повторно с общей ведомостью.');

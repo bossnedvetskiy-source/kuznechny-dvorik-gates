@@ -6,6 +6,7 @@ import {picketSitePlan} from './v2-pickets.js';
 import {profileFencePlan} from './v2-profile-fence.js';
 import {canopyPlan} from './v2-canopy.js';
 import {artFencePlan} from './v2-art-fences.js';
+import {slidingQuoteMm,slidingMaterialSummary} from './v2-product-editor.js';
 // Quantity projection only. Do not reuse legacy price or cost outputs.
 const quantity=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0;
 function row(key,label,unit,used=null,buy=null,referenceOnly=false){
@@ -78,7 +79,26 @@ function project({kind,draft:d}){
   missing.push('Нет утверждённого состава секции по артикулу');break;
  }
  case 'artGates':missing.push('Нет утверждённой спецификации артикула');break;
- case 'sliding':missing.push('Нужна проверенная закупочная спецификация из общего ядра откатных ворот');break;
+ case 'sliding':{
+  // Exactly the existing editor geometry. Nominal lengths are not finished
+  // cut lengths or purchase quantities; the old ceil(total/6) is not nesting.
+  const q=slidingQuoteMm(d),p=slidingMaterialSummary(q);
+  if(!p)throw Error(q.errors?.join(' ')||'Проверьте размеры откатных ворот');
+  add('sliding-frame60','Каркас · труба 60×40 (номинально)','м',p.tube60,null,true);
+  if(p.tube20>0)add('sliding-frame20','Каркас · труба 20×20 (номинально)','м',p.tube20,null,true);
+  add('sliding-beam','Направляющая · справочный типоразмер','м',null,p.beamMm/1000,true);
+  if(p.wicket){
+   // The engine reports extra wicket members separately from the main frame.
+   add('sliding-wicket60','Калитка · труба 60×40 (номинально)','м',p.wicket.tube60,null,true);
+   if(p.wicket.tube20>0)add('sliding-wicket20','Калитка · труба 20×20 (номинально)','м',p.wicket.tube20,null,true);
+   add('sliding-wicket-hinges','Калитка · петли (справочно)','шт.',p.wicket.hinges,null,true);
+   add('sliding-wicket-lock','Калитка · замок (справочно)','шт.',p.wicket.locks,null,true);
+   missing.push('Подтвердить технологический узел и зазоры встроенной калитки');
+  }
+  missing.push('Нужна проверенная закупочная спецификация: раскрой, толщина стенок, комплект направляющей, опоры и заполнение');
+  if(d.paint)missing.push('Подтвердить покрытие и расход краски');
+  break;
+ }
  }
  return {rows,missing};
 }

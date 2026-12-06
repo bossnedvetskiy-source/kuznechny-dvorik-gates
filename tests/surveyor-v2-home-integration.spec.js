@@ -687,17 +687,27 @@ test('sliding materials and built-in wicket variants agree with existing engine 
   const result=await page.evaluate(async()=>{
     const {slidingQuoteMm,slidingMaterialSummary,buildSlidingCalculation}=await import('./v2-product-editor.js');
     const {calculateSlidingQuote}=await import('./sliding-gates/pricing.js');
+    const {basketMaterialQuantities}=await import('./v2-material-quantities.js');
+    const {preliminaryOrderDemand}=await import('./v2-stock-training.js');
+    const {purchaseScenarioCost}=await import('./v2-scenario-pricing.js');
+    const materialReference=(draft,m)=>{
+      const item={id:'sliding',kind:'sliding',draft},line=basketMaterialQuantities([item]).lines[0];
+      const byKey=new Map(line.rows.map(r=>[r.key,r]));
+      const expected=[['sliding-frame60',m.tube60,null],...(m.tube20>0?[['sliding-frame20',m.tube20,null]]:[]),['sliding-beam',null,m.beamMm/1000],...(m.wicket?[['sliding-wicket60',m.wicket.tube60,null],...(m.wicket.tube20>0?[['sliding-wicket20',m.wicket.tube20,null]]:[]),['sliding-wicket-hinges',m.wicket.hinges,null],['sliding-wicket-lock',m.wicket.locks,null]]:[])];
+      const stock=preliminaryOrderDemand([{id:'sliding-test',configurationRevision:1,source:{items:[item]}}],{id:'owner-test',role:'owner'})[0];
+      return !line.complete&&line.missing.length>0&&line.rows.length===expected.length&&line.rows.every(r=>r.referenceOnly&&purchaseScenarioCost(r,100)===null)&&expected.every(([k,used,buy])=>byKey.get(k)?.used===used&&byKey.get(k)?.buy===buy)&&stock.lines[0].rows.length===0&&!stock.canPurchase&&!stock.canIssue;
+    };
     const rows=[];
     for(const frame of ['prof','vertical','horizontal','jalousie'])for(const tail of ['square','triangle'])for(const widthMm of [3600,4500,5000])for(const paint of [true,false]){
       const q=slidingQuoteMm({frame,tail,widthMm,paint,fill:frame!=='jalousie'});
       const m=slidingMaterialSummary(q);
-      rows.push(q.total!==null&&q.total===calculateSlidingQuote(q.configuration).total&&m.fullMm===Math.round(q.geometry.full*1000)&&m.stock60===Math.ceil(q.geometry.tube60/6)&&m.stock20===Math.ceil(q.geometry.tube20/6));
+      rows.push(q.total!==null&&q.total===calculateSlidingQuote(q.configuration).total&&m.fullMm===Math.round(q.geometry.full*1000)&&m.stock60===Math.ceil(q.geometry.tube60/6)&&m.stock20===Math.ceil(q.geometry.tube20/6)&&materialReference({frame,tail,widthMm,paint,fill:frame!=='jalousie'},m));
     }
     const base={builtInWicket:true,heightMm:1800,builtInWidthMm:1000};
     const variants=['prof','vertical','horizontal'].flatMap(frame=>['center','left','right'].map(builtInMode=>{
       const q=slidingQuoteMm({...base,frame,builtInMode,builtInOffsetMm:200});
       const m=slidingMaterialSummary(q);
-      return {price:q.rows[0][1],left:m.wicket.leftMm,right:m.wicket.rightMm,hinges:m.wicket.hinges,locks:m.wicket.locks};
+      return {price:q.rows[0][1],left:m.wicket.leftMm,right:m.wicket.rightMm,hinges:m.wicket.hinges,locks:m.wicket.locks,materialReference:materialReference({...base,frame,builtInMode,builtInOffsetMm:200},m)};
     }));
     const invalid=[{auto:true},{frame:'jalousie'},{centerPost:'yes'},{builtInWidthMm:1300},{builtInMode:'left',builtInOffsetMm:0}].map(s=>slidingQuoteMm({...base,...s}).total);
     return {rows,variants,invalid,snapshot:buildSlidingCalculation({...base,builtInMode:'right',builtInOffsetMm:200},'test')};
@@ -705,7 +715,7 @@ test('sliding materials and built-in wicket variants agree with existing engine 
   expect(result.rows).toHaveLength(48);
   expect(result.rows.every(Boolean)).toBe(true);
   expect(result.variants).toHaveLength(9);
-  for(const v of result.variants){expect(v.price).toBe(13000);expect(v.left+v.right).toBe(3000);expect(v.hinges).toBe(2);expect(v.locks).toBe(1)}
+  for(const v of result.variants){expect(v.price).toBe(13000);expect(v.left+v.right).toBe(3000);expect(v.hinges).toBe(2);expect(v.locks).toBe(1);expect(v.materialReference).toBe(true)}
   expect(result.invalid).toEqual([null,null,null,null,null]);
   expect(result.snapshot.payload.configuration.builtInThreshold).toBe('step-over');
   expect(result.snapshot.payload.configuration.builtInOffset).toBe(.2);
@@ -2377,7 +2387,7 @@ test('material quantities retain source quantities and separate usage from purch
  expect(sheet.line.rows).toHaveLength(sheet.tubeCount+2);expect(row(sheet,'roof-sheets')).toMatchObject({unit:'шт.',used:null,buy:sheet.roof.totalParts,referenceOnly:false});
  for(const v of [poly,sheet]){expect(row(v,'roof-area')).toMatchObject({unit:'м²',buy:v.roof.areaM2,referenceOnly:true});expect(v.areaCost).toBeNull();expect(v.line.complete).toBe(false)}
  expect(bare.line.rows).toHaveLength(bare.tubeCount);expect(bare.line.rows.some(r=>r.key.startsWith('roof-'))).toBe(false);
- expect(find('s').rows).toEqual([]);expect(find('a').rows).toEqual([]);expect(find('b').missing.length).toBeGreaterThan(0);
+ expect(find('s').rows.length).toBeGreaterThan(0);expect(find('s').rows.every(r=>r.referenceOnly)).toBe(true);expect(find('a').rows).toEqual([]);expect(find('b').missing.length).toBeGreaterThan(0);
  expect(r.view.lines.every(l=>!l.complete&&l.missing.length)).toBe(true);
  expect(r.view.canReleaseProduction).toBe(false);
 });
@@ -2823,6 +2833,12 @@ test('production drawing requirements follow saved article and geometry sources 
  const materials=check.locator('[data-production-materials="plain"]');await materials.locator(':scope > summary').click();
  await expect(materials.locator('[data-production-material-row]').first()).toBeVisible();
  await expect(materials).toContainText('Закупка:');
+ const slideMaterials=check.locator('[data-production-materials="slide"]');await slideMaterials.locator(':scope > summary').click();
+ const beam=slideMaterials.locator('[data-production-material-row="sliding-beam"]');
+ await expect(beam).toContainText('Справочный размер / количество: 6 м');
+ await expect(beam).toContainText('Не включено в закупку');
+ await expect(slideMaterials.locator('[data-production-material-row="sliding-frame60"]')).toContainText('Справочный / номинальный расход:');
+ await expect(slideMaterials).not.toContainText('Закупка:');
  await expect(check.locator('[data-production-materials="g"]')).toContainText('Нет утверждённой спецификации артикула');
  const source=check.locator('[data-production-source-status]');
  await expect(source).toContainText('Исходный замер изменён');
