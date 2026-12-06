@@ -4871,6 +4871,45 @@ test('personal production queue presents own tasks and only confirmed accruals',
  await expect(root.locator('[data-personal-production-queue]')).toHaveCount(0);
 });
 
+test('all personal production roles hide foreign monthly accruals and incompatible operations',async({page})=>{
+ await login(page,'admin');
+ const roles=[['welder','fabrication'],['master','fabrication'],['painter','painting'],['sheather','sheathing'],['contractor','installation']];
+ for(const [role,operation] of roles){
+  await page.evaluate(async({role,operation})=>{
+   const {mountPersonalProductionQueue}=await import('./v2-production-ui.js');
+   const actor={id:'surveyor:71',role},foreign='surveyor:72',costGroup=role==='contractor'?'installation':'wages';
+   const root=document.createElement('main');root.id='scope-production-test';root.style.cssText='position:fixed;inset:0;background:white;z-index:99999;overflow:auto;color:black';document.body.append(root);
+   const own={id:'task-own',assigneeId:actor.id,operation,eligibleRole:role,active:true,orderNumber:'SYN-002',title:'Своё задание',status:'assigned',localStatus:'assigned',revision:1,localRevision:1,pendingCount:0,dueDate:null,lastReason:null,drawingRevision:'synthetic-1',accrual:null};
+   const accepted={...own,id:'task-accepted',status:'accepted',localStatus:'accepted',accrual:{amountKop:12300,costGroup}};
+   const wrongOperation=operation==='painting'?'fabrication':'painting';
+   const wrongRole=role==='welder'?'master':'welder';
+   const group={payeeId:actor.id,costGroup,knownCount:1,knownAccruedKop:12300,unknownCount:0,advanceDate:'2026-12-25',finalDate:'2027-01-10'};
+   const other={...group,payeeId:foreign,knownAccruedKop:9876500},wrongCost={...group,costGroup:costGroup==='wages'?'installation':'wages',knownAccruedKop:8765400};
+   const state={tasks:[own,accepted,{...own,id:'foreign-active',assigneeId:foreign,title:'ЧУЖАЯ РАБОТА'},{...accepted,id:'foreign-accepted',assigneeId:foreign,title:'ЧУЖОЕ НАЧИСЛЕНИЕ'},{...own,id:'wrong-operation',operation:wrongOperation,title:'НЕСОВМЕСТИМАЯ ОПЕРАЦИЯ'},{...own,id:'wrong-role',eligibleRole:wrongRole,title:'НЕСОВМЕСТИМАЯ РОЛЬ'}],monthlyAccruals:[{month:'2026-12',payees:[group,other,wrongCost]},{month:'2026-11',payees:[other]}],pendingCount:0,locked:false,conflict:null};
+   const store={load:async()=>structuredClone(state),flush:async()=>structuredClone(state)};
+   const view=mountPersonalProductionQueue(root,{store,actor,isActive:()=>true,online:()=>false});
+   window.__scopeProductionCleanup=()=>{view.destroy();root.remove()};
+  },{role,operation});
+  const root=page.locator('#scope-production-test');
+  try{
+   await expect(root.locator('[data-personal-task]'),role).toHaveCount(1);
+   await expect(root.locator('[data-personal-task]')).toHaveAttribute('data-personal-task','task-own');
+   await expect(root.locator('[data-personal-action="start"]')).toBeVisible();
+   await root.locator('summary').first().click();
+   await expect(root.locator('[data-personal-confirmed-accrual]')).toHaveCount(1);
+   await expect(root.locator('[data-personal-confirmed-accrual="task-accepted"]')).toContainText('123');
+   await expect(root.locator('[data-accrual-month]')).toHaveCount(1);
+   await root.locator('[data-accrual-month="2026-12"]>summary').click();
+   await expect(root.locator('[data-monthly-payee]')).toHaveCount(1);
+   await expect(root.locator('[data-monthly-payee]')).toHaveAttribute('data-monthly-payee','surveyor:71');
+   await expect(root.locator('[data-monthly-payee]')).toContainText(role==='contractor'?'Услуги монтажа:':'Зарплата:');
+   if(role==='contractor')await expect(root.locator('[data-monthly-payee]')).not.toContainText('Аванс:');
+   else await expect(root.locator('[data-monthly-payee]')).toContainText('Аванс: 2026-12-25');
+   await expect(root).not.toContainText(/ЧУЖАЯ РАБОТА|ЧУЖОЕ НАЧИСЛЕНИЕ|НЕСОВМЕСТИМАЯ ОПЕРАЦИЯ|НЕСОВМЕСТИМАЯ РОЛЬ/);
+  }finally{await page.evaluate(()=>window.__scopeProductionCleanup())}
+ }
+});
+
 test('owner production queue uses exact staff qualification and confirms accrual only from server',async({page})=>{
  await login(page,'admin');
  await page.evaluate(async()=>{

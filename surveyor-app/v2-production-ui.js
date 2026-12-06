@@ -295,9 +295,12 @@ export function mountPersonalProductionQueue(root,{store,actor,isActive,online=(
   add(historySection,'summary',owner?'Подтверждённые начисления · '+history.length:actor.role==='contractor'?'Начисления за монтаж · '+history.length:'Мои начисления · '+history.length);
   add(historySection,'small','Только подтверждённые наряды в доступной очереди. Не ведомость выплат и не общий остаток.');
   for(const period of view.monthlyAccruals??[]){
+   // Apply the same defence-in-depth at the monthly summary boundary.
+   const payees=owner?period.payees:period.payees.filter(g=>g.payeeId===actor.id&&g.costGroup===(actor.role==='contractor'?'installation':'wages'));
+   if(!payees.length)continue;
    const group=add(historySection,'details');group.className='kd-v2-card';group.dataset.accrualMonth=period.month;
    add(group,'summary','Начисления за '+period.month);
-   for(const g of period.payees){
+   for(const g of payees){
     const row=add(group,'div');row.dataset.monthlyPayee=g.payeeId;
     if(owner)add(row,'b',directoryById().get(g.payeeId)?.name||g.payeeId);
     add(row,'p',(g.costGroup==='installation'?'Услуги монтажа: ':'Зарплата: ')+(g.knownCount?money(g.knownAccruedKop):'не определена'));
