@@ -591,6 +591,9 @@ HTML;
   await acceptFromBoard(fab.id);
   const done=(await tasks(owner)).tasks.find(x=>x.id===fab.id);
   eq(done.accrual.amountKop,23400,'approved release snapshot survives owner acceptance in the workspace');
+  const orderAccrual=ownerPage.locator('[data-order-accrual="approved-order"]');
+  await expect(orderAccrual).toContainText('234');
+  await expect(orderAccrual).toContainText('Ещё не принято: 1');
   // Another device starts the authorized painting job while the first is
   // offline. Reconcile only the unsent action, keeping the server revision.
   const paint=issuedRows.find(x=>x.operation==='painting');
@@ -630,8 +633,41 @@ HTML;
   eq([painted.status,painted.revision,painted.accrual],['accepted',4,{
    costGroup:'wages',amountKop:null,tariffRevision:null,status:'awaitingRate'
   }],'both pilot operations accepted with missing painting rate preserved');
+  await expect(orderAccrual).toContainText('Без расценки: 1');
+  await expect(orderAccrual).toContainText('234');
+  await expect(orderAccrual).not.toContainText('Ещё не принято:');
+  await ownerPage.getByText(/^Подтверждённые начисления · /).click();
+  await expect(orderAccrual).toBeVisible();
+  for(const width of [320,390,430,768,1280]){
+   await ownerPage.setViewportSize({width,height:844});
+   check(await orderAccrual.evaluate(el=>{
+    const rect=el.getBoundingClientRect();
+    return rect.left>=-1&&rect.right<=innerWidth+1&&el.scrollWidth<=el.clientWidth+1;
+   }),'owner accrual summary fits viewport '+width);
+  }
+  await ownerPage.setViewportSize({width:390,height:844});
+  const ownerSnapshot=await tasks(owner);
+  const projection=await ownerPage.evaluate(async response=>{
+   const {productionOrderAccruals}=await import('/surveyor-app/v2-production-sync.js');
+   const actor={id:'admin:1',role:'owner'};
+   const groups=productionOrderAccruals(response,actor);
+   const rejects=(input,who)=>{try{productionOrderAccruals(input,who);return false}catch{return true}};
+   const accepted=response.tasks.find(t=>t.status==='accepted'&&t.accrual.amountKop!==null);
+   const duplicate={...response,tasks:[...response.tasks,{...accepted,id:accepted.id+'-duplicate'}]};
+   const pilot=response.tasks.find(t=>t.orderId==='approved-order'&&t.accrual?.amountKop!==null&&t.accrual);
+   const historical={...pilot,id:'synthetic-previous-approved',configurationRevision:1,active:false};
+   const versions=productionOrderAccruals({...response,tasks:[...response.tasks,historical]},actor).filter(g=>g.orderId==='approved-order');
+   return {groups,versions,duplicate:rejects(duplicate,actor),staff:rejects(response,{id:'surveyor:71',role:'welder'})};
+  },ownerSnapshot);
+  const pilot=projection.groups.find(g=>g.orderId==='approved-order');
+  eq([pilot.knownAccruedKop,pilot.acceptedCount,pilot.unknownCount,pilot.unacceptedCount,pilot.acceptedAccruedKop,pilot.paidKop,pilot.actualCostKop,pilot.profitKop,pilot.canPostPayment],[23400,2,1,0,null,null,null,null,false],'pilot accounting source: no invented rate, payment or profit');
+  const previous=projection.groups.find(g=>g.orderId==='synthetic-order');
+  eq([previous.wages.knownKop,previous.installation.knownKop,previous.knownAccruedKop,previous.unknownCount],[12300,45600,57900,1],'contractor and wages kept separate');
+  check(projection.duplicate&&projection.staff,'duplicate operation and employee finance projection denied');
+  eq(projection.versions.map(g=>[g.configurationRevision,g.activeCount,g.knownAccruedKop,g.acceptedAccruedKop]).sort((a,b)=>a[0]-b[0]),[[1,0,23400,23400],[2,2,23400,null]],'historical accepted accrual remains in separate revision');
   await painterPage.getByRole('button',{name:'Обновить',exact:true}).click();
   await expect(paintTask).toHaveCount(0);
+  await expect(painterPage.locator('[data-order-accrual]')).toHaveCount(0);
   await painterPage.getByText(/^Мои начисления · /).click();
   await expect(painterPage.locator('[data-personal-confirmed-accrual="'+paint.id+'"]')).toHaveText('Ожидает расценки');
   await expect(painterPage.locator('[data-personal-confirmed-accrual="'+fab.id+'"]')).toHaveCount(0);

@@ -271,6 +271,18 @@ export function mountPersonalProductionQueue(root,{store,actor,isActive,online=(
   const historySection=add(body,'details');
   add(historySection,'summary',owner?'Подтверждённые начисления · '+history.length:actor.role==='contractor'?'Начисления за монтаж · '+history.length:'Мои начисления · '+history.length);
   add(historySection,'small','Только подтверждённые наряды в доступной очереди. Не ведомость выплат и не общий остаток.');
+  if(owner)for(const g of view.orderAccruals??[]){
+   if(!g.acceptedCount)continue;
+   const group=add(historySection,'section');group.className='kd-v2-card';
+   group.dataset.orderAccrual=g.orderId;group.dataset.configurationRevision=String(g.configurationRevision);group.dataset.contractRevision=String(g.contractRevision);
+   add(group,'b',g.orderNumber+' · версия '+g.configurationRevision+(g.activeCount?'':' · архив'));
+   add(group,'p','Известные начисления: '+(g.knownCount?money(g.knownAccruedKop):'не определены'));
+   if(g.unknownCount)add(group,'small','Без расценки: '+g.unknownCount);
+   if(g.unacceptedCount)add(group,'small','Ещё не принято: '+g.unacceptedCount);
+   if(g.wages.knownCount)add(group,'small','Зарплата: '+money(g.wages.knownKop));
+   if(g.installation.knownCount)add(group,'small','Монтаж: '+money(g.installation.knownKop));
+   add(group,'small','Выплаты и полная себестоимость не подтверждены.');
+  }
   for(const t of history){
    const line=add(historySection,'section');line.className='kd-v2-card';
    add(line,'b',t.orderNumber+' · '+t.title);

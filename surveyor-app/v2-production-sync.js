@@ -42,6 +42,39 @@ function cleanAssignees(response){
     new Set(response.assignees.map(r=>r.id)).size!==response.assignees.length)throw err('Список исполнителей не подтверждён');
  return structuredClone(response.assignees);
 }
+// Read-only owner projection from the same authoritative task snapshot.
+ // Never infer a payment, complete cost, or profit from accepted work alone.
+function groupOrderAccruals(tasks){
+ const groups=new Map(),operations=new Set();
+ const costGroup=()=>({knownKop:0,knownCount:0,unknownCount:0,acceptedCount:0,unacceptedCount:0});
+ for(const t of tasks){
+  const key=JSON.stringify([t.orderId,t.configurationRevision,t.contractRevision]);
+  const operationKey=JSON.stringify([key,t.itemId,t.operation]);
+  if(operations.has(operationKey))throw err('Повтор производственной операции');
+  operations.add(operationKey);
+  if(!groups.has(key))groups.set(key,{
+   orderId:t.orderId,orderNumber:t.orderNumber,configurationRevision:t.configurationRevision,contractRevision:t.contractRevision,
+   activeCount:0,acceptedCount:0,unacceptedCount:0,unknownCount:0,knownCount:0,knownAccruedKop:0,
+   wages:costGroup(),installation:costGroup(),acceptedAccruedKop:null,paidKop:null,actualCostKop:null,profitKop:null,canPostPayment:false
+  });
+  const g=groups.get(key);
+  if(g.orderNumber!==t.orderNumber)throw err('Номер заказа не соответствует версии');
+  if(t.active)g.activeCount++;
+  const cost=g[t.operation==='installation'?'installation':'wages'];
+  if(t.status!=='accepted'){if(t.active){g.unacceptedCount++;cost.unacceptedCount++}continue}
+  if(!t.assigneeId||!t.accrual||t.accrual.costGroup!==(t.operation==='installation'?'installation':'wages'))throw err('Начисление без основания');
+  g.acceptedCount++;cost.acceptedCount++;
+  if(t.accrual.amountKop===null){g.unknownCount++;cost.unknownCount++;continue}
+  g.knownCount++;cost.knownCount++;
+  g.knownAccruedKop+=t.accrual.amountKop;cost.knownKop+=t.accrual.amountKop;
+  if(!Number.isSafeInteger(g.knownAccruedKop)||!Number.isSafeInteger(cost.knownKop))throw err('Сумма превышает допустимую точность');
+ }
+ return [...groups.values()].map(g=>({...g,acceptedAccruedKop:g.acceptedCount&&!g.unknownCount?g.knownAccruedKop:null}));
+}
+export function productionOrderAccruals(response,actor){
+ if(actor?.role!=='owner'||!validActor(actor))throw err('Расчёты недоступны');
+ return groupOrderAccruals(cleanList(response,actor));
+}
 function empty(){return {version:1,serial:0,verifiedAt:null,lastClock:null,locked:false,tasks:[],assignees:[],pending:[],conflict:null}}
 function usable(s,now){return !s.locked&&Number.isSafeInteger(s.verifiedAt)&&now>=s.verifiedAt&&now>=s.lastClock&&now-s.verifiedAt<=leaseMs}
 function project(s,actor,now){
@@ -58,7 +91,7 @@ function project(s,actor,now){
   }
   return {...t,localStatus,localRevision,localAssigneeId,pendingCount:pending.length,hasConflict:s.conflict?.taskId===t.id};
  }):[];
- return {tasks,assignees:allowed&&actor.role==='owner'?structuredClone(s.assignees??[]):[],pendingCount:s.pending.length,conflict:allowed?structuredClone(s.conflict):null,locked:!allowed,verifiedAt:allowed?s.verifiedAt:null};
+ return {tasks,assignees:allowed&&actor.role==='owner'?structuredClone(s.assignees??[]):[],...(actor.role==='owner'?{orderAccruals:allowed?groupOrderAccruals(s.tasks):[]}:{}),pendingCount:s.pending.length,conflict:allowed?structuredClone(s.conflict):null,locked:!allowed,verifiedAt:allowed?s.verifiedAt:null};
 }
 // Optional encrypted persistence for the future separately authenticated
 // workspace. This protects stored bytes, NOT a server login or trusted clock.
