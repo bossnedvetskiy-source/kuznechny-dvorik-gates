@@ -171,9 +171,14 @@ export function reviewForgedMainCandidates(transfer){
  if(transfer?.schema!=='kd-forged-private-transfer-v2'||transfer.status!=='privateDraft'||!Array.isArray(transfer.articles)||transfer.articles.length!==ART_GATE_CATALOG.length)throw Error('Неполная база');
  const index=new Map(transfer.articles.map(c=>[c.article,c]));
  if(index.size!==ART_GATE_CATALOG.length||ART_GATE_CATALOG.some(c=>!index.has(c.article)))throw Error('Несовпадение базы артикулов');
- const a=index.get('Арт.6'),b=index.get('Арт.18');
- if(!a||!b||a.status!=='draft'||b.status!=='draft')throw Error('Нет эталонных карточек');
- const d=a.dimensions;if(d.leafMm!==1665||d.wicketMm!==940||d.heightMm!==1800)throw Error('Изменилась версия эталона');
+ // This review algorithm is calibrated to these five specific standard source cards.
+ // A different draft or geometry requires a new review calibration, not silent substitution.
+ const anchorIds=new Set(['Арт.6','Арт.18','Арт.31','Арт.15','Арт.14']);
+ for(const c of transfer.articles){
+  if(c.status!==(anchorIds.has(c.article)?'draft':'needsVerification'))throw Error('Изменился состав эталонных карточек');
+  if(anchorIds.has(c.article)&&(c.dimensions?.leafMm!==1665||c.dimensions?.wicketMm!==940||c.dimensions?.heightMm!==1800))throw Error('Изменилась геометрия эталона');
+ }
+ const a=index.get('Арт.6'),b=index.get('Арт.18'),d=a.dimensions;
  const code='tube-40x25x2',vertical='tube-40x40x2';
  const read=(c,side)=>{const s=c.status==='draft'?c.legacyComparison?.[side]:c[side+'Reference'];if(!Array.isArray(s?.rows))throw Error('Нет исходных строк');return s.rows.filter(r=>r.classification==='coreCandidate'&&r.candidateMaterialCode===code)};
  const get=(rows,label)=>{const matches=rows.filter(r=>r.sourceLabel===label);if(matches.length>1)throw Error('Повтор исходной строки');return matches[0]};

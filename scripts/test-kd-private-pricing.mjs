@@ -269,6 +269,23 @@ assert(review.reviews.find(a=>a.article==='Арт.28').matchingAnchors.includes(
 assert.throws(()=>reviewForgedMainCandidates({...reviewTransfer,articles:reviewTransfer.articles.slice(1)}));
 const wrong=JSON.parse(before);wrong.articles.find(a=>a.article==='Арт.31').gate.parts[0].count=3;
 assert.throws(()=>reviewForgedMainCandidates(wrong));
+// Reject changed geometry on every anchor, even when legacy member counts match.
+for(const article of ['Арт.6','Арт.18','Арт.31','Арт.15','Арт.14']){
+ for(const key of ['leafMm','wicketMm','heightMm']){
+  const changed=JSON.parse(before);changed.articles.find(a=>a.article===article).dimensions[key]++;
+  assert.throws(()=>reviewForgedMainCandidates(changed),/геометрия эталона/);
+ }
+}
+// Five drafts are not sufficient: replacing a calibrated anchor with another
+// article with the same member signature must fail this review algorithm.
+const switched=JSON.parse(before);
+const replaced=switched.articles.findIndex(a=>a.article==='Арт.15'),replacement=switched.articles.findIndex(a=>a.article==='Арт.28');
+const original=switched.articles[replaced],candidate=switched.articles[replacement];
+switched.articles[replaced]={...candidate,article:'Арт.15'};
+switched.articles[replacement]={...original,article:'Арт.28'};
+assert.throws(()=>reviewForgedMainCandidates(switched),/состав эталонных карточек/);
+const unexpected=JSON.parse(before);unexpected.articles.find(a=>a.article==='Арт.38').status='approved';
+assert.throws(()=>reviewForgedMainCandidates(unexpected),/состав эталонных карточек/);
 console.log('Forged reference review: five anchors, group signatures, nonstandard and fractional blocks passed');
 
 
