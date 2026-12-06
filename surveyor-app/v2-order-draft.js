@@ -21,13 +21,28 @@ function snapshot(survey,lead,actor){
  if(!items.length||items.length!==draft.items.length)throw Error('Проверьте состав сметы');
  return {surveyId:survey.id,surveyUpdatedAt:survey.updatedAt,clientId:lead.clientId,items,sitePlacements:normalizeSitePlacements(items,draft.sitePlacements??[])};
 }
+// Archive the customer-facing preliminary projection, not a signed agreement or
+// production BOM. Keep only the existing safe fields (no price or internal costs).
+function specificationSnapshot(source,configurationRevision){
+ const lines=prepareProposal(source.items).lines.map(l=>({id:l.id,kind:l.kind,title:l.title,summary:l.summary,details:structuredClone(l.details),imageName:l.imageName??null,priceRub:null,warning:l.warning??''}));
+ return {version:1,configurationRevision,lines};
+}
+function specificationView(order){
+ const current=specificationSnapshot(order.source,order.configurationRevision),saved=order.specificationSnapshot;
+ if(saved===undefined||saved===null)return {status:'notArchived',lines:current.lines};
+ const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
+ const str=v=>typeof v==='string';
+ const valid=exact(saved,['version','configurationRevision','lines'])&&saved.version===1&&saved.configurationRevision===order.configurationRevision&&Array.isArray(saved.lines)&&saved.lines.length===current.lines.length&&saved.lines.every((l,i)=>exact(l,['id','kind','title','summary','details','imageName','priceRub','warning'])&&l.id===current.lines[i].id&&l.kind===current.lines[i].kind&&str(l.title)&&str(l.summary)&&str(l.warning)&&l.priceRub===null&&(l.imageName===null||str(l.imageName))&&Array.isArray(l.details)&&l.details.every(d=>Array.isArray(d)&&d.length===2&&str(d[0])&&(str(d[1])||Number.isFinite(d[1])||typeof d[1]==='boolean')));
+ if(!valid)return {status:'invalid',lines:current.lines};
+ return {status:same(canonical(saved),canonical(current))?'archived':'changed',lines:structuredClone(saved.lines)};
+}
 const blankFinance=()=>({totalKop:null,tariffRevision:null,plannedPayments:[],actualPaidKop:null,paymentStatus:'unknown'});
 export function createOrderDraft({lead:raw,survey,actor,now}){
  const lead=normalizeSalesDraft(raw);
  if(!stamp(now)||now<lead.updatedAt||!stamp(survey?.updatedAt)||now<survey.updatedAt)throw Error('Проверьте дату заказа');
  const source=snapshot(survey,lead,actor);
  // The storage namespace is separate; one deterministic draft ID per request.
- return {version:ORDER_DRAFT_VERSION,id:lead.id,leadId:lead.id,leadRevision:lead.revision,createdBy:lead.createdBy,createdAt:now,updatedAt:now,revision:1,configurationRevision:1,source,contractStatus:'draft',productionStatus:'blocked',fulfillmentStatus:'notScheduled',finance:blankFinance(),canIssueContract:false,canReleaseProduction:false};
+ return {version:ORDER_DRAFT_VERSION,id:lead.id,leadId:lead.id,leadRevision:lead.revision,createdBy:lead.createdBy,createdAt:now,updatedAt:now,revision:1,configurationRevision:1,source,specificationSnapshot:specificationSnapshot(source,1),contractStatus:'draft',productionStatus:'blocked',fulfillmentStatus:'notScheduled',finance:blankFinance(),canIssueContract:false,canReleaseProduction:false};
 }
 export function orderSourceChanged(order,{lead:raw,survey,actor}){
  permit(actor,order.createdBy);
@@ -41,14 +56,17 @@ export function refreshOrderDraft(order,{lead:raw,survey,actor,expectedRevision,
  const lead=normalizeSalesDraft(raw);
  if(order.leadId!==lead.id||order.createdBy!==lead.createdBy||now<lead.updatedAt||!stamp(survey?.updatedAt)||now<survey.updatedAt)throw Error('Проверьте исходную заявку');
  const source=snapshot(survey,lead,actor);
- const changed=!same(canonical(order.source),canonical(source));
- if(!changed&&order.leadRevision===lead.revision)return structuredClone(order);
- return {...structuredClone(order),source,leadRevision:lead.revision,updatedAt:now,revision:order.revision+1,configurationRevision:order.configurationRevision+(changed?1:0),finance:changed?blankFinance():structuredClone(order.finance)};
+ const sourceChanged=!same(canonical(order.source),canonical(source));
+ const status=sourceChanged?'changed':specificationView(order).status;
+ const changed=sourceChanged||status==='changed'||status==='invalid';
+ if(!changed&&status==='archived'&&order.leadRevision===lead.revision)return structuredClone(order);
+ const configurationRevision=order.configurationRevision+(changed?1:0);
+ return {...structuredClone(order),source,specificationSnapshot:specificationSnapshot(source,configurationRevision),leadRevision:lead.revision,updatedAt:now,revision:order.revision+1,configurationRevision,finance:changed?blankFinance():structuredClone(order.finance)};
 }
 export function orderDocumentDrafts(order,actor){
  permit(actor,order.createdBy);
  if(order.version!==1||order.contractStatus!=='draft'||order.canIssueContract!==false||order.canReleaseProduction!==false)throw Error('Черновик документов недоступен');
- const p=prepareProposal(order.source.items);
+ const specification=specificationView(order);
  const payments=normalizePaymentPlan(order.finance.plannedPayments).payments;
  const n=order.numbering;
  const number=typeof n?.number==='string'&&/^№\d{3,6}-КД\d{2}$/u.test(n.number)&&paymentDate(n.date)&&n.number.slice(-2)===n.date.slice(2,4)?n.number:null;
@@ -70,9 +88,9 @@ export function orderDocumentDrafts(order,actor){
   ...(!current||!fulfillment.date?[{key:'fulfillment',label:raw&&!current?'Обновить устаревший план выдачи':'Уточнить способ и дату передачи'}]:[]),
   {key:'signature',label:'Подтвердить полномочия и порядок подписания'}
  ];
- return {version:1,orderId:order.id,orderRevision:order.revision,configurationRevision:order.configurationRevision,status:'internalDraft',watermark:'ЧЕРНОВИК · НЕ ДОГОВОР',documentReadiness,documents:[
+ return {version:1,orderId:order.id,orderRevision:order.revision,configurationRevision:order.configurationRevision,status:'internalDraft',watermark:'ЧЕРНОВИК · НЕ ДОГОВОР',specificationStatus:specification.status,documentReadiness,documents:[
   {type:'contract',title:'Договор · проект',number,date,totalKop:null,payments,fulfillment,clientLinked:Boolean(order.source.clientId),signedAt:null},
-  {type:'appendix',title:'Приложение · комплектация',number,lines:p.lines},
+  {type:'appendix',title:'Приложение · комплектация',number,lines:specification.lines},
   {type:'acceptance',title:'Акт · проект',number,actualAt:null,signedAt:null,accepted:null}
  ],canIssue:false,canReleaseProduction:false};
 }

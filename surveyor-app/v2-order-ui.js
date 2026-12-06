@@ -54,6 +54,8 @@ export function mountOrderBoard(dialog,{store,actor,initialId=null}){
    button(numbering,'Сохранить номер','orderSaveNumber',()=>{if(paymentDirty&&!confirm('Сохранить номер и отбросить несохранённый график платежей?'))return;save('numbering',{date:date.value,number:number.value})}).classList.add('primary');
   }else{if(order.numbering)add(numbering,'p',order.numbering.date+' · предварительно');add(numbering,'p','Назначение и изменение номера — в рабочем пространстве собственника.');}
   const spec=add(body,'details');add(spec,'summary','Комплектация · '+order.source.items.length+' изделий');
+  const specNotices={archived:'Сохранённая предварительная спецификация. Не утверждена.',notArchived:'Прежний заказ без сохранённого снимка. Показан текущий предварительный расчёт; обновите из замера для сохранения.',changed:'Расчётное представление изменилось. Показан сохранённый снимок; обновите из замера после сверки.',invalid:'Снимок не подтверждён. Показан текущий предварительный расчёт; обновите из замера.'};
+  add(spec,'small',specNotices[documents.specificationStatus]).dataset.orderSpecificationStatus=documents.specificationStatus;
   for(const row of documents.documents[1].lines){
    const card=add(spec,'section');card.className='kd-v2-card';card.dataset.orderSpecification=row.id;
    add(card,'b',row.title);add(card,'p',row.summary);
@@ -92,7 +94,7 @@ export function mountOrderBoard(dialog,{store,actor,initialId=null}){
    if(busy)return;
    const unsaved=[...(numberingDirty?['номер договора']:[]),...(paymentDirty?['график платежей']:[])];
    const warning=unsaved.length?' Несохранённые изменения ('+unsaved.join(', ')+') будут отброшены.':'';
-   if(confirm('Обновить комплектацию? При изменении сохранённый график будет сброшен, прежняя версия останется в истории.'+warning))save('refresh');
+   if(confirm('Обновить комплектацию и предварительную спецификацию? При изменении сохранённый график будет сброшен, прежняя версия останется в истории.'+warning))save('refresh');
   });
   add(body,'h3','План платежей');
   add(body,'small','Условные суммы и даты. Не подтверждают оплату и стоимость заказа.');

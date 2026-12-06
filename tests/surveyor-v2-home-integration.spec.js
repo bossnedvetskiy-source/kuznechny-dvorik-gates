@@ -2662,6 +2662,15 @@ test('order draft snapshots source configuration and blocks unapproved contract 
   const survey={id:'s1',createdBy:'a',clientId:'c1',status:'draft',updatedAt:now,configuration:{basketDraft:{version:1,items:[{id:'f1',kind:'frames',draft:{gateWidthMm:3400}}],sitePlacements:[]}}};
   const order=createOrderDraft({lead,survey,actor,now});
   const docs=orderDocumentDrafts(order,actor);
+  // Simulate an archived projection from a previous calculator version without changing input dimensions.
+  const previous=structuredClone(order);previous.specificationSnapshot.lines[0].summary='Сохранённое представление прежней версии';
+  const oldDocs=orderDocumentDrafts(previous,actor),beforeRefresh=JSON.stringify(previous);
+  const repriced=refreshOrderDraft(previous,{lead,survey,actor,expectedRevision:1,now:later});
+  const legacy=structuredClone(order);delete legacy.specificationSnapshot;
+  const legacyDocs=orderDocumentDrafts(legacy,actor),legacyRefresh=refreshOrderDraft(legacy,{lead,survey,actor,expectedRevision:1,now:later});
+  const corrupt=structuredClone(order);corrupt.specificationSnapshot.lines[0].priceRub=999;
+  const corruptDocs=orderDocumentDrafts(corrupt,actor);
+  const archive={oldDocs,repriced,legacyDocs,legacyRefresh,corruptDocs,unchanged:beforeRefresh===JSON.stringify(previous)};
   const draftWithTerms={...order,numbering:{number:'№001-КД26',date:'2026-12-01'},finance:{...order.finance,totalKop:999999,actualPaidKop:999,plannedPayments:[{id:'advance',label:'Аванс',dueDate:null,amountKop:12345}]},fulfillmentPlan:{mode:'pickup',date:'2026-12-20',responsible:'PRIVATE-MARKER',configurationRevision:1}};
   const termsBefore=JSON.stringify(draftWithTerms),terms=orderDocumentDrafts(draftWithTerms,actor);
   const stale=orderDocumentDrafts({...draftWithTerms,configurationRevision:2},actor);
@@ -2679,11 +2688,20 @@ test('order draft snapshots source configuration and blocks unapproved contract 
    ()=>refreshOrderDraft({...order,contractStatus:'signed'},{lead,survey,actor,expectedRevision:1,now:later}),
    ()=>orderDocumentDrafts(order,{id:'b',role:'surveyor'})
   ])try{f()}catch{rejected++}
-  return {order,docs,terms,stale,missing,noMutation,noPrivate,changed,updated,rejected,stable:!orderSourceChanged(updated,{lead,survey,actor})};
+  return {order,docs,archive,terms,stale,missing,noMutation,noPrivate,changed,updated,rejected,stable:!orderSourceChanged(updated,{lead,survey,actor})};
  });
  expect(r.order).toMatchObject({id:'r1',revision:1,configurationRevision:1,contractStatus:'draft',productionStatus:'blocked',finance:{totalKop:null,actualPaidKop:null,paymentStatus:'unknown',plannedPayments:[]},canIssueContract:false,canReleaseProduction:false});
  expect(Number(r.order.source.items[0].draft.gateWidthMm)).toBe(3400);expect(Number(r.updated.source.items[0].draft.gateWidthMm)).toBe(4000);
  expect(r.updated).toMatchObject({revision:2,configurationRevision:2,finance:{totalKop:null}});expect(r.docs).toMatchObject({status:'internalDraft',canIssue:false,canReleaseProduction:false});
+ expect(r.docs.specificationStatus).toBe('archived');
+ expect(r.archive.oldDocs).toMatchObject({specificationStatus:'changed',canIssue:false,canReleaseProduction:false});
+ expect(r.archive.oldDocs.documents[1].lines[0].summary).toBe('Сохранённое представление прежней версии');
+ expect(r.archive.repriced).toMatchObject({revision:2,configurationRevision:2,specificationSnapshot:{configurationRevision:2},finance:{totalKop:null,plannedPayments:[]}});
+ expect(r.archive.repriced.specificationSnapshot.lines[0].summary).toBe(r.docs.documents[1].lines[0].summary);
+ expect(r.archive.legacyDocs.specificationStatus).toBe('notArchived');
+ expect(r.archive.legacyRefresh).toMatchObject({revision:2,configurationRevision:1,specificationSnapshot:{configurationRevision:1}});
+ expect(r.archive.corruptDocs.specificationStatus).toBe('invalid');expect(r.archive.corruptDocs.documents[1].lines[0].priceRub).toBeNull();
+ expect(r.archive.unchanged).toBe(true);
  expect(r.docs.documents.map(d=>d.type)).toEqual(['contract','appendix','acceptance']);expect(r.docs.documents[1].lines[0].priceRub).toBeNull();
  expect(r).toMatchObject({changed:true,stable:true,rejected:6,noMutation:true,noPrivate:true});
  expect(r.terms.documents[0]).toMatchObject({number:'№001-КД26',date:'2026-12-01',totalKop:null,clientLinked:true,signedAt:null,payments:[{amountKop:12345}],fulfillment:{status:'draft',mode:'pickup',date:'2026-12-20'}});
@@ -2739,6 +2757,9 @@ test('order store preserves revisions and separates payment plans from actual mo
  expect(result.pay.finance).toMatchObject({totalKop:null,actualPaidKop:null,paymentStatus:'unknown',plannedPayments:[{amountKop:null},{amountKop:10000}]});
  expect(result.refreshed).toMatchObject({revision:3,configurationRevision:2,finance:{plannedPayments:[],totalKop:null,actualPaidKop:null}});
  expect(result.history.map(o=>o.revision)).toEqual([1,2,3]);expect(Number(result.history[0].source.items[0].draft.gateWidthMm)).toBe(3400);expect(Number(result.history[2].source.items[0].draft.gateWidthMm)).toBe(4000);
+ expect(result.history[0].specificationSnapshot).toEqual(result.history[1].specificationSnapshot);
+ expect(result.history[2].specificationSnapshot.configurationRevision).toBe(2);
+ expect(result.history[2].specificationSnapshot.lines[0].summary).not.toBe(result.history[0].specificationSnapshot.lines[0].summary);
  expect(result.current).toHaveLength(1);expect(result.rejected).toBe(7);expect(result.foreignCount).toBe(0);
 });
 
@@ -2756,6 +2777,7 @@ test('CRM creates one order, owner reopens register and saves draft payment offl
  await orders.locator('[data-order-documents]').getByText('Что требуется для выпуска', {exact:false}).click();
  await expect(orders.locator('[data-document-requirement="template"]')).toBeVisible();
  await orders.locator('[data-order-document-specification]').click();await expect(orders.locator('[data-order-specification]')).toContainText('Ворота: 3,4 × 1,8 м');
+ await expect(orders.locator('[data-order-specification-status]')).toHaveAttribute('data-order-specification-status','archived');
  await orders.locator('[data-order-add-payment]').click();await orders.locator('[data-order-field="label"]').fill('Аванс');await orders.locator('[data-order-field="amountKop"]').fill('123,45');
  await context.setOffline(true);try{await orders.locator('[data-order-save-payments]').click();await expect(orders.locator('[data-order-status]')).toHaveText('Сохранено');await expect(orders.locator('[data-order-field="amountKop"]')).toHaveValue('123.45');await orders.locator('[data-order-close]').click();await home.locator('[data-v2-action="workspace"]').click();await home.getByRole('button',{name:'Заказы',exact:true}).click();await expect(orders.locator('[data-order-record]')).toHaveCount(1);await orders.locator('[data-order-edit]').click();await expect(orders.locator('[data-order-field="amountKop"]')).toHaveValue('123.45');await expect(orders).toContainText('Фактически оплачено: нет данных');
   // Continue the same saved CRM order into the actual production UI, not a stub.
