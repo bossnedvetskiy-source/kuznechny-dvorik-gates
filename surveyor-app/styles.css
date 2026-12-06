@@ -1242,3 +1242,14 @@
 .ownerq-demo{border:1px solid #b18e53;background:#342b20;color:#f2d18e;padding:11px;border-radius:10px;font-size:12px;font-weight:850;margin:8px 0;cursor:pointer}
 @media(max-width:380px){.ownerq-fields,.ownerq-rates{grid-template-columns:1fr}.ownerq-finance-grid strong{font-size:17px}.ownerq-modes button{font-size:11px}}
 @media(min-width:700px){.owner-home-actions{grid-template-columns:1fr 1fr}.ownerq-finance-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+
+.kd-v2-production-access{display:grid;gap:12px;max-width:640px;margin:auto;padding:16px;color:var(--kd-text,var(--text))}
+.kd-v2-production-access :is(h1,h2,h3,p){margin:0;overflow-wrap:anywhere}
+.kd-v2-production-access [role=status]:empty{position:absolute}
+.kd-v2-production-access :is(form,[data-personal-production-queue],.kd-v2-card){display:grid;gap:10px}
+.kd-v2-production-access :is(form,.kd-v2-card){padding:12px;border:1px solid var(--kd-line,var(--line));border-radius:12px;background:var(--kd-card,var(--surface))}
+.kd-v2-production-access :is(details,.kd-v2-card,form)+*{margin-top:8px}
+.kd-v2-production-access summary{min-height:44px;padding:12px 0;cursor:pointer}
+.kd-v2-production-access .kd-v2-action{width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--kd-line,var(--line));border-radius:8px;background:var(--kd-card,var(--surface));color:inherit;text-align:left}
+.kd-v2-production-access .kd-v2-action.primary{background:var(--kd-primary,#1d4ed8);color:#fff}
+.kd-v2-production-access .kd-v2-action:disabled{opacity:.55;cursor:default}

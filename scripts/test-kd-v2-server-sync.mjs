@@ -100,6 +100,26 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
   echo '<!doctype html><meta charset="utf-8"><title>Synthetic production CI</title>';
   return true;
  }
+ if($path==='/surveyor-app/__kd-ci-production-workspace.html'){
+  header('Content-Type: text/html; charset=utf-8');
+  echo <<<'HTML'
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Цех · учебная проверка</title><link rel="stylesheet" href="./styles.css">
+<main class="content" id="production-workspace"></main>
+<script type="module">
+ import {mountProductionAccess} from './v2-production-access.js';
+ const db=await new Promise((resolve,reject)=>{
+  const q=indexedDB.open('synthetic-encrypted-workspace-ci',1);
+  q.onupgradeneeded=()=>q.result.createObjectStore('meta',{keyPath:'key'});
+  q.onsuccess=()=>resolve(q.result);
+  q.onerror=()=>reject(q.error);
+ });
+ await mountProductionAccess(document.querySelector('main'),{db});
+</script>
+HTML;
+  return true;
+ }
  if(in_array($path,['/api/surveyor/me','/api/surveyor/production-login-v2','/api/surveyor/logout','/api/surveyor/production-tasks-v2','/api/surveyor/production-assignees-v2'],true)){
   $_GET['__route']=substr($path,5);
   require $_SERVER['DOCUMENT_ROOT'].'/local-api.php';
@@ -341,7 +361,7 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
   await expect(task).toContainText('На телефоне: На приёмке · не подтверждено');
   // Wait for the newly mounted view to finish its local read before probing
   // a direct network error; do not overlap an exchange with UI initialization.
-  await expect(personal.getByRole('button',{name:'Синхронизировать · 2',exact:true})).toBeEnabled();
+  await expect(personal.getByRole('button',{name:'Обновить',exact:true})).toBeEnabled();
   local.offline=await page.evaluate(async()=>{
    try{await window.__productionCI.store.flush();return false}catch(e){return e.network===true}
   });
@@ -474,76 +494,87 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
  // The existing owner acceptance below verifies the resulting real accrual.
  const encryptedBrowser=await chromium.launch();
  try{
-  const ctx=await encryptedBrowser.newContext({serviceWorkers:'block',viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  const ctx=await encryptedBrowser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   const page=await ctx.newPage();
-  await page.goto(origin+'/__kd-ci-production.html');
-  const initial=await page.evaluate(async({password,workerId})=>{
-   const {enrollProductionWorkspace,unlockProductionWorkspace}=await import('/surveyor-app/v2-production-transport.js');
-   const {mountPersonalProductionQueue}=await import('/surveyor-app/v2-production-ui.js');
-   const name='synthetic-encrypted-workspace-ci',passphrase='synthetic local unlock phrase';
-   const open=()=>new Promise((resolve,reject)=>{
-    const q=indexedDB.open(name,1);q.onupgradeneeded=()=>q.result.createObjectStore('meta',{keyPath:'key'});
-    q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);
-   });
-   let db=await open(),ws=await enrollProductionWorkspace(db,'worker',password,passphrase);
-   const root=document.createElement('main');root.id='encrypted-workspace-ci';document.body.append(root);
-   let view;
-   const mount=()=>view=mountPersonalProductionQueue(root,{store:ws.store,actor:ws.actor,isActive:ws.isActive});
-   const initial=ws.snapshot;mount();
-   window.__workspaceCI={
-    async suspend(){view?.destroy();const result=await ws.close();const stopped=!ws.isActive();db.close();ws=null;return {result,stopped}},
-    async unlock(){db=await open();ws=await unlockProductionWorkspace(db,{id:workerId,role:'welder'},passphrase);const snapshot=ws.snapshot;mount();return snapshot},
-    async reconnect(username,password){view?.destroy();try{return await ws.reconnect(username,password)}finally{mount()}},
-    async close(){view?.destroy();const result=await ws.close({logout:true});db.close();ws=null;return result},
-    hasOnlineSession:()=>ws.hasOnlineSession(),
-    load:()=>ws.store.load()
-   };
-   return initial;
-  },{password,workerId});
-  eq(initial.tasks.find(x=>x.id===fab.id).status,'assigned','encrypted controller enrolls assigned employee');
-  const root=page.locator('#encrypted-workspace-ci'),task=root.locator('[data-personal-task="'+fab.id+'"]');
+  const workspaceRoute=origin+'/surveyor-app/__kd-ci-production-workspace.html';
+  await page.goto(workspaceRoute);
+  await page.evaluate(async()=>{
+   await navigator.serviceWorker.register('./sw.js');
+   await navigator.serviceWorker.ready;
+  });
+  await page.waitForFunction(()=>navigator.serviceWorker.controller);
+  await page.reload(); // load the static fixture shell under the existing SW
+  const root=page.locator('#production-workspace'),task=root.locator('[data-personal-task="'+fab.id+'"]');
+  const passphrase='synthetic local unlock phrase';
+  const login=async(form,username)=>{
+   await form.getByLabel('Логин',{exact:true}).fill(username);
+   await form.getByLabel('Пароль',{exact:true}).fill(password);
+  };
+  const phraseLabel='Фраза для офлайн-доступа';
+  const enroll=root.getByRole('form',{name:'Войти онлайн',exact:true});
+  await login(enroll,'worker');
+  await enroll.getByLabel(phraseLabel).fill(passphrase);
+  await enroll.getByRole('button',{name:'Войти онлайн',exact:true}).click();
   await expect(task.locator('[data-personal-action="start"]')).toBeEnabled();
+  for(const width of [320,390,430,768,1280]){
+   await page.setViewportSize({width,height:844});
+   check(await task.evaluate(el=>el.getBoundingClientRect().right<=innerWidth),'workspace task fits viewport '+width);
+  }
+  await page.setViewportSize({width:390,height:844});
+  await expect.poll(()=>page.evaluate(async()=>Boolean(await caches.match(location.href)))).toBe(true);
   await ctx.setOffline(true);
   await task.locator('[data-personal-action="start"]').click();
   await expect(task).toContainText('На телефоне: В работе · не подтверждено');
-  eq((await page.evaluate(()=>window.__workspaceCI.load())).pendingCount,1,'first encrypted offline command');
-  const suspended=await page.evaluate(()=>window.__workspaceCI.suspend());
-  check(suspended.stopped&&!suspended.result.revoked,'offline suspend closes memory without claiming server revocation');
-  const reopened=await page.evaluate(()=>window.__workspaceCI.unlock());
-  eq(reopened.pendingCount,1,'encrypted controller restores unsent command after reopening');
-  eq(reopened.tasks.find(x=>x.id===fab.id).localStatus,'working','encrypted controller restores local task status');
-  eq(await page.evaluate(()=>window.__workspaceCI.hasOnlineSession()),false,'offline unlock not a server session');
+  await page.reload();
+  await expect(task).toHaveCount(0);
+  const unlock=root.getByRole('form',{name:'Открыть офлайн'});
+  const enterPhrase=async value=>{
+   await unlock.getByLabel(phraseLabel).fill(value);
+   await unlock.getByRole('button',{name:'Открыть офлайн'}).click();
+  };
+  await enterPhrase('wrong local unlock phrase');
+  await expect(root.getByRole('status')).toContainText('Не удалось открыть защищённую очередь');
+  await expect(task).toHaveCount(0);
+  await enterPhrase(passphrase);
+  await expect(task).toContainText('На телефоне: В работе · не подтверждено');
   await expect(task.locator('[data-personal-action="complete"]')).toBeEnabled();
   await task.locator('[data-personal-action="complete"]').click();
   await expect(task).toContainText('На телефоне: На приёмке · не подтверждено');
-  eq((await page.evaluate(()=>window.__workspaceCI.load())).pendingCount,2,'second offline command persisted');
   await ctx.setOffline(false);
-  await expect(root.getByRole('status')).toContainText('Войдите онлайн для синхронизации');
-  await expect(root.getByRole('button',{name:'Синхронизировать · 2',exact:true})).toBeEnabled();
-  const wrongAccount=await page.evaluate(async password=>{
-   try{await window.__workspaceCI.reconnect('other',password);return false}catch(e){return e.status===403}
-  },password);
-  check(wrongAccount,'controller refuses different employee');
-  eq(await page.evaluate(()=>window.__workspaceCI.hasOnlineSession()),false,'wrong employee does not replace session');
-  await expect(root.getByRole('button',{name:'Синхронизировать · 2',exact:true})).toBeEnabled();
+  await expect(root.getByText('Сохранено на телефоне. Ожидают подтверждения сервера: 2',{exact:true})).toBeVisible();
+  await root.getByText('Войти для синхронизации',{exact:true}).click();
+  const reconnect=root.getByRole('form',{name:'Подключить синхронизацию'});
+  await login(reconnect,'other');
+  await reconnect.getByRole('button',{name:'Подключить синхронизацию'}).click();
+  await expect(root.getByRole('status').first()).toContainText('Войдите под той же учётной записью');
+  await expect(root.getByText('Сохранено на телефоне. Ожидают подтверждения сервера: 2',{exact:true})).toBeVisible();
   const pendingRequests=[];
   const onRequest=r=>{if(r.method()==='POST'&&new URL(r.url()).pathname==='/api/surveyor/production-tasks-v2')pendingRequests.push(r.postDataJSON())};
   page.on('request',onRequest);
-  const sameAccount=await page.evaluate(password=>window.__workspaceCI.reconnect('worker',password),password);
+  await login(reconnect,'worker');
+  await reconnect.getByRole('button',{name:'Подключить синхронизацию'}).click();
+  await expect(root.getByText('Войти для синхронизации',{exact:true})).toBeHidden();
   page.off('request',onRequest);
-  eq(sameAccount.pendingCount,0,'same employee synchronizes encrypted commands');
-  eq(sameAccount.tasks.find(x=>x.id===fab.id).status,'completed','server confirms restored offline work');
-  eq(sameAccount.tasks.find(x=>x.id===fab.id).revision,3,'no duplicate revisions');
-  eq(sameAccount.tasks.find(x=>x.id===fab.id).accrual,null,'no accrual before owner acceptance');
+  const sameAccount=(await tasks(workerToken)).tasks.find(x=>x.id===fab.id);
+  eq(sameAccount.status,'completed','server confirms restored offline work');
+  eq(sameAccount.revision,3,'no duplicate revisions');
+  eq(sameAccount.accrual,null,'no accrual before owner acceptance');
   eq(pendingRequests.map(c=>c.action),['start','complete'],'only two expected operations transmitted');
   for(const c of pendingRequests)eq((await action(workerToken,fab.id,c.expectedRevision,c.action,c.requestId)).replayed,true,'encrypted offline operation idempotent');
   await expect(task).not.toContainText('не подтверждено');
-  await expect(root.getByRole('button',{name:'Обновить',exact:true})).toBeEnabled();
-  eq(await page.evaluate(()=>window.__workspaceCI.close()),{localLocked:true,revoked:true},'explicit logout locks cached lease and revokes session');
+  const logout=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/surveyor/logout'&&r.request().method()==='POST');
+  await root.getByRole('button',{name:'Выйти',exact:true}).click();
+  check((await logout).ok(),'explicit logout revokes the connected restricted session');
+  await expect(root.getByRole('status')).toContainText('Вы вышли из кабинета');
+  eq(await page.evaluate(async()=>{
+   const keys=(await Promise.all((await caches.keys()).map(async key=>(await caches.open(key)).keys()))).flat();
+   return {local:localStorage.length,session:sessionStorage.length,api:keys.filter(r=>new URL(r.url).pathname.startsWith('/api/surveyor')).length};
+  }),{local:0,session:0,api:0},'no credentials or private API responses in web storage or CacheStorage');
   await ctx.setOffline(true);
-  const afterLogout=await page.evaluate(()=>window.__workspaceCI.unlock());
-  check(afterLogout.locked&&afterLogout.tasks.length===0,'offline unlock after explicit logout cannot expose tasks');
-  await page.evaluate(()=>window.__workspaceCI.suspend());
+  await page.reload();
+  await enterPhrase(passphrase);
+  await expect(root.getByText('Подтвердите личность онлайн, чтобы открыть задания.')).toBeVisible();
+  await expect(task).toHaveCount(0);
   await ctx.close();
  }finally{await encryptedBrowser.close()}
  const done=await action(owner,fab.id,3,'accept','release-accept');

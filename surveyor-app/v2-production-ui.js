@@ -199,14 +199,14 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
 // device session and destroy this view on logout. Never mount in the legacy
 // surveyor shell or use the training role selector as authentication.
 // The server is authoritative for prerequisites, acceptance and money.
-export function mountPersonalProductionQueue(root,{store,actor,isActive,online=()=>navigator.onLine,confirmDiscard=()=>false}){
+export function mountPersonalProductionQueue(root,{store,actor,isActive,online=()=>navigator.onLine,confirmDiscard=()=>false,onUpdate,initialView=null}){
  const staff=['welder','master','painter','sheather','contractor'];
  const owner=actor?.role==='owner';
  if((!owner&&!staff.includes(actor?.role))||typeof actor.id!=='string'||typeof isActive!=='function'||!isActive())throw Error('Персональный кабинет недоступен');
  const add=(parent,tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;parent.append(e);return e};
  const button=(parent,label,fn,primary=false)=>{const e=add(parent,'button',label);e.type='button';e.className='kd-v2-action'+(primary?' primary':'');e.onclick=fn;return e};
  const money=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n/100);
- let closed=false,busy=false,view=null,obscured=false,needsCheck=false,directory=[];
+ let closed=false,busy=false,view=initialView,obscured=false,needsCheck=false,directory=initialView?.assignees??[];
  const directoryById=()=>new Map(directory.map(r=>[r.id,r]));
  const allowed=()=>!closed&&root.isConnected&&isActive();
  root.replaceChildren();
@@ -229,7 +229,7 @@ export function mountPersonalProductionQueue(root,{store,actor,isActive,online=(
   // Every role revalidates the session and sends its queue when back online.
   void update(online());
  }
- function onNetwork(){if(owner||online())recheck()}
+ function onNetwork(){recheck()}
  function onVisibility(){if(document.hidden)onHide();else recheck()}
  function onFocus(){if(obscured||!allowed()||view?.verifiedAt!=null&&(Date.now()<view.verifiedAt||Date.now()-view.verifiedAt>leaseMs))recheck()}
  function render(){
@@ -238,12 +238,13 @@ export function mountPersonalProductionQueue(root,{store,actor,isActive,online=(
   body.replaceChildren();
   if(document.hidden){obscure();return}
   obscured=false;syncButton.disabled=false;
+  onUpdate?.();
   if(view&&!view.locked&&Number.isSafeInteger(view.verifiedAt)){
    const remaining=view.verifiedAt+leaseMs-Date.now();
    if(remaining<0||Date.now()<view.verifiedAt){view={...view,locked:true,tasks:[],assignees:[],conflict:null};directory=[]}
    else leaseTimer=setTimeout(recheck,remaining+1);
   }
-  syncButton.textContent=view?.pendingCount?'Синхронизировать · '+view.pendingCount:'Обновить';
+  syncButton.textContent=view?.pendingCount&&online()?'Синхронизировать · '+view.pendingCount:'Обновить';
   if(!view||view.locked){
    add(body,'p','Подтвердите личность онлайн, чтобы открыть задания.');
    if(view?.pendingCount)add(body,'p','Сохранено действий к отправке: '+view.pendingCount);
@@ -358,6 +359,6 @@ export function mountPersonalProductionQueue(root,{store,actor,isActive,online=(
  window.addEventListener('pagehide',onHide);
  window.addEventListener('pageshow',onFocus);
  window.addEventListener('online',onNetwork);window.addEventListener('offline',onNetwork);
- void update(true);
+ if(view)render();else void update(true);
  return {refresh:()=>update(true),destroy};
 }
