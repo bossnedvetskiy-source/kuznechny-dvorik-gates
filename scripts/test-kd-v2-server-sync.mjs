@@ -750,17 +750,33 @@ HTML;
  const sourceName='kd_ci_synthetic',restoreName='kd_ci_restored',restoreUser='kd_ci_restore_only',restorePassword='kd-ci-restore-disposable-only';
  const dump=(name,user,secret)=>mysqlFixture(user,secret,'mysqldump',['--single-transaction','--no-tablespaces','--set-gtid-purged=OFF','--skip-lock-tables','--skip-add-locks','--skip-add-drop-table','--skip-comments','--skip-dump-date','--order-by-primary',name]);
  const sha256=bytes=>createHash('sha256').update(bytes).digest('hex');
+ // mysqldump embeds the selected database name in its informational header.
+ // Normalize only that header field; table DDL and every data row stay exact.
+ const canonicalDump=(bytes,name)=>Buffer.from(bytes.toString('utf8').replaceAll('Database: '+name,'Database: <schema>'));
  const backup=dump(sourceName,'kd_ci_only','kd-ci-disposable-only');
  check(backup.length>1000,'nonempty logical backup');
  const backupFile=join(home,'synthetic-restore.sql');
  await writeFile(backupFile,backup,{mode:0o600,flag:'wx'});
  const savedBackup=await readFile(backupFile);
- const backupHash=sha256(savedBackup);
+ const backupHash=sha256(canonicalDump(savedBackup,sourceName));
  eq(backupHash,sha256(backup),'backup file SHA256 matches source');
  // Fail on a preexisting destination. No DROP, no restore over source.
  rootQuery("CREATE DATABASE kd_ci_restored CHARACTER SET utf8mb4; CREATE USER 'kd_ci_restore_only'@'%' IDENTIFIED BY 'kd-ci-restore-disposable-only'; GRANT ALL PRIVILEGES ON kd_ci_restored.* TO 'kd_ci_restore_only'@'%'");
  mysqlFixture(restoreUser,restorePassword,'mysql',[restoreName],savedBackup);
- eq(sha256(dump(restoreName,restoreUser,restorePassword)),backupHash,'restored schema and data match ordered logical backup');
+ const restoredDump=dump(restoreName,restoreUser,restorePassword);
+ const normalizedRestored=canonicalDump(restoredDump,restoreName);
+ if(sha256(normalizedRestored)!==backupHash){
+  const before=canonicalDump(savedBackup,sourceName).toString('utf8').split('\n');
+  const after=normalizedRestored.toString('utf8').split('\n');
+  const diff=[];
+  for(let i=0;i<Math.max(before.length,after.length)&&diff.length<8;i++){
+   if(before[i]===after[i])continue;
+   const table=/INSERT INTO `([^`]+)`/.exec(before[i]??'')?.[1]??/INSERT INTO `([^`]+)`/.exec(after[i]??'')?.[1];
+   diff.push(table?'Data rows differ in table '+table:'Non-row dump metadata differs at line '+(i+1));
+  }
+  console.error('Synthetic restore comparison diagnostics:',diff.join('; ')||'different dump bytes');
+ }
+ eq(sha256(normalizedRestored),backupHash,'restored schema and data match ordered logical backup');
  // Invalidate sessions in the restored copy before permitting fresh login.
  // The original schema is not changed. No dump or tokens are uploaded.
  mysqlFixture(restoreUser,restorePassword,'mysql',[restoreName,'--execute=DELETE FROM surveyor_sessions; DELETE FROM admin_sessions;']);
@@ -784,7 +800,7 @@ HTML;
  eq((await action(restoredOwner,'task-fab',8,'accept',acceptCommand.requestId)).replayed,true,'restored acceptance replay remains idempotent');
  eq(ordered((await tasks(restoredOwner)).tasks),ordered(expectedTasks),'replay after restore does not change accepted amounts or revisions');
  await stopServer();
- eq(sha256(dump(sourceName,'kd_ci_only','kd-ci-disposable-only')),backupHash,'original synthetic database unchanged by restore rehearsal');
+ eq(sha256(canonicalDump(dump(sourceName,'kd_ci_only','kd-ci-disposable-only'),sourceName)),backupHash,'original synthetic database unchanged by restore rehearsal');
  console.log('Isolated MySQL backup/restore: exact logical backup SHA256, fresh scoped sessions, task history, accepted accruals, client scope and idempotent replay verified.');
  // Test a cold server with no feature flags, not a hot configuration
  // reload (which may be delayed by PHP opcode caching). Keep the same
