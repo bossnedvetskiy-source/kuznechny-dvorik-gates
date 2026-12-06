@@ -1,6 +1,7 @@
 // Production server adapter. Not the training store. Do not mount until a
 // separate authenticated origin and account-bound transport are available.
 // A pending transition is NOT an accepted task, an accrual or a payment.
+import {financeBusinessDate,payrollScheduleDates} from './v2-business-date.js';
 const roles=['owner','welder','master','painter','sheather','contractor'];
 const ops={fabrication:['welder','master'],painting:['painter'],sheathing:['sheather'],installation:['contractor']};
 const states=['waiting','assigned','working','completed','accepted','blocked'];
@@ -75,6 +76,35 @@ export function productionOrderAccruals(response,actor){
  if(actor?.role!=='owner'||!validActor(actor))throw err('Расчёты недоступны');
  return groupOrderAccruals(cleanList(response,actor));
 }
+// MySQL stores accepted_at in UTC with microseconds. Convert explicitly,
+// never use the browser's timezone or confuse acceptance and payment dates.
+export function productionAcceptanceDate(at){
+ if(typeof at!=='string')throw err('Дата приёмки не подтверждена');
+ const sql=/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})\.(\d{6})$/.exec(at);
+ const iso=sql?sql[1]+'T'+sql[2]+'.'+sql[3].slice(0,3)+'Z':at;
+ return financeBusinessDate(iso);
+}
+function groupMonthlyAccruals(tasks){
+ // Reuse the order projection's integrity checks, including operation identity.
+ groupOrderAccruals(tasks);
+ const months=new Map();
+ for(const t of tasks){
+  if(t.status!=='accepted')continue;
+  const month=productionAcceptanceDate(t.acceptedAt).slice(0,7),costGroup=t.accrual.costGroup;
+  if(!months.has(month))months.set(month,new Map());
+  const groups=months.get(month),key=JSON.stringify([t.assigneeId,costGroup]);
+  if(!groups.has(key))groups.set(key,{payeeId:t.assigneeId,costGroup,acceptedCount:0,knownCount:0,unknownCount:0,knownAccruedKop:0,...(costGroup==='wages'?payrollScheduleDates(month):{advanceDate:null,finalDate:null}),paidKop:null,remainingKop:null,canPostPayment:false});
+  const g=groups.get(key);g.acceptedCount++;
+  const amount=t.accrual.amountKop;
+  if(amount===null)g.unknownCount++;
+  else{g.knownCount++;g.knownAccruedKop+=amount;if(!Number.isSafeInteger(g.knownAccruedKop))throw err('Сумма превышает допустимую точность')}
+ }
+ return [...months.entries()].sort(([a],[b])=>b.localeCompare(a)).map(([month,groups])=>({month,payees:[...groups.values()].map(g=>({...g,totalAccruedKop:g.unknownCount?null:g.knownAccruedKop}))}));
+}
+export function productionMonthlyAccruals(response,actor){
+ if(!validActor(actor))throw err('Расчёты недоступны');
+ return groupMonthlyAccruals(cleanList(response,actor));
+}
 function empty(){return {version:1,serial:0,verifiedAt:null,lastClock:null,locked:false,tasks:[],assignees:[],pending:[],conflict:null}}
 function usable(s,now){return !s.locked&&Number.isSafeInteger(s.verifiedAt)&&now>=s.verifiedAt&&now>=s.lastClock&&now-s.verifiedAt<=leaseMs}
 function project(s,actor,now){
@@ -91,7 +121,7 @@ function project(s,actor,now){
   }
   return {...t,localStatus,localRevision,localAssigneeId,pendingCount:pending.length,hasConflict:s.conflict?.taskId===t.id};
  }):[];
- return {tasks,assignees:allowed&&actor.role==='owner'?structuredClone(s.assignees??[]):[],...(actor.role==='owner'?{orderAccruals:allowed?groupOrderAccruals(s.tasks):[]}:{}),pendingCount:s.pending.length,conflict:allowed?structuredClone(s.conflict):null,locked:!allowed,verifiedAt:allowed?s.verifiedAt:null};
+ return {tasks,assignees:allowed&&actor.role==='owner'?structuredClone(s.assignees??[]):[],...(actor.role==='owner'?{orderAccruals:allowed?groupOrderAccruals(s.tasks):[]}:{}),monthlyAccruals:allowed?groupMonthlyAccruals(s.tasks):[],pendingCount:s.pending.length,conflict:allowed?structuredClone(s.conflict):null,locked:!allowed,verifiedAt:allowed?s.verifiedAt:null};
 }
 // Optional encrypted persistence for the future separately authenticated
 // workspace. This protects stored bytes, NOT a server login or trusted clock.

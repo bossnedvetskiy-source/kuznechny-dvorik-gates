@@ -271,6 +271,20 @@ export function mountPersonalProductionQueue(root,{store,actor,isActive,online=(
   const historySection=add(body,'details');
   add(historySection,'summary',owner?'Подтверждённые начисления · '+history.length:actor.role==='contractor'?'Начисления за монтаж · '+history.length:'Мои начисления · '+history.length);
   add(historySection,'small','Только подтверждённые наряды в доступной очереди. Не ведомость выплат и не общий остаток.');
+  for(const period of view.monthlyAccruals??[]){
+   const group=add(historySection,'details');group.className='kd-v2-card';group.dataset.accrualMonth=period.month;
+   add(group,'summary','Начисления за '+period.month);
+   for(const g of period.payees){
+    const row=add(group,'div');row.dataset.monthlyPayee=g.payeeId;
+    if(owner)add(row,'b',directoryById().get(g.payeeId)?.name||g.payeeId);
+    add(row,'p',(g.costGroup==='installation'?'Услуги монтажа: ':'Зарплата: ')+(g.knownCount?money(g.knownAccruedKop):'не определена'));
+    if(g.unknownCount)add(row,'small','Без расценки: '+g.unknownCount);
+    if(g.costGroup==='wages'){
+     add(row,'small','Аванс: '+g.advanceDate+' · расчёт: '+g.finalDate);
+    }
+    add(row,'p','Выплачено и остаток: не подтверждены');
+   }
+  }
   if(owner)for(const g of view.orderAccruals??[]){
    if(!g.acceptedCount)continue;
    const group=add(historySection,'section');group.className='kd-v2-card';

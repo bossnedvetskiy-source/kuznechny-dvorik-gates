@@ -4,7 +4,7 @@ const id=v=>typeof v==='string'&&/^[a-zA-Z0-9:_-]{1,160}$/.test(v);
 const date=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
 const stamp=v=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
 const amount=v=>Number.isSafeInteger(v)&&v>0;
-import {financeBusinessDate} from './v2-business-date.js';
+import {financeBusinessDate,payrollScheduleDates} from './v2-business-date.js';
 export {financeBusinessDate} from './v2-business-date.js';
 const sum=(a,b)=>{const n=a+b;if(!Number.isSafeInteger(n))throw Error('Сумма вне допустимого диапазона');return n};
 export function draftFinanceQueue(orders,actor,today){
@@ -246,10 +246,7 @@ export function draftFinanceByPeriod(queue,actor,today,period){
 
 export function trainingPayrollMonth(raw,actor,month,asOf){
  if(typeof month!=='string'||!/^\d{4}-\d{2}$/.test(month)||!date(month+'-01')||!date(asOf))throw Error('Проверьте расчётный месяц');
- const [year,m]=month.split('-').map(Number);
- if(year<1000||year>=9999)throw Error('Месяц вне диапазона');
- const next=m===12?String(year+1)+'-01':String(year)+'-'+String(m+1).padStart(2,'0');
- const advanceDate=month+'-25',finalDate=next+'-10';
+ const {advanceDate,finalDate}=payrollScheduleDates(month);
  const ledger=restoreTrainingSettlement(raw,actor),rows=ledger.accruals.filter(a=>a.costGroup==='wages'&&financeBusinessDate(a.acceptedAt).slice(0,7)===month&&financeBusinessDate(a.acceptedAt)<=asOf);
  const groups=new Map(),lookup=new Map();
  for(const a of rows){
