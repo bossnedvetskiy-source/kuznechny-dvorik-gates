@@ -2786,14 +2786,20 @@ test('CRM creates one order, owner reopens register and saves draft payment offl
    await expect(board.locator('[data-production-task]')).toHaveCount(0);
   }
   await board.locator('[data-production-role]').selectOption('owner');
-  await board.locator('[data-production-close]').click();
-  await home.locator('[data-v2-action="workspace"]').click();
-  await home.getByRole('button',{name:'Заказы',exact:true}).click();
+  // Reload initialized the owner workspace. Follow the actual order link from
+  // the workshop instead of toggling to the surveyor workspace.
+  await queue.locator(':scope > summary').click();
+  await expect(saved).toHaveCount(1);
+  await saved.locator('[data-production-open-order]').click();
+  await expect(orders.locator('[data-order-identity]')).toHaveText(identity);
+  await expect(orders.locator('[data-order-field="amountKop"]')).toHaveValue('123.45');
+  await expect(orders).toContainText('Фактически оплачено: нет данных');
+  await orders.locator('[data-order-close]').click();
+  await home.locator('[data-v2-action="orders"]').click();
   await expect(orders.locator('[data-order-record]')).toHaveCount(1);
   await orders.locator('[data-order-edit]').click();
   await expect(orders.locator('[data-order-identity]')).toHaveText(identity);
   await expect(orders.locator('[data-order-field="amountKop"]')).toHaveValue('123.45');
-  await expect(orders).toContainText('Фактически оплачено: нет данных');
  }finally{await context.setOffline(false)}
 });
 
