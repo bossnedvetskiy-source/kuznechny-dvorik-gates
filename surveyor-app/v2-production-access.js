@@ -15,7 +15,9 @@ function deviceAccount(db,actor){
 
 // Host provides its isolated database and account-bound origin. This component
 // has no entry point in the public preview or in the legacy login.
-export async function mountProductionAccess(root,{db,confirmDiscard}){
+export async function mountProductionAccess(root,{db,confirmDiscard=()=>window.confirm(
+ 'Удалить неподтверждённые действия по этому заданию с устройства? Версия на сервере сохранится.'
+)}){
  let actor=await deviceAccount(db),workspace=null,board=null,busy=false,closed=false;
  root.classList.add('kd-v2-sales','kd-v2-production-access');
  root.replaceChildren();

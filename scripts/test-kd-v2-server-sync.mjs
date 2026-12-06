@@ -576,9 +576,40 @@ HTML;
   await expect(root.getByText('Подтвердите личность онлайн, чтобы открыть задания.')).toBeVisible();
   await expect(task).toHaveCount(0);
   await ctx.close();
+
+  const done=await action(owner,fab.id,3,'accept','release-accept');
+  eq(done.task.accrual.amountKop,23400,'approved release snapshot survives to accrual');
+  // Another device starts the authorized painting job while the first is
+  // offline. Reconcile only the unsent action, keeping the server revision.
+  const paint=issuedRows.find(x=>x.operation==='painting');
+  await action(owner,paint.id,0,'assign','release-paint-assign',{assigneeId:painterId,dueDate:null});
+  const painterContext=await encryptedBrowser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  const painterPage=await painterContext.newPage();
+  await painterPage.goto(workspaceRoute);
+  const painterForm=painterPage.getByRole('form',{name:'Войти онлайн',exact:true});
+  await login(painterForm,'painter');
+  await painterForm.getByLabel(phraseLabel).fill(passphrase);
+  await painterForm.getByRole('button',{name:'Войти онлайн',exact:true}).click();
+  const paintTask=painterPage.locator('[data-personal-task="'+paint.id+'"]');
+  await expect(paintTask.locator('[data-personal-action="start"]')).toBeEnabled();
+  await painterContext.setOffline(true);
+  await paintTask.locator('[data-personal-action="start"]').click();
+  await expect(paintTask).toContainText('На телефоне: В работе · не подтверждено');
+  await action(painterToken,paint.id,1,'start','release-paint-other-device');
+  await painterContext.setOffline(false);
+  const discard=painterPage.getByRole('button',{name:'Отменить неподтверждённые действия'});
+  await expect(discard).toBeEnabled();
+  for(const confirm of [false,true]){
+   painterPage.once('dialog',dialog=>confirm?dialog.accept():dialog.dismiss());
+   await discard.click();
+   if(!confirm)await expect(discard).toBeEnabled();
+  }
+  await expect(discard).toHaveCount(0);
+  await expect(paintTask.locator('[data-personal-action="complete"]')).toBeEnabled();
+  const paintingAfterConflict=(await tasks(painterToken)).tasks.find(x=>x.id===paint.id);
+  eq([paintingAfterConflict.status,paintingAfterConflict.revision,paintingAfterConflict.accrual],['working',2,null],'conflict resolution keeps server revision and accrual');
+  await painterContext.close();
  }finally{await encryptedBrowser.close()}
- const done=await action(owner,fab.id,3,'accept','release-accept');
- eq(done.task.accrual.amountKop,23400,'approved release snapshot survives to accrual');
  eq((await release(owner,'approved-order')).taskIds,issued.taskIds,'release retry after acceptance keeps same tasks');
  eq((await tasks(owner)).tasks.filter(x=>x.orderId==='approved-order').length,2,'no duplicate tasks');
  eq((await tasks(owner)).tasks.find(x=>x.id===fab.id).revision,4,'retry does not reset acceptance');
