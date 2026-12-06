@@ -3783,7 +3783,32 @@ test('owner linked economics reads existing training sources and refreshes offli
   async function step(id,action,fields={}){sheets=await stock.saveSheetTraining({instanceId:sheets.instanceId,expectedRevision:sheets.revision,event:{id,lineId:'training-profile',action,configurationRevision:sheets.rows[0].configurationRevision,...fields}})}
   await step('estimate','estimate',{unitKop:55000});await step('review','review');await step('batch','order',{quantity:12});await step('invoice','actualCost',{batchId:'batch',totalKop:696000,reason:'Учебный счёт'});await step('receive','receive',{quantity:12});
   let route=await production.create('filledContractor',now);
-  for(const task of route.tasks){const assignee=task.role==='swing'?a.master.id:a[task.role].id;for(const action of ['assign','start','complete','accept'])route=await production.transition({instanceId:route.instanceId,expectedRevision:route.revision,taskId:task.id,actor:a.owner,action,now,...(action==='assign'?{assignee,dueDate:null}:{})})}
+  const workers=[a.master,a.painter,a.sheather,a.contractor],expectedAmounts=[66600,22200,77700,88800];
+  const check=(condition,message)=>{if(!condition)throw Error('Role-to-economics: '+message)};
+  const advance=(task,who,action,extra={})=>production.transition({instanceId:route.instanceId,expectedRevision:route.revision,taskId:task.id,actor:who,action,now,...extra});
+  // The real training actors perform work; only the owner assigns and accepts.
+  for(const [index,task] of route.tasks.entries()){
+   const worker=workers[index];
+   route=await advance(task,a.owner,'assign',{assignee:worker.id,dueDate:null});
+   route=await advance(task,worker,'start');route=await advance(task,worker,'complete');
+   const pending=await production.loadPersonalSettlement(worker);
+   check(pending.rows.length===0,'completion must not accrue '+worker.role);
+   let forbidden=false;try{await advance(task,worker,'accept')}catch{forbidden=true}
+   check(forbidden,'worker must not self-accept '+worker.role);
+   route=await advance(task,a.owner,'accept');
+   const own=await production.loadPersonalSettlement(worker);
+   check(own.rows.length===1&&own.rows[0].instanceId===route.instanceId&&own.rows[0].amountKop===expectedAmounts[index]&&own.totalRemainingKop===expectedAmounts[index],'personal accrual '+worker.role);
+   const archive=await finance.loadSettlement();
+   check(archive.accruals.length===index+1&&archive.accruals.every(x=>x.instanceId===route.instanceId),'one accrual per accepted task');
+   check(archive.accruals.some(x=>x.payeeId===worker.id&&x.amountKop===expectedAmounts[index]&&x.costGroup===(worker.role==='contractor'?'installation':'wages')),'correct cost group '+worker.role);
+   for(const future of workers.slice(index+1))check((await production.loadPersonalSettlement(future)).rows.length===0,'no foreign accrual '+future.role);
+  }
+  check((await production.loadPersonalSettlement(a.welder)).rows.length===0,'unassigned welder sees no accrual');
+  const settled=await finance.loadSettlement(),contractorAccrual=settled.accruals.find(x=>x.payeeId===a.contractor.id);
+  await finance.paySettlement({expectedRevision:settled.revision,payment:{trainingOnly:true,id:'contractor-part-pay',instanceId:contractorAccrual.instanceId,operationId:contractorAccrual.operationId,payeeId:contractorAccrual.payeeId,paidAt:now,amountKop:20000}});
+  const contractor=await production.loadPersonalSettlement(a.contractor);
+  check(contractor.paidKop===20000&&contractor.totalRemainingKop===68800&&contractor.rows.length===1,'contractor partial payment');
+  for(const employee of workers.slice(0,3))check((await production.loadPersonalSettlement(employee)).paidKop===0,'contractor payment must not affect employee '+employee.role);
   window.trainingEconomicsTest={finance,stock,production,route,actor,db,step,now};
   const dialog=document.createElement('dialog');dialog.className='kd-v2-sales-dialog';document.body.append(dialog);mountFinanceDeliveryBoard(dialog,{store:finance,orderStore,actor,initialTab:'economics',openSheetPurchase:onClose=>{
    const purchase=document.createElement('dialog');purchase.className='kd-v2-sales-dialog';document.body.append(purchase);
@@ -3890,8 +3915,14 @@ test('owner linked economics reads existing training sources and refreshes offli
   await expect(page.locator('#v2HomeScreen')).toBeVisible();
   await page.evaluate(async name=>{
    const db=await new Promise((ok,err)=>{const r=indexedDB.open(name);r.onsuccess=()=>ok(r.result);r.onerror=()=>err(r.error)});
-   const {createTrainingFinanceStore}=await import('./v2-finance-store.js'),{mountFinanceDeliveryBoard}=await import('./v2-finance-ui.js');
+   const {createTrainingFinanceStore}=await import('./v2-finance-store.js'),{mountFinanceDeliveryBoard}=await import('./v2-finance-ui.js'),{createTrainingStore}=await import('./v2-production-store.js'),{TRAINING_ACTORS:a}=await import('./v2-production-training.js');
    const actor={role:'owner',id:'owner-demo'},dialog=document.createElement('dialog');
+   const production=createTrainingStore(db,actor,()=>true),contractor=await production.loadPersonalSettlement(a.contractor);
+   if(contractor.rows.length!==1||contractor.paidKop!==20000||contractor.totalRemainingKop!==68800)throw Error('Contractor payment lost after offline reload');
+   for(const [worker,amount,paid] of [[a.master,66600,10000],[a.painter,22200,0],[a.sheather,77700,0]]){
+    const personal=await production.loadPersonalSettlement(worker);
+    if(personal.rows.length!==1||personal.totalAccruedKop!==amount||personal.paidKop!==paid||personal.totalRemainingKop!==amount-paid)throw Error('Personal archive lost after offline reload: '+worker.role);
+   }
    dialog.className='kd-v2-sales-dialog';document.body.append(dialog);mountFinanceDeliveryBoard(dialog,{store:createTrainingFinanceStore(db,actor,()=>true),orderStore:{list:async()=>[]},actor,initialTab:'economics'});dialog.showModal();
   },dbName);
   await board.locator('[data-economics-link-history] > summary').click();
