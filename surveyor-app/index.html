@@ -40,6 +40,16 @@
           <div><b>Только DEV:</b> admin / 1234 и zamer / 1234</div>
           <div>В рабочей версии используются серверные учётные записи.</div>
         </details>
+        <details class="demo-access" id="backupRestorePanel">
+          <summary>Восстановить резервную копию</summary>
+          <p>Для нового устройства. Восстановление возможно только в пустую локальную базу; существующие записи не перезаписываются.</p>
+          <div class="backup-fields">
+            <label class="field"><span>Файл резервной копии</span><input id="backupRestoreFile" type="file" accept=".json,application/json" /></label>
+            <label class="field"><span>Фраза восстановления</span><input id="backupRestorePassphrase" type="password" autocomplete="off" minlength="12" maxlength="256" /></label>
+            <button id="backupRestoreBtn" class="btn btn-secondary btn-block" type="button">Проверить и восстановить</button>
+            <p id="backupRestoreStatus" class="backup-status" role="status"></p>
+          </div>
+        </details>
       </div>
     </section>
 
@@ -147,10 +157,23 @@
               <button id="syncNowBtn" class="btn btn-secondary" type="button">Синхронизировать</button>
             </div>
             <div class="settings-row">
+              <div><b>Хранение на устройстве</b><span id="storageStatusDetail">Проверяем состояние…</span></div>
+            </div>
+            <div class="settings-row">
               <div><b>Версия</b><span>3.0 · удобная карточка замера</span></div>
               <span>0.4.0 · V3</span>
             </div>
           </div>
+          <section id="backupExportPanel" class="settings-card hidden">
+            <h2>Резервная копия</h2>
+            <p class="muted">Полная копия клиентов, замеров и сотрудников. Данные шифруются на устройстве. Файл и фразу храните отдельно.</p>
+            <div class="backup-fields">
+              <label class="field"><span>Фраза шифрования · от 12 символов</span><input id="backupExportPassphrase" type="password" autocomplete="new-password" minlength="12" maxlength="256" /></label>
+              <label class="field"><span>Повторите фразу</span><input id="backupExportPassphraseConfirm" type="password" autocomplete="new-password" minlength="12" maxlength="256" /></label>
+              <button id="backupExportBtn" class="btn btn-secondary btn-block" type="button">Скачать зашифрованную копию</button>
+              <p id="backupExportStatus" class="backup-status" role="status"></p>
+            </div>
+          </section>
           <button id="openTeamBtn" class="btn btn-secondary btn-block hidden" type="button">Сотрудники и доступы</button>
           <button id="logoutBtn" class="btn btn-danger btn-block" type="button">Выйти из аккаунта</button>
         </section>

@@ -1,4 +1,5 @@
 import {buildOwnerReport, ownerReportHtml} from './owner-report.js';
+import {createLocalBackup,restoreLocalBackup,inspectLocalStorage} from './v2-local-backup.js';
 import {buildOwnerDashboard, ownerDashboardHtml} from './owner-dashboard.js';
 import {mountOwnerQuickCalculator} from './owner-quick.js';
 const ownerCostsCache = Object.create(null);
@@ -609,8 +610,22 @@ function updateNetworkState() {
   updateSyncUi();
 }
 
+async function updateLocalStorageStatus(requestPersistent=false) {
+  const output=$('#storageStatusDetail');
+  if(!output)return;
+  try{
+    const status=await inspectLocalStorage({requestPersistent});
+    if(!status.supported){output.textContent='Браузер не предоставляет сведения о хранилище.';return}
+    const free=status.available===null?'':(' · свободно около '+Math.floor(status.available/1048576)+' МБ');
+    if(status.low)output.textContent='Мало свободной памяти. Сохраните резервную копию отдельно.'+free;
+    else if(status.persistent)output.textContent='Постоянное хранение подтверждено.'+free;
+    else output.textContent='Постоянное хранение не подтверждено. Рекомендуется отдельная резервная копия.'+free;
+  }catch{output.textContent='Не удалось проверить состояние хранилища. Сохраните резервную копию отдельно.'}
+}
+
 function applyRoleUi() {
   const isOwner = currentUser?.role === 'owner';
+  $('#backupExportPanel')?.classList.toggle('hidden',!isOwner);
   const heading=$('#mainView .topbar .eyebrow');
   if (heading) heading.textContent=(isOwner?'КД УПРАВЛЕНИЕ':'КД ЗАМЕРЩИК')+(IS_PREVIEW?' · DEV':'')+(location.pathname.includes('/dev-tools-v4/')?' · НОВАЯ СБОРКА':'');
   $('#ownerNavBtn')?.classList.toggle('hidden', !isOwner);
@@ -2457,6 +2472,7 @@ function showMain() {
     try { localStorage.setItem(DEV_ACCESS_KEY, '1'); } catch {}
   }
   applyRoleUi();
+  void updateLocalStorageStatus(false);
   switchScreen(currentUser?.role === 'owner' ? 'owner' : 'surveys');
   void prepareV2Home();
 }
@@ -2486,6 +2502,7 @@ function bindEvents() {
       }
       await saveSession(user);
       currentUser = user;
+      void updateLocalStorageStatus(true);
       $('#loginForm').reset();
       const returnedSurveyId = await consumeCalculationTransfer();
       showMain();
@@ -2506,6 +2523,39 @@ function bindEvents() {
   $('#profileBtn').addEventListener('click', () => switchScreen('settings'));
   $('#logoutBtn').addEventListener('click', logout);
   $('#syncNowBtn')?.addEventListener('click', () => syncNow({ silent:false }));
+  $('#backupExportBtn')?.addEventListener('click', async()=>{
+    const output=$('#backupExportStatus'),button=$('#backupExportBtn');
+    if(currentUser?.role!=='owner'){if(output)output.textContent='Резервная копия доступна только собственнику';return}
+    const passphrase=$('#backupExportPassphrase').value,confirm=$('#backupExportPassphraseConfirm').value;
+    if(passphrase.length<12||passphrase.length>256){output.textContent='Введите фразу длиной от 12 до 256 символов';return}
+    if(passphrase!==confirm){output.textContent='Фразы не совпадают';return}
+    button.disabled=true;output.textContent='Создаём зашифрованную копию…';
+    try{
+      const content=await createLocalBackup(db,currentUser,passphrase);
+      const blob=new Blob([content],{type:'application/json'});
+      const url=URL.createObjectURL(blob),link=document.createElement('a');
+      link.href=url;link.download='kd-surveyor-backup-'+new Date().toISOString().slice(0,10)+'.json';
+      document.body.append(link);link.click();link.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),1500);
+      output.textContent='Зашифрованная копия скачана. Храните файл и фразу отдельно.';
+    }catch(error){output.textContent=error.message||'Не удалось создать резервную копию'}
+    finally{$('#backupExportPassphrase').value='';$('#backupExportPassphraseConfirm').value='';button.disabled=false}
+  });
+  $('#backupRestoreBtn')?.addEventListener('click',async()=>{
+    const output=$('#backupRestoreStatus'),button=$('#backupRestoreBtn'),file=$('#backupRestoreFile').files?.[0],passphrase=$('#backupRestorePassphrase').value;
+    if(!file){output.textContent='Выберите файл резервной копии';return}
+    if(file.size>72*1024*1024){output.textContent='Файл резервной копии слишком велик';return}
+    if(passphrase.length<12||passphrase.length>256){output.textContent='Введите фразу длиной от 12 до 256 символов';return}
+    button.disabled=true;output.textContent='Проверяем файл и восстанавливаем данные…';
+    try{
+      const counts=await restoreLocalBackup(db,await file.text(),passphrase);
+      try{for(let i=sessionStorage.length-1;i>=0;i--){const key=sessionStorage.key(i);if(key?.startsWith('kd-owner-demo-'))sessionStorage.removeItem(key)}}catch{}
+      output.textContent='Восстановлено: '+counts.clients+' клиентов, '+counts.surveys+' замеров. Теперь войдите в приложение.';
+      $('#backupRestorePassphrase').value='';$('#backupRestoreFile').value='';
+      $('#loginInput').focus({preventScroll:true});
+    }catch(error){output.textContent=error.message||'Не удалось восстановить резервную копию'}
+    finally{button.disabled=false}
+  });
   $('#openTeamBtn')?.addEventListener('click', () => switchScreen('team'));
   $('#newSurveyBtn').addEventListener('click', () => { resetSurveyWizard(); $('#surveyDialog').showModal(); });
   $('#open3DCalcBtn')?.addEventListener('click', open3DCalculator);

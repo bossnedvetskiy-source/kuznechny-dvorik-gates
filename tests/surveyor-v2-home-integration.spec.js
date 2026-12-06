@@ -4832,3 +4832,87 @@ test('owner production queue uses exact staff qualification and confirms accrual
  await page.evaluate(()=>window.__ownerProductionTest.destroy());
  await expect(root.locator('[data-personal-production-queue]')).toHaveCount(0);
 });
+
+test('encrypted local backup restores only to a pristine database and excludes session secrets',async({page})=>{
+ await page.goto('/surveyor-app/index.html?ui=legacy');
+ const result=await page.evaluate(async()=>{
+  const {createLocalBackup,restoreLocalBackup}=await import('./v2-local-backup.js');
+  const names=['employees','clients','surveys','meta'],created=[];
+  const open=name=>new Promise((resolve,reject)=>{
+   const q=indexedDB.open(name,1);
+   q.onupgradeneeded=()=>{for(const store of names)q.result.createObjectStore(store,{keyPath:store==='meta'?'key':'id'})};
+   q.onsuccess=()=>{created.push({name,db:q.result});resolve(q.result)};
+   q.onerror=()=>reject(q.error);
+  });
+  const put=(db,records)=>new Promise((resolve,reject)=>{
+   const tx=db.transaction(names,'readwrite');
+   for(const [store,rows] of Object.entries(records))for(const row of rows)tx.objectStore(store).put(row);
+   tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
+  });
+  const get=(db,store)=>new Promise((resolve,reject)=>{
+   const q=db.transaction(store).objectStore(store).getAll();q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);
+  });
+  const source=await open('kd-backup-source-'+crypto.randomUUID());
+  await put(source,{
+   employees:[{id:'owner-1',name:'Synthetic owner',login:'owner',role:'owner',active:true,passwordSalt:'salt-secret',passwordHash:'hash-secret'},{id:'surveyor-1',name:'Synthetic surveyor',login:'surveyor',role:'surveyor',active:true,passwordSalt:'salt-2',passwordHash:'hash-2'}],
+   clients:[{id:'client-1',name:'SYNTHETIC_CLIENT_NAME',phone:'+79000000001',address:'Synthetic address'}],
+   surveys:[{id:'survey-1',createdBy:'owner-1',clientId:'client-1',configuration:{ownerCosts:{private:'SYNTHETIC_PRIVATE_COST'}},syncState:'pending'}],
+   meta:[{key:'serverToken',value:'SYNTHETIC_SERVER_TOKEN'},{key:'serverUser',value:{id:'owner-1',name:'Synthetic owner'}},{key:'persistentSession',value:{id:'owner-1',signedInAt:1}},{key:'serverLastSync',value:'2026-12-06 00:00:00'},{key:'nextSurveyNumber',value:42}]
+  });
+  const passphrase='Synthetic backup passphrase 2026';
+  const backup=await createLocalBackup(source,{id:'owner-1',role:'owner'},passphrase);
+  const encrypted= !backup.includes('SYNTHETIC_CLIENT_NAME')&&!backup.includes('SYNTHETIC_SERVER_TOKEN')&&!backup.includes('SYNTHETIC_PRIVATE_COST')&&!backup.includes('hash-secret');
+  const target=await open('kd-backup-target-'+crypto.randomUUID());
+  await put(target,{employees:[{id:'emp_owner',name:'Demo owner',login:'admin',role:'owner',active:true,previewOnly:true},{id:'emp_surveyor',name:'Demo surveyor',login:'zamer',role:'surveyor',active:true,previewOnly:true}],meta:[{key:'nextSurveyNumber',value:1}]});
+  const counts=await restoreLocalBackup(target,backup,passphrase);
+  const restored={employees:await get(target,'employees'),clients:await get(target,'clients'),surveys:await get(target,'surveys'),meta:await get(target,'meta')};
+  const metaKeys=restored.meta.map(x=>x.key).sort();
+  const wrongDb=await open('kd-backup-wrong-'+crypto.randomUUID());
+  let wrong=false;try{await restoreLocalBackup(wrongDb,backup,'Wrong passphrase 2026')}catch{wrong=true}
+  const wrongUnchanged=(await get(wrongDb,'clients')).length===0;
+  const damaged=JSON.parse(backup),raw=atob(damaged.ciphertext),bytes=Uint8Array.from(raw,x=>x.charCodeAt(0));bytes[0]^=1;damaged.ciphertext=btoa(String.fromCharCode(...bytes));
+  const damagedDb=await open('kd-backup-damaged-'+crypto.randomUUID());
+  let damagedDenied=false;try{await restoreLocalBackup(damagedDb,JSON.stringify(damaged),passphrase)}catch{damagedDenied=true}
+  const occupied=await open('kd-backup-occupied-'+crypto.randomUUID());
+  await put(occupied,{employees:[{id:'owner-existing',role:'owner',active:true,login:'existing'}],clients:[{id:'keep-client',name:'KEEP'}],meta:[{key:'nextSurveyNumber',value:2}]});
+  let overwriteDenied=false;try{await restoreLocalBackup(occupied,backup,passphrase)}catch{overwriteDenied=true}
+  const kept=await get(occupied,'clients');
+  const out={
+   encrypted,counts,employees:restored.employees.map(x=>x.id).sort(),clientName:restored.clients[0]?.name,
+   survey:restored.surveys[0],metaKeys,serverLastSync:restored.meta.find(x=>x.key==='serverLastSync')?.value,
+   wrong,wrongUnchanged,damagedDenied,damagedUnchanged:(await get(damagedDb,'clients')).length===0,
+   overwriteDenied,kept:kept.map(x=>x.id)
+  };
+  for(const item of created){item.db.close();await new Promise(resolve=>{const q=indexedDB.deleteDatabase(item.name);q.onsuccess=q.onerror=q.onblocked=resolve})}
+  return out;
+ });
+ expect(result.encrypted).toBe(true);
+ expect(result.counts).toEqual({employees:2,clients:1,surveys:1,meta:2});
+ expect(result.employees).toEqual(['owner-1','surveyor-1']);
+ expect(result.clientName).toBe('SYNTHETIC_CLIENT_NAME');
+ expect(result.survey.configuration.ownerCosts.private).toBe('SYNTHETIC_PRIVATE_COST');
+ expect(result.metaKeys).toEqual(['nextSurveyNumber','serverLastSync']);
+ expect(result.serverLastSync).toBe('2026-12-06 00:00:00');
+ expect(result.wrong&&result.wrongUnchanged&&result.damagedDenied&&result.damagedUnchanged).toBe(true);
+ expect(result.overwriteDenied).toBe(true);
+ expect(result.kept).toEqual(['keep-client']);
+});
+
+test('owner can download encrypted backup while surveyor cannot access full export',async({page})=>{
+ await login(page,'admin');
+ await page.locator('.nav-btn[data-screen="settings"]').click();
+ await expect(page.locator('#backupExportPanel')).toBeVisible();
+ await expect(page.locator('#storageStatusDetail')).not.toHaveText('Проверяем состояние…');
+ await page.locator('#backupExportPassphrase').fill('Long synthetic backup passphrase');
+ await page.locator('#backupExportPassphraseConfirm').fill('Long synthetic backup passphrase');
+ const downloadPromise=page.waitForEvent('download');
+ await page.locator('#backupExportBtn').click();
+ const download=await downloadPromise;
+ expect(download.suggestedFilename()).toMatch(/^kd-surveyor-backup-\\d{4}-\\d{2}-\\d{2}\\.json$/);
+ await page.locator('#logoutBtn').click();
+ await expect(page.locator('#loginView')).toBeVisible();
+ await login(page,'zamer');
+ await page.locator('.nav-btn[data-screen="settings"]').click();
+ await expect(page.locator('#backupExportPanel')).toBeHidden();
+ await expect(page.locator('#backupRestorePanel')).toBeVisible();
+});
