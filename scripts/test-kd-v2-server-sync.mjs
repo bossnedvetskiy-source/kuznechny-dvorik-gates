@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {execFileSync,spawn} from 'node:child_process';
-import {randomBytes} from 'node:crypto';
-import {mkdtemp,mkdir,writeFile,rm,realpath} from 'node:fs/promises';
+import {randomBytes,createHash} from 'node:crypto';
+import {mkdtemp,mkdir,writeFile,readFile,rm,realpath} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {once} from 'node:events';
@@ -727,6 +727,65 @@ HTML;
  noDisclosure(await request('surveyor/production-tasks-v2',workerToken,undefined,401),'deactivation revokes worker session');
  noDisclosure(await request('surveyor/production-tasks-v2',scopedWorker,undefined,401),'deactivation revokes scoped worker session');
  check(!(await request('surveyor/production-assignees-v2',owner,undefined)).assignees.some(r=>r.id===workerId),'disabled staff absent from assignment directory');
+ // A real logical backup/restore rehearsal on the existing disposable CI
+ // MySQL service, never on a remote database or the original schema.
+ const expectedTasks=(await tasks(owner)).tasks;
+ const expectedFirst=(await sync(first)).pull;
+ const expectedPainter=(await tasks(painterToken)).tasks;
+ await stopServer();
+ // Find the ONE existing GitHub Actions service with the exact fixture
+ // image, loopback port and synthetic credentials. Refuse all other hosts.
+ const serviceIds=execFileSync('docker',['ps','--filter','ancestor=mysql:8.0','--format','{{.ID}}'],{encoding:'utf8',timeout:10000}).trim().split(/\s+/).filter(Boolean);
+ const services=serviceIds.filter(id=>/^[a-f0-9]{12,64}$/.test(id)).map(id=>JSON.parse(execFileSync('docker',['inspect',id],{encoding:'utf8',timeout:10000}))[0]).filter(c=>{
+  const e=c.Config?.Env??[],p=c.NetworkSettings?.Ports?.['3306/tcp'];
+  return c.Config?.Image==='mysql:8.0'&&c.State?.Running===true&&Array.isArray(p)&&p.length===1&&p[0].HostIp==='127.0.0.1'&&p[0].HostPort==='33079'&&['MYSQL_DATABASE=kd_ci_synthetic','MYSQL_USER=kd_ci_only','MYSQL_PASSWORD=kd-ci-disposable-only','MYSQL_ROOT_PASSWORD=kd-ci-disposable-root-only','GITHUB_ACTIONS=true','CI=true'].every(v=>e.includes(v));
+ });
+ eq(services.length,1,'backup service must be exactly the disposable CI fixture');
+ const serviceId=services[0].Id;
+ function mysqlFixture(user,secret,program,args,input){
+  try{return execFileSync('docker',['exec','-i','-e','MYSQL_PWD='+secret,serviceId,program,'--user='+user,...args],{input,stdio:['pipe','pipe','pipe'],timeout:60000,maxBuffer:16*1024*1024})}
+  catch{throw Error('Isolated backup/restore command failed: '+program)}
+ }
+ const rootQuery=sql=>mysqlFixture('root','kd-ci-disposable-root-only','mysql',['--batch','--skip-column-names','--execute='+sql]);
+ const sourceName='kd_ci_synthetic',restoreName='kd_ci_restored',restoreUser='kd_ci_restore_only',restorePassword='kd-ci-restore-disposable-only';
+ const dump=(name,user,secret)=>mysqlFixture(user,secret,'mysqldump',['--single-transaction','--no-tablespaces','--set-gtid-purged=OFF','--skip-lock-tables','--skip-add-locks','--skip-add-drop-table','--skip-comments','--skip-dump-date','--order-by-primary',name]);
+ const sha256=bytes=>createHash('sha256').update(bytes).digest('hex');
+ const backup=dump(sourceName,'kd_ci_only','kd-ci-disposable-only');
+ check(backup.length>1000,'nonempty logical backup');
+ const backupFile=join(home,'synthetic-restore.sql');
+ await writeFile(backupFile,backup,{mode:0o600,flag:'wx'});
+ const savedBackup=await readFile(backupFile);
+ const backupHash=sha256(savedBackup);
+ eq(backupHash,sha256(backup),'backup file SHA256 matches source');
+ // Fail on a preexisting destination. No DROP, no restore over source.
+ rootQuery("CREATE DATABASE kd_ci_restored CHARACTER SET utf8mb4; CREATE USER 'kd_ci_restore_only'@'%' IDENTIFIED BY 'kd-ci-restore-disposable-only'; GRANT ALL PRIVILEGES ON kd_ci_restored.* TO 'kd_ci_restore_only'@'%'");
+ mysqlFixture(restoreUser,restorePassword,'mysql',[restoreName],savedBackup);
+ eq(sha256(dump(restoreName,restoreUser,restorePassword)),backupHash,'restored schema and data match ordered logical backup');
+ // Invalidate sessions in the restored copy before permitting fresh login.
+ // The original schema is not changed. No dump or tokens are uploaded.
+ mysqlFixture(restoreUser,restorePassword,'mysql',[restoreName,'--execute=DELETE FROM surveyor_sessions; DELETE FROM admin_sessions;']);
+ const restoreHome=join(home,'restored');
+ await mkdir(join(restoreHome,'.kuzdvor'),{recursive:true,mode:0o700});
+ await writeFile(join(restoreHome,'.kuzdvor','config.php'),"<?php return ['db_host'=>'127.0.0.1','db_port'=>33079,'db_name'=>'kd_ci_restored','db_user'=>'kd_ci_restore_only','db_password'=>'kd-ci-restore-disposable-only','kd_v2_production_enabled'=>true,'kd_v2_release_enabled'=>true];\n",{mode:0o600,flag:'wx'});
+ const restoreEnv={...env,HOME:restoreHome};
+ const restoreProbe="require $argv[1].'/backend/bootstrap.php'; if(kd_db()->query('SELECT DATABASE()')->fetchColumn()!=='kd_ci_restored')throw new RuntimeException('Unexpected restore database');";
+ execFileSync('php',['-r',restoreProbe,dist],{env:restoreEnv,stdio:['ignore','pipe','pipe'],timeout:10000});
+ await startServer(restoreEnv);
+ noDisclosure(await request('surveyor/me',owner,undefined,401),'restored sessions revoked');
+ const restoredOwner=await login('owner'),restoredFirst=await login('first'),restoredPainter=await login('painter');
+ const ordered=rows=>[...rows].sort((a,b)=>a.id.localeCompare(b.id));
+ eq(ordered((await tasks(restoredOwner)).tasks),ordered(expectedTasks),'restored production tasks and accruals exactly preserved');
+ eq(ordered((await tasks(restoredPainter)).tasks),ordered(expectedPainter),'restored personal task scope');
+ const restoredFirstPull=(await sync(restoredFirst)).pull;
+ eq(ordered(restoredFirstPull.clients),ordered(expectedFirst.clients),'restored client scope and records');
+ eq(ordered(restoredFirstPull.surveys),ordered(expectedFirst.surveys),'restored surveys, configuration and revisions');
+ noDisclosure(await request('surveyor/login',null,{username:'worker',password},401),'restored inactive worker cannot log in');
+ eq((await release(restoredOwner,'approved-order')).taskIds,issued.taskIds,'restored release replay does not duplicate tasks');
+ eq((await action(restoredOwner,'task-fab',8,'accept',acceptCommand.requestId)).replayed,true,'restored acceptance replay remains idempotent');
+ eq(ordered((await tasks(restoredOwner)).tasks),ordered(expectedTasks),'replay after restore does not change accepted amounts or revisions');
+ await stopServer();
+ eq(sha256(dump(sourceName,'kd_ci_only','kd-ci-disposable-only')),backupHash,'original synthetic database unchanged by restore rehearsal');
+ console.log('Isolated MySQL backup/restore: exact logical backup SHA256, fresh scoped sessions, task history, accepted accruals, client scope and idempotent replay verified.');
  // Test a cold server with no feature flags, not a hot configuration
  // reload (which may be delayed by PHP opcode caching). Keep the same
  // disposable DB and existing session tokens to test the actual deny gates.
