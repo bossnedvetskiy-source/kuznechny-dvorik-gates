@@ -1,6 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import vm from 'node:vm';
+import assert from 'node:assert/strict';
+import {ART_GATE_CATALOG,ART_GATE_STANDARD,FORGED_FRAME_LABEL,FORGED_HARDWARE_LABELS,FORGED_MODE_LABELS} from '../surveyor-app/v2-art-gates.js';
+import {basketLine,readBasket} from '../surveyor-app/v2-basket.js';
+import {recoveryDraft} from '../surveyor-app/v2-basket-input.js';
+import {prepareProposal} from '../surveyor-app/v2-proposal-preparation.js';
+import {orderDrawingRequirements} from '../surveyor-app/v2-order-draft.js';
 
 const root = new URL('../', import.meta.url);
 const read = name => readFile(new URL(name, root), 'utf8');
@@ -137,6 +143,65 @@ for (const [article, model] of Object.entries(context.GATE_CALC_MODELS.models)) 
   }
 }
 console.log('Catalog matrix: ' + matrixChecks + ' scenarios across ' + Object.keys(context.GATE_CALC_MODELS.models).length + ' models; invariants, not new independent Excel price references.');
+
+// The forged frame category shares the exact active article catalogue, but
+// it does NOT inherit a finished gate price or an approved drawing.
+const catalogueKeys=ART_GATE_CATALOG.map(r=>r.article.replace(/^Арт\./u,'')).sort();
+assert.deepEqual(catalogueKeys,Object.keys(context.GATE_CALC_MODELS.models).sort(),'Active editor catalogue differs from calculation catalogue');
+let frameChecks=0;
+const owner={id:'training-owner',role:'owner'};
+for(const entry of ART_GATE_CATALOG){
+ for(const product of ['set','gate','wicket'])for(const paint of [false,true])for(const fill of ['open','sheet'])for(const hardwareMode of ['none','loose','installed']){
+  frameChecks++;
+  try{
+   const hardware=Object.fromEntries(Object.keys(FORGED_HARDWARE_LABELS).map(k=>[k,
+    product==='gate'&&['wicketHinges','lock'].includes(k)||product==='wicket'&&['gateHinges','closures'].includes(k)?'none':hardwareMode]));
+   // Alternate standard and nonstandard dimensions without fabricating a
+   // price/material reference for the forged ornament.
+   const dimensions=fill==='open'?{...ART_GATE_STANDARD}:{gateWidthMm:3800,gateHeightMm:2000,wicketWidthMm:1100,wicketHeightMm:2000};
+   const input={article:entry.article,dimensions,options:{posts:false,installation:false},fill,forgedFrame:{version:1,product,paint,hardware}};
+   const line=basketLine('artGates',input),item={id:'frame',kind:'artGates',draft:line.draft};
+   assert.equal(line.referenceRub,null);
+   assert.equal(line.priceStatus,'unconfirmed');
+   assert.deepEqual(line.draft.forgedFrame,input.forgedFrame);
+   assert.deepEqual(recoveryDraft('artGates',line.draft),line.draft);
+   assert.deepEqual(readBasket([item]),[item]);
+   const proposal=prepareProposal([item]),p=proposal.lines[0];
+   assert.equal(p.title,FORGED_FRAME_LABEL);
+   assert.equal(p.imageName,entry.images[0]);
+   assert.equal(p.priceRub,null);
+   assert.equal(proposal.totalRub,null);
+   assert.equal(proposal.canIssue,false);
+   const detail=new Map(p.details);
+   assert.equal(detail.get('Артикул'),entry.article);
+   assert.equal(detail.has('Ворота'),product!=='wicket');
+   assert.equal(detail.has('Калитка'),product!=='gate');
+   for(const [key,mode] of Object.entries(hardware))assert.equal(detail.get(FORGED_HARDWARE_LABELS[key]),FORGED_MODE_LABELS[mode]);
+   const order={id:'frame-matrix',version:1,configurationRevision:1,contractStatus:'draft',productionStatus:'blocked',canIssueContract:false,canReleaseProduction:false,source:{items:[item]}};
+   const requirement=orderDrawingRequirements(order,owner).rows[0];
+   assert.equal(requirement.category,'artFrames');
+   assert.equal(requirement.article,entry.article);
+   assert.equal(requirement.variant,product);
+   assert.equal(requirement.source,'articleDrawing');
+   assert.equal(requirement.drawingRevision,null);
+   assert.equal(requirement.status,'drawingMissing');
+   assert.equal(requirement.canReleaseProduction,false);
+   assert.deepEqual(requirement.work.operations.map(x=>x.operation),['fabrication',...(paint?['painting']:[]),...(fill==='sheet'?['sheathing']:[])]);
+   assert.ok(requirement.work.operations.every(x=>x.amountKop===null&&x.tariffRevision===null&&x.assigneeId===null));
+   assert.equal(requirement.materials.canPurchase,false);
+   assert.equal(requirement.materials.complete,false);
+   assert.equal(requirement.materials.rows.length,0);
+   assert.equal(requirement.materials.sheets.length,fill==='sheet'?1:0);
+   if(fill==='sheet')assert.equal(requirement.materials.sheets[0].quantity,null);
+   const finished=basketLine('artGates',{article:entry.article,dimensions,options:input.options});
+   assert.equal(Object.hasOwn(finished.draft,'forgedFrame'),false);
+  }catch(error){
+   failures++;
+   console.error('FORGED FRAME MATRIX FAIL',entry.article,product,paint,fill,hardwareMode,error.message);
+  }
+ }
+}
+console.log('Forged frame matrix: '+frameChecks+' scenarios across '+ART_GATE_CATALOG.length+' articles; category/options/source invariants, not approved fabrication prices.');
 
 const correctedRegressions = [
   ['9-3','Ворота 3,8; калитка 0,9',3.8,1.8,0.9,1.8,109400],
