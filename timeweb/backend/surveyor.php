@@ -218,9 +218,16 @@ function kd_surveyor_assert_client_scope(array $session, array $client): void
     }
 }
 
-function kd_surveyor_issue_token(string $type, int $id, string $role, string $name): string
+// A scoped token has a distinct length and prefix; the entire token is hashed
+// in the existing session table. Removing/changing the prefix invalidates it.
+function kd_surveyor_production_token(string $token): bool
 {
-    $token = rtrim(strtr(base64_encode(random_bytes(48)), '+/', '-_'), '=');
+    return preg_match('/^p2_[A-Za-z0-9_-]{64}$/D', $token) === 1;
+}
+
+function kd_surveyor_issue_token(string $type, int $id, string $role, string $name, bool $productionOnly = false): string
+{
+    $token = ($productionOnly ? 'p2_' : '') . rtrim(strtr(base64_encode(random_bytes(48)), '+/', '-_'), '=');
     $hash = hash('sha256', $token);
     kd_db()->prepare('DELETE FROM surveyor_sessions WHERE expires_at<=UTC_TIMESTAMP()')->execute();
     $stmt = kd_db()->prepare('INSERT INTO surveyor_sessions (token_hash,principal_type,principal_id,role,display_name,expires_at,created_at,ip_address) VALUES (?,?,?,?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 30 DAY),UTC_TIMESTAMP(),?)');
@@ -228,8 +235,11 @@ function kd_surveyor_issue_token(string $type, int $id, string $role, string $na
     return $token;
 }
 
-function kd_surveyor_login(): never
+function kd_surveyor_login(bool $productionOnly = false): never
 {
+    if ($productionOnly && (kd_config()['kd_v2_production_enabled'] ?? false) !== true) {
+        kd_surveyor_json(['error'=>'Производственный кабинет недоступен'],503);
+    }
     kd_surveyor_ensure_schema();
     kd_body_limit(4096);
     $body = kd_json_body(4096);
@@ -274,6 +284,10 @@ function kd_surveyor_login(): never
         }
     }
 
+    if ($productionOnly) {
+        require_once __DIR__ . '/production-v2.php';
+        if ($role !== 'owner' && !in_array($role,kd_v2_task_roles(),true)) $id = 0;
+    }
     if ($id <= 0) {
         $resetAt = gmdate('Y-m-d H:i:s', time() + 900);
         kd_db()->prepare('INSERT INTO login_rate_limits (ip_key,attempt_count,reset_at) VALUES (?,1,?) ON DUPLICATE KEY UPDATE attempt_count=IF(reset_at<=UTC_TIMESTAMP(),1,attempt_count+1),reset_at=IF(reset_at<=UTC_TIMESTAMP(),VALUES(reset_at),reset_at)')
@@ -282,7 +296,7 @@ function kd_surveyor_login(): never
     }
 
     kd_db()->prepare('DELETE FROM login_rate_limits WHERE ip_key=?')->execute([$ipKey]);
-    $token = kd_surveyor_issue_token($type, $id, $role, $name);
+    $token = kd_surveyor_issue_token($type, $id, $role, $name, $productionOnly);
     kd_surveyor_json([
         'ok' => true,
         'token' => $token,
@@ -720,6 +734,27 @@ function kd_surveyor_handle(string $route, string $method): never
     if ($method === 'OPTIONS') kd_surveyor_preflight();
     kd_surveyor_ensure_schema();
     $suffix = substr($route, strlen('surveyor/'));
+    $productionOnly = kd_surveyor_production_token(kd_surveyor_bearer_token());
+    if ($productionOnly || $suffix === 'production-login-v2') {
+        // A public/legacy application origin must not use a production session.
+        // Server-to-server callers may omit Origin; authentication is still required.
+        $origin = trim((string)($_SERVER['HTTP_ORIGIN'] ?? ''));
+        if ($origin !== '' && !hash_equals(kd_current_origin(),$origin)) {
+            kd_surveyor_json(['error'=>'Недопустимый источник запроса'],403);
+        }
+        if ($productionOnly) {
+            kd_surveyor_require_session();
+            $allowed = ($suffix === 'me' && $method === 'GET') ||
+                ($suffix === 'logout' && $method === 'POST') ||
+                ($suffix === 'production-tasks-v2' && in_array($method,['GET','POST'],true)) ||
+                ($suffix === 'production-assignees-v2' && $method === 'GET');
+            if (!$allowed) kd_surveyor_json(['error'=>'Недостаточно прав'],403);
+            if ($suffix !== 'logout' && (kd_config()['kd_v2_production_enabled'] ?? false) !== true) {
+                kd_surveyor_json(['error'=>'Производственный кабинет недоступен'],503);
+            }
+        }
+    }
+    if ($suffix === 'production-login-v2' && $method === 'POST') kd_surveyor_login(true);
     if ($suffix === 'login' && $method === 'POST') kd_surveyor_login();
     if ($suffix === 'logout' && $method === 'POST') {
         kd_surveyor_require_session(); kd_surveyor_logout();

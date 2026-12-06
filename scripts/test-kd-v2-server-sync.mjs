@@ -21,10 +21,10 @@ let server=null,serverLog='',checks=0;
 const router=join(home,'ci-router.php');
 function check(value,label){assert.ok(value,label);checks++}
 function eq(actual,expected,label){assert.deepEqual(actual,expected,label);checks++}
-async function request(route,token,body,status=200){
+async function request(route,token,body,status=200,extraHeaders={}){
  const response=await fetch(origin+'/local-api.php?__route='+encodeURIComponent(route),{
   method:body===undefined?'GET':'POST',
-  headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},
+  headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body===undefined?{}:{'Content-Type':'application/json'}),...extraHeaders},
   ...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(15000)
  });
  eq(response.status,status,route+' HTTP status');
@@ -191,7 +191,24 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
  noDisclosure(await action(owner,'task-fab',0,'assign','bad-price',{assigneeId:workerId,dueDate:null,amountKop:1},400),'client cannot set rate');
  // Exercise the existing owner screen with a separate browser context and
  // actual authenticated PHP requests. Do not mount the legacy shell.
- const ownerActor=(await request('surveyor/me',owner)).user;
+ // Real restricted sessions, using the same login/password and session table.
+ const productionLogin=async username=>(await request('surveyor/production-login-v2',null,{username,password})).token;
+ const scopedOwner=await productionLogin('owner'),scopedWorker=await productionLogin('worker');
+ check(/^p2_[A-Za-z0-9_-]{64}$/.test(scopedOwner)&&/^p2_[A-Za-z0-9_-]{64}$/.test(scopedWorker),'distinct restricted token format');
+ eq((await request('surveyor/me',scopedOwner)).user,(await request('surveyor/me',owner)).user,'restricted owner identity');
+ eq((await request('surveyor/me',scopedWorker)).user,(await request('surveyor/me',workerToken)).user,'restricted worker identity');
+ noDisclosure(await request('surveyor/production-login-v2',null,{username:'first',password},401),'surveyor cannot obtain restricted production session');
+ noDisclosure(await request('surveyor/production-login-v2',null,{username:'owner',password},403,{Origin:'https://bossnedvetskiy-source.github.io'}),'public origin cannot obtain production session');
+ noDisclosure(await request('surveyor/me',scopedOwner,undefined,403,{Origin:'https://bossnedvetskiy-source.github.io'}),'public origin cannot use production session');
+ noDisclosure(await request('surveyor/me',scopedOwner.slice(3),undefined,401),'removing scope prefix cannot elevate token');
+ for(const [route,body] of [['surveyor/sync',{}],['surveyor/art-quote',{}],['surveyor/estimate-quote',{}],['surveyor/owner-costs',undefined],['surveyor/owner-tariffs-v2',undefined],['surveyor/users',undefined],['surveyor/production-release-v2',{}]]){
+  noDisclosure(await request(route,scopedOwner,body,403),'restricted owner denied '+route);
+ }
+ noDisclosure(await request('surveyor/production-assignees-v2',scopedWorker,undefined,403),'restricted worker cannot list staff');
+ const disposableScoped=await productionLogin('owner');
+ await request('surveyor/logout',disposableScoped,{});
+ noDisclosure(await request('surveyor/me',disposableScoped,undefined,401),'restricted logout revokes server token');
+ const ownerActor=(await request('surveyor/me',scopedOwner)).user;
  async function withOwnerScreen(fn){
   const browser=await chromium.launch();
   try{
@@ -213,7 +230,7 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
     const root=document.createElement('main');root.id='owner-ci-root';document.body.append(root);
     const view=mountPersonalProductionQueue(root,{store,actor,isActive});
     window.__ownerCI={load:()=>store.load(),close(){active=false;view.destroy();db.close()}};
-   },{actor:ownerActor,token:owner});
+   },{actor:ownerActor,token:scopedOwner});
    const root=page.locator('#owner-ci-root');
    await expect(root.getByRole('heading',{name:'Производственные задания'})).toBeVisible();
    await fn(page,ctx,root);
@@ -289,7 +306,7 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
     });
    },async close(){active=false;mounted?.destroy();const stopped=await denied(()=>worker('/me',{method:'GET'}),401);db.close();return stopped}};
    return {first,second,unverified,mismatch,mismatchedTask,arbitraryRoute};
-  },{workerId,workerToken,otherId,otherToken});
+  },{workerId,workerToken:scopedWorker,otherId,otherToken});
   eq(ids(initial.first.tasks),['task-fab'],'real browser reads personal tasks');
   eq(initial.second.tasks,[],'real browser same role account isolated');
   check(initial.unverified&&initial.mismatch&&initial.mismatchedTask&&initial.arbitraryRoute,'transport rejects wrong account and legacy route');
@@ -437,6 +454,7 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
  const workerNumericId=Number(workerId.split(':')[1]);
  await request('surveyor/users/'+workerNumericId+'/toggle',owner,{});
  noDisclosure(await request('surveyor/production-tasks-v2',workerToken,undefined,401),'deactivation revokes worker session');
+ noDisclosure(await request('surveyor/production-tasks-v2',scopedWorker,undefined,401),'deactivation revokes scoped worker session');
  check(!(await request('surveyor/production-assignees-v2',owner,undefined)).assignees.some(r=>r.id===workerId),'disabled staff absent from assignment directory');
  // Test a cold server with no feature flags, not a hot configuration
  // reload (which may be delayed by PHP opcode caching). Keep the same
@@ -454,6 +472,8 @@ foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['draw
  noDisclosure(await release(owner,'approved-order',2,1,{},503),'release disabled by default');
  noDisclosure(await request('surveyor/me',painterToken,undefined,401),'production session disabled with feature');
  noDisclosure(await request('surveyor/login',null,{username:'painter',password},401),'production login disabled by default');
+ noDisclosure(await request('surveyor/production-login-v2',null,{username:'owner',password},503),'scoped login disabled by default');
+ noDisclosure(await request('surveyor/production-tasks-v2',scopedOwner,undefined,503),'scoped owner tasks disabled by default');
  console.log('Production release and real role login: '+checks+' assertions passed, trusted synthetic basis only.');
 }catch(error){
  console.error('Isolated sync test failed. Local PHP log (synthetic only):',serverLog);
