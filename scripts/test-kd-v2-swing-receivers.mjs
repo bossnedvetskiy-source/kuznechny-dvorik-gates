@@ -490,3 +490,34 @@ test('full-height V2 editor projection is opt-in and old saved drafts retain ide
  assert.deepEqual(swingFramePlan({...draft,gateWidthMm:4020}).materials,[]);
  assert.throws(()=>normalizeBasketDraft('frames',{...draft,builtInGeometryVersion:'unsupported'}));
 });
+
+test('G-01 training order shares the editor geometry and keeps documents and operations preliminary',async()=>{
+ const {createOrderDraft,orderDocumentDrafts,orderDrawingRequirements,changeOrderFulfillmentPlan,refreshOrderDraft}=await import('../surveyor-app/v2-order-draft.js');
+ const actor={id:'training-owner',role:'owner'},now='2026-12-06T10:00:00.000Z';
+ const draft=normalizeBasketDraft('frames',{product:'set',gateWidthMm:3400,gateHeightMm:1800,wicketWidthMm:1000,wicketHeightMm:1800,gapMode:'serialConstructionV2',profile:'40x25x2',purpose:'sheet',includeReceivers:true,hinges:true,bolts:true,paint:true,fill:'none',installation:'none'});
+ const lead={id:'training-g01-01',revision:1,createdBy:actor.id,clientId:'',surveyId:'training-survey',stage:'measurement',source:'',description:'Учебный каркас G-01',nextContactDate:null,nextAction:'',lostReason:'',createdAt:now,updatedAt:now};
+ const survey={id:lead.surveyId,createdBy:actor.id,status:'draft',updatedAt:now,configuration:{basketDraft:{version:1,items:[{id:'frame',kind:'frames',draft}]}}};
+ const order=createOrderDraft({lead,survey,actor,now});
+ const plan=swingFramePlan(order.source.items[0].draft),drawing=swingDimensionModel(order.source.items[0].draft);
+ assert.deepEqual(plan.errors,[]);
+ assert.deepEqual(drawing.leaves.map(({widthMm,heightMm})=>[widthMm,heightMm]),[[1665,1800],[1665,1800],[940,1800]]);
+ assert.deepEqual(plan.materials.map(({mm})=>mm),[26540,25880,4200]);
+ const requirement=orderDrawingRequirements(order,actor).rows[0];
+ assert.deepEqual(requirement.work.operations.map(({operation})=>operation),['fabrication','painting']);
+ assert.equal(requirement.status,'geometryApprovalPending');
+ assert.equal(requirement.drawingRevision,null);
+ const documents=orderDocumentDrafts(order,actor);
+ assert.equal(documents.canIssue,false);
+ assert.equal(documents.canReleaseProduction,false);
+ assert.equal(documents.documents[0].signedAt,null);
+ assert.equal(documents.documents[0].totalKop,null);
+
+ // A later configuration edit requires review of the handover plan.
+ const pickup=changeOrderFulfillmentPlan(order,{plan:{mode:'pickup',date:null,responsible:''},expectedRevision:order.revision,actor,now});
+ const changed=structuredClone(survey);
+ changed.configuration.basketDraft.items[0].draft.gateWidthMm=3500;
+ const revised=refreshOrderDraft(pickup,{lead,survey:changed,expectedRevision:pickup.revision,actor,now});
+ assert.equal(revised.configurationRevision,2);
+ assert.equal(orderDocumentDrafts(revised,actor).documents[0].fulfillment.status,'outdated');
+ assert.equal(revised.canReleaseProduction,false);
+});
