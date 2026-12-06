@@ -4837,12 +4837,14 @@ test('encrypted local backup restores only to a pristine database and excludes s
  await page.goto('/surveyor-app/index.html?ui=legacy');
  const result=await page.evaluate(async()=>{
   const {createLocalBackup,restoreLocalBackup}=await import('./v2-local-backup.js');
-  const names=['employees','clients','surveys','meta'],created=[];
+  const names=['employees','clients','surveys','meta'],dbName='kd-backup-shared-'+crypto.randomUUID();
   const open=(name,version=1)=>new Promise((resolve,reject)=>{
    const q=indexedDB.open(name,version);
-   q.onupgradeneeded=()=>{for(const store of names)q.result.createObjectStore(store,{keyPath:store==='meta'?'key':'id'})};
-   q.onsuccess=()=>{created.push({name,db:q.result});resolve(q.result)};
-   q.onerror=()=>reject(q.error);
+   q.onupgradeneeded=()=>{for(const store of names)if(!q.result.objectStoreNames.contains(store))q.result.createObjectStore(store,{keyPath:store==='meta'?'key':'id'})};
+   q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);
+  });
+  const remove=name=>new Promise((resolve,reject)=>{
+   const q=indexedDB.deleteDatabase(name);q.onsuccess=resolve;q.onerror=()=>reject(q.error);q.onblocked=()=>reject(Error('IndexedDB cleanup blocked'));
   });
   const put=(db,records)=>new Promise((resolve,reject)=>{
    const tx=db.transaction(names,'readwrite');
@@ -4852,42 +4854,42 @@ test('encrypted local backup restores only to a pristine database and excludes s
   const get=(db,store)=>new Promise((resolve,reject)=>{
    const q=db.transaction(store).objectStore(store).getAll();q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);
   });
-  const source=await open('kd-backup-source-'+crypto.randomUUID());
-  await put(source,{
+  let db=await open(dbName);
+  await put(db,{
    employees:[{id:'owner-1',name:'Synthetic owner',login:'owner',role:'owner',active:true,passwordSalt:'salt-secret',passwordHash:'hash-secret'},{id:'surveyor-1',name:'Synthetic surveyor',login:'surveyor',role:'surveyor',active:true,passwordSalt:'salt-2',passwordHash:'hash-2'}],
    clients:[{id:'client-1',name:'SYNTHETIC_CLIENT_NAME',phone:'+79000000001',address:'Synthetic address'}],
    surveys:[{id:'survey-1',createdBy:'owner-1',clientId:'client-1',configuration:{ownerCosts:{private:'SYNTHETIC_PRIVATE_COST'}},optionalUndefined:undefined,syncState:'pending'}],
    meta:[{key:'serverToken',value:'SYNTHETIC_SERVER_TOKEN'},{key:'serverUser',value:{id:'owner-1',name:'Synthetic owner'}},{key:'persistentSession',value:{id:'owner-1',signedInAt:1}},{key:'serverLastSync',value:'2026-12-06 00:00:00'},{key:'nextSurveyNumber',value:42},{key:'kd-v2-order-draft:order-1',value:{id:'order-1',status:'draft',optionalUndefined:undefined,items:[{id:'item-1',widthMm:3400}]}}]
   });
   const passphrase='Synthetic backup passphrase 2026';
-  const backup=await createLocalBackup(source,{id:'owner-1',role:'owner'},passphrase);
-  const encrypted= !backup.includes('SYNTHETIC_CLIENT_NAME')&&!backup.includes('SYNTHETIC_SERVER_TOKEN')&&!backup.includes('SYNTHETIC_PRIVATE_COST')&&!backup.includes('hash-secret');
-  const target=await open('kd-backup-target-'+crypto.randomUUID());
-  await put(target,{employees:[{id:'emp_owner',name:'Demo owner',login:'admin',role:'owner',active:true,previewOnly:true},{id:'emp_surveyor',name:'Demo surveyor',login:'zamer',role:'surveyor',active:true,previewOnly:true}],meta:[{key:'nextSurveyNumber',value:1}]});
-  const counts=await restoreLocalBackup(target,backup,passphrase);
-  const restored={employees:await get(target,'employees'),clients:await get(target,'clients'),surveys:await get(target,'surveys'),meta:await get(target,'meta')};
+  const backup=await createLocalBackup(db,{id:'owner-1',role:'owner'},passphrase);
+  const encrypted=!backup.includes('SYNTHETIC_CLIENT_NAME')&&!backup.includes('SYNTHETIC_SERVER_TOKEN')&&!backup.includes('SYNTHETIC_PRIVATE_COST')&&!backup.includes('hash-secret');
+  db.close();await remove(dbName);
+  db=await open(dbName);
+  await put(db,{employees:[{id:'emp_owner',name:'Demo owner',login:'admin',role:'owner',active:true,previewOnly:true},{id:'emp_surveyor',name:'Demo surveyor',login:'zamer',role:'surveyor',active:true,previewOnly:true}],meta:[{key:'nextSurveyNumber',value:1}]});
+  const counts=await restoreLocalBackup(db,backup,passphrase);
+  const restored={employees:await get(db,'employees'),clients:await get(db,'clients'),surveys:await get(db,'surveys'),meta:await get(db,'meta')};
   const metaKeys=restored.meta.map(x=>x.key).sort(),restoredOwnerRequired=restored.meta.find(x=>x.key==='restoreOwnerRequired')?.value;
-  const wrongDb=await open('kd-backup-wrong-'+crypto.randomUUID());
-  let wrong=false;try{await restoreLocalBackup(wrongDb,backup,'Wrong passphrase 2026')}catch{wrong=true}
-  const wrongUnchanged=(await get(wrongDb,'clients')).length===0;
+  const restoredOrderDraft=restored.meta.find(x=>x.key==='kd-v2-order-draft:order-1')?.value;
+  db.close();await remove(dbName);
+  db=await open(dbName);
+  let wrong=false;try{await restoreLocalBackup(db,backup,'Wrong passphrase 2026')}catch{wrong=true}
+  const wrongUnchanged=(await get(db,'clients')).length===0;db.close();await remove(dbName);
+  db=await open(dbName);
   const damaged=JSON.parse(backup),raw=atob(damaged.ciphertext),bytes=Uint8Array.from(raw,x=>x.charCodeAt(0));bytes[0]^=1;damaged.ciphertext=btoa(String.fromCharCode(...bytes));
-  const damagedDb=await open('kd-backup-damaged-'+crypto.randomUUID());
-  let damagedDenied=false;try{await restoreLocalBackup(damagedDb,JSON.stringify(damaged),passphrase)}catch{damagedDenied=true}
-  const wrongVersionDb=await open('kd-backup-version-'+crypto.randomUUID(),2);
-  let versionDenied=false;try{await restoreLocalBackup(wrongVersionDb,backup,passphrase)}catch{versionDenied=true}
-  const occupied=await open('kd-backup-occupied-'+crypto.randomUUID());
-  await put(occupied,{employees:[{id:'owner-existing',role:'owner',active:true,login:'existing'}],clients:[{id:'keep-client',name:'KEEP'}],meta:[{key:'nextSurveyNumber',value:2}]});
-  let overwriteDenied=false;try{await restoreLocalBackup(occupied,backup,passphrase)}catch{overwriteDenied=true}
-  const kept=await get(occupied,'clients');
-  const out={
-   encrypted,counts,employees:restored.employees.map(x=>x.id).sort(),clientName:restored.clients[0]?.name,
-   survey:restored.surveys[0],metaKeys,restoredOwnerRequired,restoredOrderDraft:restored.meta.find(x=>x.key==='kd-v2-order-draft:order-1')?.value,serverLastSync:restored.meta.find(x=>x.key==='serverLastSync')?.value,
-   wrong,wrongUnchanged,damagedDenied,damagedUnchanged:(await get(damagedDb,'clients')).length===0,
-   versionDenied,versionUnchanged:(await get(wrongVersionDb,'clients')).length===0,
-   overwriteDenied,kept:kept.map(x=>x.id)
-  };
-  for(const item of created){item.db.close();await new Promise(resolve=>{const q=indexedDB.deleteDatabase(item.name);q.onsuccess=q.onerror=q.onblocked=resolve})}
-  return out;
+  let damagedDenied=false;try{await restoreLocalBackup(db,JSON.stringify(damaged),passphrase)}catch{damagedDenied=true}
+  const damagedUnchanged=(await get(db,'clients')).length===0;db.close();await remove(dbName);
+  db=await open(dbName);
+  await put(db,{employees:[{id:'owner-existing',role:'owner',active:true,login:'existing'}],clients:[{id:'keep-client',name:'KEEP'}],meta:[{key:'nextSurveyNumber',value:2}]});
+  let overwriteDenied=false;try{await restoreLocalBackup(db,backup,passphrase)}catch{overwriteDenied=true}
+  const kept=(await get(db,'clients')).map(x=>x.id);db.close();await remove(dbName);
+  const versionName=dbName+'-version',versionDb=await open(versionName,2);
+  let versionDenied=false;try{await restoreLocalBackup(versionDb,backup,passphrase)}catch{versionDenied=true}
+  const versionUnchanged=(await get(versionDb,'clients')).length===0;versionDb.close();await remove(versionName);
+  const otherName=dbName+'-other',otherDb=await open(otherName);
+  let otherDatabaseDenied=false;try{await restoreLocalBackup(otherDb,backup,passphrase)}catch{otherDatabaseDenied=true}
+  const otherDatabaseUnchanged=(await get(otherDb,'clients')).length===0;otherDb.close();await remove(otherName);
+  return {encrypted,counts,employees:restored.employees.map(x=>x.id).sort(),clientName:restored.clients[0]?.name,survey:restored.surveys[0],metaKeys,restoredOwnerRequired,restoredOrderDraft,serverLastSync:restored.meta.find(x=>x.key==='serverLastSync')?.value,wrong,wrongUnchanged,damagedDenied,damagedUnchanged,overwriteDenied,kept,versionDenied,versionUnchanged,otherDatabaseDenied,otherDatabaseUnchanged};
  });
  expect(result.encrypted).toBe(true);
  expect(result.counts).toEqual({employees:2,clients:1,surveys:1,meta:4});
@@ -4895,14 +4897,15 @@ test('encrypted local backup restores only to a pristine database and excludes s
  expect(result.clientName).toBe('SYNTHETIC_CLIENT_NAME');
  expect(result.survey.configuration.ownerCosts.private).toBe('SYNTHETIC_PRIVATE_COST');
  expect(result.metaKeys).toEqual(['kd-v2-order-draft:order-1','nextSurveyNumber','restoreOwnerRequired','serverLastSync']);
+ expect(result.restoredOwnerRequired).toBe(true);
  expect(result.restoredOrderDraft.id).toBe('order-1');
  expect(result.restoredOrderDraft.items[0].widthMm).toBe(3400);
  expect(result.restoredOrderDraft.optionalUndefined).toBeUndefined();
- expect(result.restoredOwnerRequired).toBe(true);
  expect(result.serverLastSync).toBe('2026-12-06 00:00:00');
- expect(result.wrong&&result.wrongUnchanged&&result.damagedDenied&&result.damagedUnchanged&&result.versionDenied&&result.versionUnchanged).toBe(true);
+ expect(result.wrong&&result.wrongUnchanged&&result.damagedDenied&&result.damagedUnchanged).toBe(true);
  expect(result.overwriteDenied).toBe(true);
  expect(result.kept).toEqual(['keep-client']);
+ expect(result.versionDenied&&result.versionUnchanged&&result.otherDatabaseDenied&&result.otherDatabaseUnchanged).toBe(true);
 });
 
 test('owner can download encrypted backup while surveyor cannot access full export',async({page})=>{

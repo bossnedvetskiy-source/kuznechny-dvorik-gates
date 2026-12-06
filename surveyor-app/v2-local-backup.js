@@ -1,4 +1,3 @@
-const DB_NAME='kd-surveyor-stage1';
 const STORE_NAMES=['employees','clients','surveys','meta'];
 const SECRET_META_KEYS=new Set(['serverToken','serverUser','persistentSession']);
 const FORMAT='kd-surveyor-local-backup';
@@ -51,8 +50,8 @@ function readSnapshot(db){
   tx.onerror=()=>{problem=problem||tx.error};
  });
 }
-function validatePayload(payload,databaseVersion){
- if(!Number.isSafeInteger(databaseVersion)||databaseVersion<1||!exact(payload,['format','version','database','databaseVersion','exportedAt','stores'])||payload.format!==FORMAT||payload.version!==1||payload.database!==DB_NAME||payload.databaseVersion!==databaseVersion||
+function validatePayload(payload,databaseName,databaseVersion){
+ if(typeof databaseName!=='string'||!databaseName||!Number.isSafeInteger(databaseVersion)||databaseVersion<1||!exact(payload,['format','version','database','databaseVersion','exportedAt','stores'])||payload.format!==FORMAT||payload.version!==1||payload.database!==databaseName||payload.databaseVersion!==databaseVersion||
     typeof payload.exportedAt!=='string'||!Number.isFinite(Date.parse(payload.exportedAt))||new Date(payload.exportedAt).toISOString()!==payload.exportedAt||
     !exact(payload.stores,STORE_NAMES))throw Error('Некорректная структура резервной копии');
  const stores=payload.stores;
@@ -122,7 +121,7 @@ async function derive(passphrase,salt){
  finally{raw.fill(0);passphrase=''}
  return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:ITERATIONS},material,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
 }
-function backupAad(){return encoder.encode(FORMAT+'|1|'+DB_NAME)}
+function backupAad(databaseName){return encoder.encode(FORMAT+'|1|'+databaseName)}
 export async function createLocalBackup(db,actor,passphrase){
  if(actor?.role!=='owner'||!(typeof actor.id==='string'&&actor.id.length>0||Number.isSafeInteger(actor.id)))throw Error('Создать полную резервную копию может только собственник');
  const snapshot=await readSnapshot(db);
@@ -133,14 +132,14 @@ export async function createLocalBackup(db,actor,passphrase){
   surveys:snapshot.surveys,
   meta:snapshot.meta.filter(row=>!SECRET_META_KEYS.has(row.key))
  };
- const payload={format:FORMAT,version:1,database:DB_NAME,databaseVersion:db.version,exportedAt:new Date().toISOString(),stores};
- validatePayload(payload,db.version);
+ const payload={format:FORMAT,version:1,database:db.name,databaseVersion:db.version,exportedAt:new Date().toISOString(),stores};
+ validatePayload(payload,db.name,db.version);
  const plaintext=encoder.encode(JSON.stringify(payload));
  if(plaintext.length>MAX_PLAINTEXT_BYTES){plaintext.fill(0);throw Error('Резервная копия слишком велика для безопасного экспорта')}
  const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
  try{
   const key=await derive(passphrase,salt);
-  const ciphertext=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:backupAad()},key,plaintext));
+  const ciphertext=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:backupAad(db.name)},key,plaintext));
   if(ciphertext.length>MAX_CIPHER_BYTES)throw Error('Резервная копия превышает допустимый размер');
   return JSON.stringify({format:FORMAT,version:1,kdf:'PBKDF2-SHA-256',iterations:ITERATIONS,cipher:'AES-256-GCM',salt:toBase64(salt),iv:toBase64(iv),ciphertext:toBase64(ciphertext)});
  }finally{plaintext.fill(0)}
@@ -155,9 +154,9 @@ export async function restoreLocalBackup(db,raw,passphrase){
   const salt=fromBase64(envelope.salt,{length:16,max:16}),iv=fromBase64(envelope.iv,{length:12,max:12}),ciphertext=fromBase64(envelope.ciphertext,{max:MAX_CIPHER_BYTES});
   if(ciphertext.length<16)throw Error('Short encrypted backup');
   const key=await derive(passphrase,salt);
-  plaintext=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv,additionalData:backupAad()},key,ciphertext));
+  plaintext=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv,additionalData:backupAad(db.name)},key,ciphertext));
   if(plaintext.length>MAX_PLAINTEXT_BYTES)throw Error('Backup payload too large');
-  stores=validatePayload(JSON.parse(decoder.decode(plaintext)),db.version);
+  stores=validatePayload(JSON.parse(decoder.decode(plaintext)),db.name,db.version);
  }catch{
   throw Error('Не удалось открыть резервную копию. Проверьте файл и фразу восстановления');
  }finally{plaintext?.fill(0)}
