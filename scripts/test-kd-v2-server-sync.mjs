@@ -759,7 +759,7 @@ HTML;
  await writeFile(backupFile,backup,{mode:0o600,flag:'wx'});
  const savedBackup=await readFile(backupFile);
  const backupHash=sha256(canonicalDump(savedBackup,sourceName));
- eq(backupHash,sha256(backup),'backup file SHA256 matches source');
+ eq(sha256(savedBackup),sha256(backup),'backup file SHA256 matches source bytes');
  // Fail on a preexisting destination. No DROP, no restore over source.
  rootQuery("CREATE DATABASE kd_ci_restored CHARACTER SET utf8mb4; CREATE USER 'kd_ci_restore_only'@'%' IDENTIFIED BY 'kd-ci-restore-disposable-only'; GRANT ALL PRIVILEGES ON kd_ci_restored.* TO 'kd_ci_restore_only'@'%'");
  mysqlFixture(restoreUser,restorePassword,'mysql',[restoreName],savedBackup);
