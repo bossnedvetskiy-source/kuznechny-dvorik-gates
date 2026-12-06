@@ -2772,6 +2772,13 @@ test('production drawing requirements follow saved article and geometry sources 
   const survey={id:'s1',createdBy:'a',clientId:'c1',status:'draft',updatedAt:now,configuration:{basketDraft:{version:1,items,sitePlacements:[]}}};
   const order=createOrderDraft({lead,survey,actor,now});
   const before=JSON.stringify(order),p=orderDrawingRequirements(order,actor);
+  const {basketMaterialQuantities,preliminarySheetProcurement}=await import('./v2-material-quantities.js');
+  const direct=basketMaterialQuantities(order.source.items),sheetDirect=preliminarySheetProcurement(order.source.items);
+  const consistent=p.rows.every(r=>JSON.stringify(r.materials.rows)===JSON.stringify(direct.lines.find(x=>x.id===r.itemId).rows)&&JSON.stringify(r.materials.sheets)===JSON.stringify(sheetDirect.rows.filter(x=>x.itemId===r.itemId)));
+  const pilot={...structuredClone(order),source:{...order.source,items:[{id:'pilot',kind:'frames',draft:{gapMode:'serialConstructionV2',profile:'40x25x2',purpose:'sheet',product:'set',gateWidthMm:3400,gateHeightMm:1800,wicketWidthMm:1000,wicketHeightMm:1800,paint:true,hinges:true,bolts:true,lock:false,includeReceivers:true,includeRearClosure:true,fill:'none'}}]}};
+  const g01=orderDrawingRequirements(pilot,actor).rows[0];
+  const resized=structuredClone(pilot);resized.configurationRevision=2;resized.source.items[0].draft.gateWidthMm=3800;
+  const g01next=orderDrawingRequirements(resized,actor).rows[0];
   const updated=structuredClone(order);updated.configurationRevision=2;updated.source.items[0].draft.article='Арт.18';
   const next=orderDrawingRequirements(updated,actor);
   let rejected=0;
@@ -2782,7 +2789,7 @@ test('production drawing requirements follow saved article and geometry sources 
   ])try{f()}catch{rejected++}
   const dialog=document.createElement('dialog');document.body.append(dialog);dialog.showModal();
   mountProductionBoard(dialog,{store:{load:async()=>null},orderStore:{list:async()=>[order]},actor,openOrder:()=>{}});
-  return {p,next,rejected,unchanged:before===JSON.stringify(order)};
+  return {p,next,rejected,consistent,g01,g01next,unchanged:before===JSON.stringify(order)};
  });
  expect(result).toMatchObject({rejected:3,unchanged:true,p:{configurationRevision:1,canReleaseProduction:false},next:{configurationRevision:2,canReleaseProduction:false}});
  expect(result.p.rows.map(x=>[x.itemId,x.category,x.source,x.status])).toEqual([
@@ -2792,6 +2799,14 @@ test('production drawing requirements follow saved article and geometry sources 
   ['roof','canopy','generated2D','geometryApprovalPending'],['prof','profileFence','unconfirmed','sourcePolicyPending']
  ]);
  expect(result.p.rows[1]).toMatchObject({article:'Арт.6',variant:'wicket'});
+ expect(result.consistent).toBe(true);
+ expect(result.g01.materials).toMatchObject({configurationRevision:1,itemId:'pilot',complete:false,canPurchase:false,sheets:[]});
+ expect(result.g01.materials.rows.filter(r=>r.unit==='м').map(r=>[r.used,r.buy,r.referenceOnly])).toEqual([[26.54,null,true],[25.88,null,true],[4.2,null,true]]);
+ expect(result.g01.materials.rows.find(r=>r.key==='hinges')).toMatchObject({used:6,buy:6});
+ expect(result.g01.work.operations.map(o=>o.operation)).toEqual(['fabrication','painting']);
+ expect(result.g01next.materials.configurationRevision).toBe(2);
+ expect(result.g01next.materials.rows[0].used).not.toBe(result.g01.materials.rows[0].used);
+ expect(result.g01.canReleaseProduction).toBe(false);
  expect(result.next.rows[0].article).toBe('Арт.18');expect(result.p.rows[0].article).toBe('Арт.6');
  expect(result.p.rows.every(x=>x.drawingId===null&&x.drawingRevision===null&&x.canReleaseProduction===false)).toBe(true);
  const queue=page.locator('[data-production-blocked-orders]');await queue.locator(':scope > summary').click();
@@ -2799,6 +2814,10 @@ test('production drawing requirements follow saved article and geometry sources 
  await expect(check.locator('[data-production-drawing-item]')).toHaveCount(8);
  await expect(check.locator('[data-production-drawing-item="f"]')).toContainText('Чертёж из базы по артикулу');
  await expect(check.locator('[data-production-drawing-item="plain"]')).toContainText('2D из расчётного ядра');
+ const materials=check.locator('[data-production-materials="plain"]');await materials.locator(':scope > summary').click();
+ await expect(materials.locator('[data-production-material-row]').first()).toBeVisible();
+ await expect(materials).toContainText('Закупка:');
+ await expect(check.locator('[data-production-materials="g"]')).toContainText('Нет утверждённой спецификации артикула');
  await expect(check).toContainText('Выпуск ТЗ заблокирован');await expect(check.locator('img, a, button')).toHaveCount(0);
 });
 

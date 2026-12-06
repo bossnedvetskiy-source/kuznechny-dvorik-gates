@@ -2,6 +2,7 @@ import {readBasket,basketLine} from './v2-basket.js';
 import {normalizeSitePlacements} from './v2-site-geometry.js';
 import {normalizeSalesDraft} from './v2-sales-draft.js';
 import {prepareProposal} from './v2-proposal-preparation.js';
+import {basketMaterialQuantities,preliminarySheetProcurement} from './v2-material-quantities.js';
 // First pass: internal DEV order draft, not an accepted contract or production release.
 export const ORDER_DRAFT_VERSION=1;
 const validId=v=>typeof v==='string'&&/^[a-zA-Z0-9:_-]{1,160}$/.test(v);
@@ -139,6 +140,8 @@ export function orderDrawingRequirements(order,actor){
  if(actor?.role!=='owner'||!validId(actor.id)||order?.version!==1||!validId(order.id)||!Number.isSafeInteger(order.configurationRevision)||order.configurationRevision<1||order.contractStatus!=='draft'||order.productionStatus!=='blocked'||order.canReleaseProduction!==false||order.canIssueContract!==false)throw Error('Проверка чертежей недоступна');
  const raw=order.source?.items,items=readBasket(raw);
  if(!Array.isArray(raw)||!items.length||items.length!==raw.length)throw Error('Проверьте сохранённую комплектацию');
+ const quantities=basketMaterialQuantities(items),sheets=preliminarySheetProcurement(items);
+ const byId=new Map(quantities.lines.map(line=>[line.id,line]));
  const rows=items.map(({id,kind,draft:d})=>{
   const summary=basketLine(kind,d).summary;
   let source='unconfirmed',category=kind,article=null,variant=null,status='sourcePolicyPending';
@@ -155,7 +158,10 @@ export function orderDrawingRequirements(order,actor){
   // Structured identity avoids concatenation collisions and binds the prospective
   // task to exactly one order configuration. Not an issued task or payroll key.
   for(const op of work.operations){op.operationRef={orderId:order.id,configurationRevision:order.configurationRevision,itemId:id,operation:op.operation};op.costGroup=op.operation==='installation'?'installation':'wages';}
-  return {itemId:id,category,article,variant,summary,source,status,drawingId:null,drawingRevision:null,work,canReleaseProduction:false};
+  const material=byId.get(id);
+  if(!material||material.kind!==kind)throw Error('Ведомость не соответствует позиции заказа');
+  const materials={configurationRevision:order.configurationRevision,itemId:id,status:'preliminary',rows:material.rows,missing:material.missing,sheets:sheets.rows.filter(r=>r.itemId===id),complete:false,canPurchase:false};
+  return {itemId:id,category,article,variant,summary,source,status,drawingId:null,drawingRevision:null,work,materials,canReleaseProduction:false};
  });
  return {version:1,orderId:order.id,configurationRevision:order.configurationRevision,rows,canReleaseProduction:false};
 }

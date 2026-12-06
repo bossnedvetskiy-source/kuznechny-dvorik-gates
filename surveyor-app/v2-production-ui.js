@@ -116,6 +116,13 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
      for(const op of line.work.operations){const row=add(work,'p',workLabels[op.operation]+(op.operation==='installation'&&installationScope[op.scope]?' ('+installationScope[op.scope]+')':'')+' · '+op.eligibleRoles.map(r=>qualifications[r]).join(' / '));row.dataset.productionWorkOperation=op.operation;}
      if(line.work.needsReview.length)add(work,'small','Уточнить: '+line.work.needsReview.map(k=>workLabels[k]).join(', ')).dataset.productionWorkReview='';
      add(work,'small','Без назначения и начисления. Порядок операций требует подтверждения.');
+     const material=add(item,'details');material.dataset.productionMaterials=line.itemId;
+     add(material,'summary','Материалы · предварительно');
+     const fmt=(n,unit)=>n===null?'Не определено':new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3}).format(n)+' '+unit;
+     for(const r of line.materials.rows){const m=add(material,'div');m.dataset.productionMaterialRow=r.key;add(m,'b',r.label);add(m,'p',(r.referenceOnly?'Справочный / номинальный расход: ':'Чистый расход: ')+fmt(r.used,r.unit));add(m,'p','Закупка: '+fmt(r.buy,r.unit));}
+     for(const r of line.materials.sheets){const m=add(material,'div');m.dataset.productionSheetRow=r.lineKey;add(m,'b',r.material==='profileSheet'?'Профнастил':r.material==='polycarbonate'?'Поликарбонат':'Заполнение');add(m,'p','Цвет: '+(r.color??'не определён')+' · длина: '+fmt(r.lengthMm===null?null:r.lengthMm/1000,'м')+' · количество: '+fmt(r.quantity,'шт.'));}
+     for(const reason of line.materials.missing)add(material,'p',reason);
+     add(material,'small','Не складской остаток и не заказ поставщику. Закупочные листы не суммировать повторно с общей ведомостью.');
     }
     add(content,'p','Выпуск ТЗ заблокирован. Фото и габаритные эскизы не заменяют чертёж.').className='kd-v2-note';
    }catch{add(content,'p','Не удалось проверить сохранённую комплектацию. Выпуск ТЗ заблокирован.')}
