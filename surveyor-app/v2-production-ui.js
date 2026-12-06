@@ -100,8 +100,15 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
    if(!check.open)return;
    content.replaceChildren();
    try{
-    const p=orderDrawingRequirements(savedOrders.get(row.orderId),actor);
+    const order=savedOrders.get(row.orderId),p=orderDrawingRequirements(order,actor);
     add(content,'small','Сохранённая комплектация · версия '+p.configurationRevision+'. Не производственное ТЗ.');
+    const source=add(content,'p','Проверяем исходный замер…');source.dataset.productionSourceStatus='';source.setAttribute('role','status');
+    const messages={current:'На момент проверки замер соответствует комплектации.',sourceChanged:'Исходный замер изменён. Ниже предыдущая версия. Обновите комплектацию в заказе.',orderChanged:'Заказ изменён. Ниже предыдущая версия. Откройте заказ заново.'};
+    const unavailable='Актуальность замера не подтверждена. Ниже сохранённая версия.';
+    if(typeof orderStore.sourceStatus==='function')Promise.resolve().then(()=>orderStore.sourceStatus(order.id,order.revision)).then(value=>{
+     if(source.isConnected&&check.open&&role==='owner')source.textContent=messages[value]??unavailable;
+    }).catch(()=>{if(source.isConnected&&check.open&&role==='owner')source.textContent=unavailable});
+    else source.textContent=unavailable;
     const labels={articleDrawing:'Чертёж из базы по артикулу',generated2D:'2D из расчётного ядра',unconfirmed:'Источник ещё не согласован'};
     const states={drawingMissing:'Утверждённый чертёж не подключён',articleMissing:'Укажите артикул в заказе',geometryApprovalPending:'Требуется проверенный производственный 2D-макет',sourcePolicyPending:'Требуется согласовать источник чертежа'};
     const workLabels={fabrication:'Изготовление',painting:'Покраска',sheathing:'Зашивка',installation:'Монтаж',automation:'Автоматика',roofing:'Кровля'};

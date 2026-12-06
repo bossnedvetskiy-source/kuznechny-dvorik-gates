@@ -2788,7 +2788,13 @@ test('production drawing requirements follow saved article and geometry sources 
    ()=>orderDrawingRequirements({...order,source:{items:[...order.source.items,order.source.items[0]]}},actor)
   ])try{f()}catch{rejected++}
   const dialog=document.createElement('dialog');document.body.append(dialog);dialog.showModal();
-  mountProductionBoard(dialog,{store:{load:async()=>null},orderStore:{list:async()=>[order]},actor,openOrder:()=>{}});
+  let sourceState='sourceChanged';
+  mountProductionBoard(dialog,{store:{load:async()=>null},orderStore:{list:async()=>[order],sourceStatus:async(id,revision)=>{
+   if(id!==order.id||revision!==order.revision)throw Error('wrong source identity');
+   if(sourceState==='unavailable')throw Error('source unavailable');
+   return sourceState;
+  }},actor,openOrder:()=>{}});
+  window.__productionSourceState=value=>{sourceState=value};
   return {p,next,rejected,consistent,g01,g01next,unchanged:before===JSON.stringify(order)};
  });
  expect(result).toMatchObject({rejected:3,unchanged:true,p:{configurationRevision:1,canReleaseProduction:false},next:{configurationRevision:2,canReleaseProduction:false}});
@@ -2818,6 +2824,14 @@ test('production drawing requirements follow saved article and geometry sources 
  await expect(materials.locator('[data-production-material-row]').first()).toBeVisible();
  await expect(materials).toContainText('Закупка:');
  await expect(check.locator('[data-production-materials="g"]')).toContainText('Нет утверждённой спецификации артикула');
+ const source=check.locator('[data-production-source-status]');
+ await expect(source).toContainText('Исходный замер изменён');
+ for(const [state,message] of [['orderChanged','Заказ изменён'],['unavailable','Актуальность замера не подтверждена'],['current','замер соответствует комплектации']]){
+  await check.locator(':scope > summary').click();
+  await page.evaluate(value=>window.__productionSourceState(value),state);
+  await check.locator(':scope > summary').click();
+  await expect(source).toContainText(message);
+ }
  await expect(check).toContainText('Выпуск ТЗ заблокирован');await expect(check.locator('img, a, button')).toHaveCount(0);
 });
 

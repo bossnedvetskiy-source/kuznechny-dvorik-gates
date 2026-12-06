@@ -492,7 +492,9 @@ test('full-height V2 editor projection is opt-in and old saved drafts retain ide
 });
 
 test('G-01 training order shares the editor geometry and keeps documents and operations preliminary',async()=>{
- const {createOrderDraft,orderDocumentDrafts,orderDrawingRequirements,changeOrderFulfillmentPlan,refreshOrderDraft}=await import('../surveyor-app/v2-order-draft.js');
+ const {createOrderDraft,orderDocumentDrafts,orderDrawingRequirements,changeOrderFulfillmentPlan,refreshOrderDraft,changeOrderPaymentPlan,draftFulfillmentQueue}=await import('../surveyor-app/v2-order-draft.js');
+ const {preliminaryOrderDemand}=await import('../surveyor-app/v2-stock-training.js');
+ const {draftFinanceQueue}=await import('../surveyor-app/v2-finance-training.js');
  const actor={id:'training-owner',role:'owner'},now='2026-12-06T10:00:00.000Z';
  const draft=normalizeBasketDraft('frames',{product:'set',gateWidthMm:3400,gateHeightMm:1800,wicketWidthMm:1000,wicketHeightMm:1800,gapMode:'serialConstructionV2',profile:'40x25x2',purpose:'sheet',includeReceivers:true,hinges:true,bolts:true,paint:true,fill:'none',installation:'none'});
  const lead={id:'training-g01-01',revision:1,createdBy:actor.id,clientId:'',surveyId:'training-survey',stage:'measurement',source:'',description:'Учебный каркас G-01',nextContactDate:null,nextAction:'',lostReason:'',createdAt:now,updatedAt:now};
@@ -506,6 +508,12 @@ test('G-01 training order shares the editor geometry and keeps documents and ope
  assert.deepEqual(requirement.work.operations.map(({operation})=>operation),['fabrication','painting']);
  assert.equal(requirement.status,'geometryApprovalPending');
  assert.equal(requirement.drawingRevision,null);
+ const demand=preliminaryOrderDemand([order],actor)[0];
+ assert.equal(demand.orderId,order.id);
+ assert.equal(demand.configurationRevision,order.configurationRevision);
+ assert.deepEqual(demand.lines[0].rows.map(({rowKey,used,buy})=>[rowKey,used,buy]),requirement.materials.rows.filter(r=>!r.referenceOnly).map(r=>[r.key,r.used,r.buy]));
+ assert.ok(requirement.materials.rows.filter(r=>r.unit==='м').every(r=>r.referenceOnly&&r.buy===null));
+ assert.equal(demand.canReserve,false);assert.equal(demand.canPurchase,false);assert.equal(demand.canIssue,false);
  const documents=orderDocumentDrafts(order,actor);
  assert.equal(documents.canIssue,false);
  assert.equal(documents.canReleaseProduction,false);
@@ -513,11 +521,22 @@ test('G-01 training order shares the editor geometry and keeps documents and ope
  assert.equal(documents.documents[0].totalKop,null);
 
  // A later configuration edit requires review of the handover plan.
- const pickup=changeOrderFulfillmentPlan(order,{plan:{mode:'pickup',date:null,responsible:''},expectedRevision:order.revision,actor,now});
+ const planned=changeOrderPaymentPlan(order,{rows:[{id:'advance',label:'Аванс',dueDate:'2026-12-10',amountKop:10000}],expectedRevision:order.revision,actor,now});
+ const pickup=changeOrderFulfillmentPlan(planned,{plan:{mode:'pickup',date:null,responsible:''},expectedRevision:planned.revision,actor,now});
+ const finance=draftFinanceQueue([pickup],actor,'2026-12-06')[0];
+ assert.equal(finance.knownPlanSubtotalKop,10000);
+ assert.equal(finance.actualPaidKop,null);assert.equal(finance.profitKop,null);assert.equal(finance.canPostPayment,false);
+ assert.equal(draftFulfillmentQueue([pickup],actor)[0].installationAvailable,false);
  const changed=structuredClone(survey);
  changed.configuration.basketDraft.items[0].draft.gateWidthMm=3500;
  const revised=refreshOrderDraft(pickup,{lead,survey:changed,expectedRevision:pickup.revision,actor,now});
  assert.equal(revised.configurationRevision,2);
  assert.equal(orderDocumentDrafts(revised,actor).documents[0].fulfillment.status,'outdated');
+ const revisedMaterials=orderDrawingRequirements(revised,actor).rows[0].materials;
+ assert.equal(revisedMaterials.configurationRevision,2);
+ assert.notEqual(revisedMaterials.rows[0].used,requirement.materials.rows[0].used);
+ assert.equal(preliminaryOrderDemand([revised],actor)[0].configurationRevision,2);
+ assert.deepEqual(draftFinanceQueue([revised],actor,'2026-12-06')[0].plannedPayments,[]);
+ assert.equal(draftFulfillmentQueue([revised],actor)[0].status,'outdated');
  assert.equal(revised.canReleaseProduction,false);
 });
