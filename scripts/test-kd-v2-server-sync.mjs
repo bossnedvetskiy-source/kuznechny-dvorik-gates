@@ -577,8 +577,20 @@ HTML;
   await expect(task).toHaveCount(0);
   await ctx.close();
 
-  const done=await action(owner,fab.id,3,'accept','release-accept');
-  eq(done.task.accrual.amountKop,23400,'approved release snapshot survives to accrual');
+  const ownerPage=await encryptedBrowser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  await ownerPage.goto(workspaceRoute);
+  const ownerForm=ownerPage.getByRole('form',{name:'Войти онлайн',exact:true});
+  await login(ownerForm,'owner');
+  await ownerForm.getByLabel(phraseLabel).fill(passphrase);
+  await ownerForm.getByRole('button',{name:'Войти онлайн',exact:true}).click();
+  const acceptFromBoard=async id=>{
+   const card=ownerPage.locator('[data-personal-task="'+id+'"]');
+   await card.locator('[data-owner-action="accept"]').click();
+   await expect(card).toHaveCount(0);
+  };
+  await acceptFromBoard(fab.id);
+  const done=(await tasks(owner)).tasks.find(x=>x.id===fab.id);
+  eq(done.accrual.amountKop,23400,'approved release snapshot survives owner acceptance in the workspace');
   // Another device starts the authorized painting job while the first is
   // offline. Reconcile only the unsent action, keeping the server revision.
   const paint=issuedRows.find(x=>x.operation==='painting');
@@ -608,7 +620,23 @@ HTML;
   await expect(paintTask.locator('[data-personal-action="complete"]')).toBeEnabled();
   const paintingAfterConflict=(await tasks(painterToken)).tasks.find(x=>x.id===paint.id);
   eq([paintingAfterConflict.status,paintingAfterConflict.revision,paintingAfterConflict.accrual],['working',2,null],'conflict resolution keeps server revision and accrual');
+  await paintTask.locator('[data-personal-action="complete"]').click();
+  await expect(paintTask).toContainText('На приёмке');
+  await expect(paintTask).not.toContainText('не подтверждено');
+  await expect(painterPage.locator('[data-personal-confirmed-accrual="'+paint.id+'"]')).toHaveCount(0);
+  await ownerPage.getByRole('button',{name:'Обновить',exact:true}).click();
+  await acceptFromBoard(paint.id);
+  const painted=(await tasks(painterToken)).tasks.find(x=>x.id===paint.id);
+  eq([painted.status,painted.revision,painted.accrual],['accepted',4,{
+   costGroup:'wages',amountKop:null,tariffRevision:null,status:'awaitingRate'
+  }],'both pilot operations accepted with missing painting rate preserved');
+  await painterPage.getByRole('button',{name:'Обновить',exact:true}).click();
+  await expect(paintTask).toHaveCount(0);
+  await painterPage.getByText(/^Мои начисления · /).click();
+  await expect(painterPage.locator('[data-personal-confirmed-accrual="'+paint.id+'"]')).toHaveText('Ожидает расценки');
+  await expect(painterPage.locator('[data-personal-confirmed-accrual="'+fab.id+'"]')).toHaveCount(0);
   await painterContext.close();
+  await ownerPage.close();
  }finally{await encryptedBrowser.close()}
  eq((await release(owner,'approved-order')).taskIds,issued.taskIds,'release retry after acceptance keeps same tasks');
  eq((await tasks(owner)).tasks.filter(x=>x.orderId==='approved-order').length,2,'no duplicate tasks');
