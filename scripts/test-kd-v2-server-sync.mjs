@@ -772,7 +772,13 @@ HTML;
   for(let i=0;i<Math.max(before.length,after.length)&&diff.length<8;i++){
    if(before[i]===after[i])continue;
    const table=/INSERT INTO `([^`]+)`/.exec(before[i]??'')?.[1]??/INSERT INTO `([^`]+)`/.exec(after[i]??'')?.[1];
-   diff.push(table?'Data rows differ in table '+table:'Non-row dump metadata differs at line '+(i+1));
+   const safeLine=line=>{
+    if(!line)return '<blank>';
+    const row=/INSERT INTO `([^`]+)`/.exec(line);
+    if(row)return 'INSERT row in '+row[1];
+    return line.slice(0,180);
+   };
+   diff.push(table?'Data rows differ in table '+table:'Line '+(i+1)+' source=['+safeLine(before[i])+'] restored=['+safeLine(after[i])+']');
   }
   console.error('Synthetic restore comparison diagnostics:',diff.join('; ')||'different dump bytes');
  }
