@@ -156,10 +156,10 @@ test('current serial topology: optional rear supply and no internal louver membe
  for(const [purpose,profile] of [['sheet','40x25x2'],['single','40x25x2'],['sheet','60x40x2'],['single','60x40x2'],['chess','60x40x2'],['louver','60x40x2']]){
   const base={...standard,purpose,profile};
   const a=serialSwingNominalGeometry(base);
-  assert.equal(a.rear.includeRearClosure,true);assert.equal(a.rear.bolts,true);assert.equal(a.rear.closureNominalMm,4200);assert.equal(a.rear.pinCount,null);
+  assert.equal(a.rear.includeRearClosure,true);assert.equal(a.rear.bolts,true);assert.equal(a.rear.closureNominalMm,4040);assert.equal(a.rear.pinCount,null);
   for(const includeRearClosure of [false,true])for(const bolts of [false,true]){
    const b=serialSwingNominalGeometry({...base,includeRearClosure,bolts});
-   assert.equal(b.rear.includeRearClosure,includeRearClosure);assert.equal(b.rear.bolts,bolts);assert.equal(b.rear.closureNominalMm,includeRearClosure?4200:0);
+   assert.equal(b.rear.includeRearClosure,includeRearClosure);assert.equal(b.rear.bolts,bolts);assert.equal(b.rear.closureNominalMm,includeRearClosure?4040:0);
    assert.deepEqual(b.leaves,a.leaves);assert.equal(b.outerNominalMm,a.outerNominalMm);assert.equal(b.canQuote,false);
   }
   assert.throws(()=>serialSwingNominalGeometry({...base,bolts:'false'}));
@@ -181,7 +181,7 @@ test('universal 40x20 frame: gate and wicket, no receivers, nominal bracing only
  assert.equal(a.outerNominalMm,19540);
  near(a.bracingNominalMm,2*(1610+Math.hypot(1610,1720))+910+Math.hypot(910,1720));
  near(a.mainNominalMm,a.outerNominalMm+a.bracingNominalMm);
- assert.equal(a.rear.closureNominalMm,4200);assert.equal(a.canQuote,false);assert.equal(a.canReleaseProduction,false);
+ assert.equal(a.rear.closureNominalMm,4040);assert.equal(a.canQuote,false);assert.equal(a.canReleaseProduction,false);
  for(const product of ['gate','wicket']){
   const b=serialSwingNominalGeometry({...base,product});assert.equal(b.leaves.length,product==='gate'?2:1);assert.equal(b.receiverGeometry.receiverTotalMm,0);
  }
@@ -222,7 +222,7 @@ test('outer mitre preview uses actual face width and excludes rear, receivers an
   assert.deepEqual(a.groups.map(x=>[x.longMm,x.shortMm]),[[1800,1800-2*face],[w,w-2*face],[1800,1800-2*face],[w,w-2*face],[1800,1800-2*face],[k,k-2*face]]);
   assert.ok(a.groups.every(x=>x.endJointDeg===45&&x.profile===profile));
   assert.equal(a.receiverNominalMm,purpose==='universal'?0:7200);
-  assert.equal(a.rearClosureNominalMm,4200);assert.equal(a.purchaseMm,null);assert.equal(a.kerfMm,null);assert.equal(a.allowanceMm,null);assert.equal(a.canReleaseProduction,false);
+  assert.equal(a.rearClosureNominalMm,4040);assert.equal(a.purchaseMm,null);assert.equal(a.kerfMm,null);assert.equal(a.allowanceMm,null);assert.equal(a.canReleaseProduction,false);
   const none=serialSwingOuterCutPreview({...base,includeReceivers:false,includeRearClosure:false});
   assert.equal(none.totalLongMm,19540);assert.equal(none.receiverNominalMm,0);assert.equal(none.rearClosureNominalMm,0);
   const wicket=serialSwingOuterCutPreview({...base,product:'wicket'});
@@ -320,19 +320,19 @@ test('unified cut register keeps geometry, axis and nominal rows distinct',()=>{
 });
 
 
-test('approved standard rear kit includes closure once and does not invent pin lengths',()=>{
+test('approved width-dependent rear kit includes closure once and does not invent pin lengths',()=>{
  const draft=normalizeBasketDraft('frames',{gapMode:'serialConstructionV2',purpose:'sheet',profile:'40x25x2',bolts:true,includeRearClosure:true});
- for(const product of ['gate','set'])for(const width of [3399,3400,3401,4500])for(const includeRearClosure of [false,true])for(const bolts of [false,true]){
+ for(const product of ['gate','set'])for(const width of [3000,3399,3400,3401,4000,4500,5000])for(const includeRearClosure of [false,true])for(const bolts of [false,true]){
   const p=swingFramePlan({...draft,product,gateWidthMm:width,includeRearClosure,bolts});
   assert.deepEqual(p.errors,[]);
-  const full=width===3400&&includeRearClosure&&bolts;
-  assert.equal(p.cutRegister.rearFullKitNominalMm,full?5000:null);
+  const full=includeRearClosure&&bolts;
+  assert.equal(p.cutRegister.rearFullKitNominalMm,full?width+640:null);
   const materials=p.materials.filter(m=>m.profile==='40x20x2');
   assert.equal(materials.length,includeRearClosure?1:0);
-  if(includeRearClosure)assert.equal(materials[0].mm,full?5000:width+800);
+  if(includeRearClosure)assert.equal(materials[0].mm,width+640);
   const closure=p.cutRegister.rows.filter(r=>r.role==='rear-closure');
   assert.equal(closure.length,includeRearClosure?1:0);
-  if(includeRearClosure)assert.equal(closure[0].lengthMm,width+800);
+  if(includeRearClosure)assert.equal(closure[0].lengthMm,width+640);
   assert.equal(p.cutRegister.rows.some(r=>r.role==='rear-pins'),false);
   assert.equal(p.cutRegister.purchaseMm,null);assert.equal(p.cutRegister.canQuote,false);assert.equal(p.cutRegister.canReleaseProduction,false);
  }
@@ -460,7 +460,7 @@ test('approved full-height built-in geometry includes jambs and zero nominal hin
   assert.deepEqual(d.jambs,{profile:'60x40x2',count:2,lengthMm:1720,endJointDeg:90});
   assert.deepEqual(d.zones.map(z=>[z.id,z.widthMm,z.heightMm]),[['leftFixed',285,1720],['wicketDoor',830,1620],['rightFixed',285,1720]]);
   assert.equal(d.extraTopMemberCount,0);assert.equal(d.extraThresholdCount,0);
-  assert.deepEqual(d.register.nominalTotalsMm,{'60x40x2':26060,'20x20x1.5':23650,'40x20x2':4200});
+  assert.deepEqual(d.register.nominalTotalsMm,{'60x40x2':26060,'20x20x1.5':23650,'40x20x2':4040});
   assert.equal(d.register.rows.filter(r=>r.profile==='60x40x2').reduce((n,r)=>n+r.count,0),16);
   assert.equal(d.register.rows.filter(r=>r.profile==='20x20x1.5').reduce((n,r)=>n+r.count,0),22);
   assert.equal(d.register.rows.filter(r=>r.role==='built-in-inner-middleHorizontal').length,3);
@@ -503,7 +503,7 @@ test('full-height V2 editor projection is opt-in and old saved drafts retain ide
  const p=swingFramePlan(draft),model=swingDimensionModel(draft);
  assert.deepEqual(p.errors,[]);assert.deepEqual(p.builtInGeometry,model.builtInGeometry);
  assert.deepEqual(p.cutRegister,model.cutRegister);
- assert.deepEqual(p.materials.map(m=>[m.profile,m.mm,m.nominal]),[['60x40x2',26060,true],['20x20x1.5',23650,true],['40x20x2',4200,true]]);
+ assert.deepEqual(p.materials.map(m=>[m.profile,m.mm,m.nominal]),[['60x40x2',26060,true],['20x20x1.5',23650,true],['40x20x2',4040,true]]);
  assert.equal(p.quoteInput,null);assert.equal(model.canReleaseProduction,false);
  const q=basketMaterialQuantities([{id:'qa-full-wicket',kind:'frames',draft}]);
  const tubes=q.lines[0].rows.filter(r=>r.key.startsWith('tube-'));
@@ -525,9 +525,9 @@ test('G-01 training order shares the editor geometry and keeps documents and ope
  const plan=swingFramePlan(order.source.items[0].draft),drawing=swingDimensionModel(order.source.items[0].draft);
  assert.deepEqual(plan.errors,[]);
  assert.deepEqual(drawing.leaves.map(({widthMm,heightMm})=>[widthMm,heightMm]),[[1665,1800],[1665,1800],[940,1800]]);
- assert.deepEqual(plan.materials.map(({mm})=>mm),[26540,25880,5000]);
- assert.equal(plan.cutRegister.rearFullKitNominalMm,5000);
- assert.deepEqual(plan.cutRegister.rows.filter(r=>r.role==='rear-closure').map(r=>[r.count,r.lengthMm]),[[1,4200]]);
+ assert.deepEqual(plan.materials.map(({mm})=>mm),[26540,25880,4040]);
+ assert.equal(plan.cutRegister.rearFullKitNominalMm,4040);
+ assert.deepEqual(plan.cutRegister.rows.filter(r=>r.role==='rear-closure').map(r=>[r.count,r.lengthMm]),[[1,4040]]);
  const requirement=orderDrawingRequirements(order,actor).rows[0];
  assert.deepEqual(requirement.work.operations.map(({operation})=>operation),['fabrication','painting']);
  assert.equal(requirement.status,'geometryApprovalPending');
@@ -537,7 +537,7 @@ test('G-01 training order shares the editor geometry and keeps documents and ope
  assert.equal(demand.configurationRevision,order.configurationRevision);
  assert.deepEqual(demand.lines[0].rows.map(({rowKey,used,buy})=>[rowKey,used,buy]),requirement.materials.rows.filter(r=>!r.referenceOnly).map(r=>[r.key,r.used,r.buy]));
  assert.ok(requirement.materials.rows.filter(r=>r.unit==='м').every(r=>r.referenceOnly&&r.buy===null));
- assert.deepEqual(requirement.materials.rows.filter(r=>r.unit==='м').map(r=>r.used),[26.54,25.88,5]);
+ assert.deepEqual(requirement.materials.rows.filter(r=>r.unit==='м').map(r=>r.used),[26.54,25.88,4.04]);
  assert.equal(demand.canReserve,false);assert.equal(demand.canPurchase,false);assert.equal(demand.canIssue,false);
  const documents=orderDocumentDrafts(order,actor);
  assert.equal(documents.canIssue,false);
@@ -561,9 +561,9 @@ test('G-01 training order shares the editor geometry and keeps documents and ope
  assert.equal(revisedMaterials.configurationRevision,2);
  assert.notEqual(revisedMaterials.rows[0].used,requirement.materials.rows[0].used);
  const revisedPlan=swingFramePlan(revised.source.items[0].draft);
- assert.equal(revisedPlan.cutRegister.rearFullKitNominalMm,null);
- assert.equal(revisedPlan.materials.filter(m=>m.profile==='40x20x2')[0].mm,4300);
- assert.equal(revisedMaterials.rows.filter(r=>r.unit==='м').at(-1).used,4.3);
+ assert.equal(revisedPlan.cutRegister.rearFullKitNominalMm,4140);
+ assert.equal(revisedPlan.materials.filter(m=>m.profile==='40x20x2')[0].mm,4140);
+ assert.equal(revisedMaterials.rows.filter(r=>r.unit==='м').at(-1).used,4.14);
  assert.ok(revisedMaterials.rows.filter(r=>r.unit==='м').every(r=>r.referenceOnly&&r.buy===null));
  assert.equal(preliminaryOrderDemand([revised],actor)[0].configurationRevision,2);
  assert.deepEqual(draftFinanceQueue([revised],actor,'2026-12-06')[0].plannedPayments,[]);

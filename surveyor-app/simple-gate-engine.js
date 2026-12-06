@@ -14,6 +14,8 @@ export function packStock(lengths,stock=6000){
 // openings between posts; heights are finished leaf heights. No saw kerf,
 // cut/joint deductions or real prices are inferred. Explicit opt-in only.
 export const SWING_RECEIVER_MODE='receiverV1';
+// Current serial rear material reference, owner clarification 2026-12-06. Not a saw allowance.
+export const SERIAL_SWING_REAR_EXTRA_MM=640;
 export function swingReceiverDimensions(input={}){
   const {profile,product='set',wicketType='separate',widthMm,heightMm,wicketWidthMm,wicketHeightMm,includeReceivers=true}=input;
   if(typeof includeReceivers!=='boolean')throw Error('Некорректный выбор ответных профилей');
@@ -107,13 +109,13 @@ export function serialSwingNominalGeometry(input={}){
   if(receiverGeometry.leafWidthMm!==null){add('gate',receiverGeometry.leafWidthMm,input.heightMm);add('gate',receiverGeometry.leafWidthMm,input.heightMm)}
   if(receiverGeometry.wicketLeafWidthMm!==null)add('wicket',receiverGeometry.wicketLeafWidthMm,input.wicketHeightMm);
   // Rear set is the standard supply for gates, but either item may be omitted.
-  // The earlier workbook's W+800 is a nominal length, not an approved cut list.
+  // Owner's current normal reference: W+640, including closure; not an approved cut list.
   const {includeRearClosure=true,bolts=true}=input;
   if(typeof includeRearClosure!=='boolean'||typeof bolts!=='boolean')throw Error('Некорректная комплектация задней части');
-  const rear=receiverGeometry.leafWidthMm===null?null:{includeRearClosure,bolts,closureProfile:'40x20x2',closureNominalMm:includeRearClosure?input.widthMm+800:0,fullKitNominalMm:includeRearClosure&&bolts&&input.widthMm===3400?5000:null,nominalOnly:true,pinCount:null};
+  const rear=receiverGeometry.leafWidthMm===null?null:{includeRearClosure,bolts,closureProfile:'40x20x2',closureNominalMm:includeRearClosure?input.widthMm+SERIAL_SWING_REAR_EXTRA_MM:0,fullKitNominalMm:includeRearClosure&&bolts?input.widthMm+SERIAL_SWING_REAR_EXTRA_MM:null,nominalOnly:true,pinCount:null};
   const warnings=['Рез 3 мм, без дополнительной торцовки и припуска; полный раскрой и косые резы требуют проверки'];
   if(rear===null)warnings.push('Уточнить заднюю комплектацию отдельно стоящей калитки');
-  else if(rear.fullKitNominalMm!==null)warnings.push('5 м на полный задний комплект, закрывашка включена; размеры штырей не подтверждены');
+  else if(rear.fullKitNominalMm!==null)warnings.push('Задний комплект: ширина ворот + 640 мм, закрывашка включена; размеры штырей не подтверждены');
   else if(rear.includeRearClosure||rear.bolts)warnings.push('Расход заднего комплекта не подтверждён; учтена только известная геометрия закрывашки');
   if(construction.inner)warnings.push('Уточнить стыки внутренней рамки');
   if(construction.bracing)warnings.push('Диагональ разделена средней горизонталью; осевая длина не является длиной заготовок. Заполнение выбирает клиент, пригодность под нагрузку не подтверждена');

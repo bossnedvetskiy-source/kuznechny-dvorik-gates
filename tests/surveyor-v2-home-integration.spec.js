@@ -2860,11 +2860,17 @@ test('production drawing requirements follow saved article and geometry sources 
  expect(result.p.rows[1]).toMatchObject({article:'Арт.6',variant:'wicket'});
  expect(result.consistent).toBe(true);
  expect(result.g01.materials).toMatchObject({configurationRevision:1,itemId:'pilot',complete:false,canPurchase:false,sheets:[]});
- expect(result.g01.materials.rows.filter(r=>r.unit==='м').map(r=>[r.used,r.buy,r.referenceOnly])).toEqual([[26.54,null,true],[25.88,null,true],[4.2,null,true]]);
+ expect(result.g01.materials.rows.filter(r=>r.unit==='м').map(r=>[r.used,r.buy,r.referenceOnly])).toEqual([[26.54,null,true],[25.88,null,true],[4.04,null,true]]);
  expect(result.g01.materials.rows.find(r=>r.key==='hinges')).toMatchObject({used:6,buy:6});
  expect(result.g01.work.operations.map(o=>o.operation)).toEqual(['fabrication','painting']);
  expect(result.g01next.materials.configurationRevision).toBe(2);
  expect(result.g01next.materials.rows[0].used).not.toBe(result.g01.materials.rows[0].used);
+ expect(result.g01next.materials).toMatchObject({complete:false,canPurchase:false});
+ const revisedTubes=result.g01next.materials.rows.filter(r=>r.unit==='м');
+ expect(revisedTubes).toHaveLength(3);
+ expect(revisedTubes.at(-1)).toMatchObject({used:4.44,buy:null,referenceOnly:true});
+ expect(revisedTubes.every(r=>r.buy===null&&r.referenceOnly===true)).toBe(true);
+ expect(result.g01next.canReleaseProduction).toBe(false);
  expect(result.g01.canReleaseProduction).toBe(false);
  expect(result.next.rows[0].article).toBe('Арт.18');expect(result.p.rows[0].article).toBe('Арт.6');
  expect(result.p.rows.every(x=>x.drawingId===null&&x.drawingRevision===null&&x.canReleaseProduction===false)).toBe(true);

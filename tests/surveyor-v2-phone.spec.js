@@ -530,8 +530,8 @@ test('serial purpose selects compatible profiles and persists universal gate and
  const cutDetails=home.locator('[data-swing-live-details]');
  await cutDetails.locator(':scope > summary').click();
  await home.locator('[data-serial-cut-register]>summary').click();
- await expect(home.locator('[data-serial-rear-kit]')).toContainText('5 м всего');
- await expect(home.locator('[data-serial-cut-role="rear-closure"]')).toContainText(/4\s?200/);
+ await expect(home.locator('[data-serial-rear-kit]')).toContainText('4,04 м всего');
+ await expect(home.locator('[data-serial-cut-role="rear-closure"]')).toContainText(/4\s?040/);
  const innerStock=home.locator('[data-serial-inner-stock]');
  await expect(innerStock).toBeVisible();
  await expect(innerStock).toContainText('хлысты 6 м — 5 шт.');
