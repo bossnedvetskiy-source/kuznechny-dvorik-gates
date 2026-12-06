@@ -18,8 +18,8 @@ function assertJsonSafe(value,seen=new WeakSet()){
  const array=Array.isArray(value),prototype=Object.getPrototypeOf(value);
  if(!array&&prototype!==Object.prototype&&prototype!==null)throw Error('В данных есть неподдерживаемый объект');
  seen.add(value);
- if(array){for(const item of value)assertJsonSafe(item,seen)}
- else{for(const item of Object.values(value))assertJsonSafe(item,seen)}
+ if(array){for(const item of value){if(item===undefined)throw Error('В массиве есть неподдерживаемое пустое значение');assertJsonSafe(item,seen)}}
+ else{for(const item of Object.values(value))if(item!==undefined)assertJsonSafe(item,seen)}
  seen.delete(value);
 }
 function toBase64(value){

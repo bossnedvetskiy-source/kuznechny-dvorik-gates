@@ -4856,7 +4856,7 @@ test('encrypted local backup restores only to a pristine database and excludes s
   await put(source,{
    employees:[{id:'owner-1',name:'Synthetic owner',login:'owner',role:'owner',active:true,passwordSalt:'salt-secret',passwordHash:'hash-secret'},{id:'surveyor-1',name:'Synthetic surveyor',login:'surveyor',role:'surveyor',active:true,passwordSalt:'salt-2',passwordHash:'hash-2'}],
    clients:[{id:'client-1',name:'SYNTHETIC_CLIENT_NAME',phone:'+79000000001',address:'Synthetic address'}],
-   surveys:[{id:'survey-1',createdBy:'owner-1',clientId:'client-1',configuration:{ownerCosts:{private:'SYNTHETIC_PRIVATE_COST'}},syncState:'pending'}],
+   surveys:[{id:'survey-1',createdBy:'owner-1',clientId:'client-1',configuration:{ownerCosts:{private:'SYNTHETIC_PRIVATE_COST'}},optionalUndefined:undefined,syncState:'pending'}],
    meta:[{key:'serverToken',value:'SYNTHETIC_SERVER_TOKEN'},{key:'serverUser',value:{id:'owner-1',name:'Synthetic owner'}},{key:'persistentSession',value:{id:'owner-1',signedInAt:1}},{key:'serverLastSync',value:'2026-12-06 00:00:00'},{key:'nextSurveyNumber',value:42}]
   });
   const passphrase='Synthetic backup passphrase 2026';
