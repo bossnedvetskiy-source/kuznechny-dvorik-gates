@@ -111,7 +111,7 @@ export function serialSwingNominalGeometry(input={}){
   const {includeRearClosure=true,bolts=true}=input;
   if(typeof includeRearClosure!=='boolean'||typeof bolts!=='boolean')throw Error('Некорректная комплектация задней части');
   const rear=receiverGeometry.leafWidthMm===null?null:{includeRearClosure,bolts,closureProfile:'40x20x2',closureNominalMm:includeRearClosure?input.widthMm+800:0,nominalOnly:true,pinCount:null};
-  const warnings=['Не утверждены технологические припуски, ширина реза и раскрой'];
+  const warnings=['Рез 3 мм, без дополнительной торцовки и припуска; полный раскрой и косые резы требуют проверки'];
   if(rear===null)warnings.push('Уточнить заднюю комплектацию отдельно стоящей калитки');
   else if(rear.includeRearClosure||rear.bolts)warnings.push('Уточнить состав штырей и правила стоимости неполного комплекта');
   if(construction.inner)warnings.push('Уточнить стыки внутренней рамки');
@@ -165,6 +165,9 @@ export function serialSwingInnerCutPreview(input={}){
 // Per-piece kerf is conservative, trim loss is per stock. No stock inventory
 // or actual procurement implied. Optimize the number of whole 6 m bars.
 export const SERIAL_SWING_KERF_MM=3;
+// Owner-approved 06.12.2026: straight cuts to finished length, no extra trim or allowance.
+// This does not establish a longitudinal loss model for mitred or unknown ends.
+export const SERIAL_SWING_CUT_POLICY=Object.freeze({version:'serialDirectCutV1',kerfMm:SERIAL_SWING_KERF_MM,endTrimMm:0,pieceAllowanceMm:0});
 export function serialSwingInnerStockPreview(input={},options={}){
   const cut=serialSwingInnerCutPreview(input);
   const {kerfMm=SERIAL_SWING_KERF_MM,endTrimMm,pieceAllowanceMm}=options;
@@ -229,7 +232,7 @@ export function serialSwingCutRegister(input={}){
   for(const x of inner.groups)add('inner-'+x.member,x.profile,x.count,x.lengthMm,'finishedGeometry',{leafIndex:x.leafIndex,endJointDeg:90});
   for(const x of inner.unconfirmed)pending.push({role:'inner',...x});
   for(const x of g.receiverGeometry.receivers)add('receiver',x.profile,1,x.lengthMm,'nominal',{part:x.part,side:x.side,endJointDeg:null});
-  if(g.receiverGeometry.receivers.length)pending.push({role:'receiver',reason:'Подтвердить торцы и технологический припуск ответок'});
+  if(g.receiverGeometry.receivers.length)pending.push({role:'receiver',reason:'Подтвердить форму торцов ответок'});
   if(g.construction.bracing){
     const brace=serialSwingBracePreview(input);
     for(const l of brace.leaves){
@@ -240,10 +243,13 @@ export function serialSwingCutRegister(input={}){
   }
   if(g.rear?.closureNominalMm){
     add('rear-closure',g.rear.closureProfile,1,g.rear.closureNominalMm,'nominal',{endJointDeg:null});
-    pending.push({role:'rear-closure',reason:g.rear.closureNominalMm>6000?'Нужно согласовать стыковку':'Подтвердить торцы и припуск закрывашки'});
+    pending.push({role:'rear-closure',reason:g.rear.closureNominalMm>6000?'Нужно согласовать стыковку':'Подтвердить форму торцов закрывашки'});
   }
   if(g.rear?.bolts)pending.push({role:'rear-pins',reason:'Подтвердить состав штырей и запоров'});
-  return {version:'serialCutRegisterV1',unit:'mm',status:'preliminary',rows,pending,kerfMm:SERIAL_SWING_KERF_MM,pieceAllowanceMm:null,endTrimMm:null,purchaseMm:null,canQuote:false,canReleaseProduction:false};
+  // Only fully known square-ended inner members may use this stock projection.
+  // Never infer an overall purchasing quantity from this partial calculation.
+  const innerStock=inner.totalMm>0&&inner.groups.every(x=>x.lengthMm+SERIAL_SWING_KERF_MM<=6000)?serialSwingInnerStockPreview(input,SERIAL_SWING_CUT_POLICY):null;
+  return {version:'serialCutRegisterV1',unit:'mm',status:'preliminary',rows,pending,cutPolicyVersion:SERIAL_SWING_CUT_POLICY.version,kerfMm:SERIAL_SWING_KERF_MM,pieceAllowanceMm:SERIAL_SWING_CUT_POLICY.pieceAllowanceMm,endTrimMm:SERIAL_SWING_CUT_POLICY.endTrimMm,innerStock,purchaseMm:null,canQuote:false,canReleaseProduction:false};
 }
 // Known subset only: retain both outer frames, external receivers, rear
 // supplies and the unaffected leaf. The affected leaf's internal members
@@ -255,7 +261,7 @@ export function serialBuiltInKnownRegister(input={}){
   const rows=base.rows.filter(row=>row.leafIndex!==affected||row.role.startsWith('outer-'));
   const pending=base.pending.filter(row=>row.leafIndex!==affected);
   pending.push({role:'built-in-wicket',leafIndex:affected,reason:placement.topology?'Схема на всю высоту: верхняя труба и порог уже входят в наружную раму. Две стойки и полотно 60×40×2 согласованы. Их длины, длины трёх зон 20×20 и зазоры не рассчитаны. Ведомость неполная.':'Не рассчитаны две стойки, верхний узел, порог, полотно калитки, зазоры и замещаемые внутренние перемычки. Ведомость неполная.'});
-  return {...base,version:'serialBuiltInKnownRegisterV1',complete:false,rows,pending,purchaseMm:null,canQuote:false,canReleaseProduction:false};
+  return {...base,version:'serialBuiltInKnownRegisterV1',complete:false,rows,pending,innerStock:null,purchaseMm:null,canQuote:false,canReleaseProduction:false};
 }
 export function simpleGateGeometry(input={}){
   const c={widthMm:3400,heightMm:1800,wicketWidthMm:1000,wicketHeightMm:1800,profile:'60x40x2',wicketType:'separate',gapMode:'excel',...input};
@@ -457,9 +463,9 @@ function buildFullHeight60Register(p,base,widthMm){
   add('built-in-inner-middleHorizontal','20x20x1.5',1,z.widthMm-40,'finishedGeometry',{zone:z.id,endJointDeg:90});
  }
  if(!standard)pending.push({role:'built-in-reinforcement',reason:'Уточнить внутренние стойки и усиление нестандартных габаритов'});
- pending.push({role:'built-in-hardware',reason:'Проверить реальный узел петли при номинальном зазоре 0 мм, замок, припуски, торцовку и раскрой'});
+ pending.push({role:'built-in-hardware',reason:'Проверить реальный узел петли при номинальном зазоре 0 мм, замок и раскрой'});
  const nominalTotalsMm=standard?Object.fromEntries(['60x40x2','20x20x1.5','40x20x2'].map(profile=>[profile,rows.filter(r=>r.profile===profile).reduce((n,r)=>n+r.count*r.lengthMm,0)])):null;
- return {...d,register:{...base,version:'serialBuiltInFullHeightRegisterV2',rows,pending,complete:false,geometryComplete:standard,nominalTotalsMm,purchaseMm:null,canQuote:false,canReleaseProduction:false}};
+ return {...d,register:{...base,version:'serialBuiltInFullHeightRegisterV2',rows,pending,complete:false,geometryComplete:standard,nominalTotalsMm,innerStock:null,purchaseMm:null,canQuote:false,canReleaseProduction:false}};
 }
 export function serialBuiltInFullHeightGeometry(input={}){
  const p=serialBuiltInWicketPlacement(input);

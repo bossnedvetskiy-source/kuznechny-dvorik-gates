@@ -312,7 +312,8 @@ test('unified cut register keeps geometry, axis and nominal rows distinct',()=>{
   assert.equal(count('receiver'),purpose==='universal'?0:4);assert.equal(count('rear-closure'),1);
   assert.equal(count('brace-rail'),purpose==='universal'?3:0);assert.equal(count('brace-diagonal'),purpose==='universal'?6:0);
   assert.ok(a.rows.filter(x=>x.role==='brace-diagonal').every(x=>x.lengthBasis==='axisOnly'&&x.endJointDeg===null));
-  assert.equal(a.kerfMm,3);assert.equal(a.purchaseMm,null);assert.equal(a.canQuote,false);assert.equal(a.canReleaseProduction,false);
+  assert.equal(a.kerfMm,3);assert.equal(a.endTrimMm,0);assert.equal(a.pieceAllowanceMm,0);assert.equal(a.cutPolicyVersion,'serialDirectCutV1');assert.equal(a.purchaseMm,null);assert.equal(a.canQuote,false);assert.equal(a.canReleaseProduction,false);
+  if(count('inner')){assert.equal(a.innerStock.count,5);assert.equal(a.innerStock.kerfTotalMm,57);assert.equal(a.innerStock.minimumProven,true);assert.equal(a.innerStock.remainderTotalMm,profile==='40x25x2'?4063:4753)}else assert.equal(a.innerStock,null);
   const bare=serialSwingCutRegister({...base,includeReceivers:false,includeRearClosure:false,bolts:false});assert.ok(!bare.rows.some(x=>x.role==='receiver'||x.role==='rear-closure'));
   const k=serialSwingCutRegister({...base,product:'wicket'});assert.equal(k.rows.filter(x=>x.role.startsWith('outer')).reduce((n,x)=>n+x.count,0),4);assert.ok(!k.rows.some(x=>x.role==='rear-closure'));
  }
@@ -329,6 +330,7 @@ test('serial drawings and material estimates use the same preliminary register',
   const inner=model.cutRegister.rows.filter(x=>x.role.startsWith('inner-')).reduce((n,x)=>n+x.count*x.lengthMm,0);assert.equal(inner,total);
  }
  assert.equal(swingDimensionModel({}).cutRegister,undefined);
+ const incomplete=serialSwingCutRegister({...standard,purpose:'sheet',profile:'40x25x2',widthMm:4500});assert.equal(incomplete.innerStock,null);assert.equal(incomplete.purchaseMm,null);
 });
 
 
@@ -353,7 +355,7 @@ test('serial built-in draft keeps two gate leaves and blocks complete material a
  for(const purpose of ['sheet','universal'])for(const wicketSide of ['left','right']){
  const draft=normalizeBasketDraft('frames',{gapMode:'serialConstructionV2',purpose,profile:purpose==='sheet'?'40x25x2':'40x20x2',includeReceivers:purpose==='sheet',wicketType:'builtIn',wicketSide,wicketPositionMode:'manual',wicketOffsetMm:100,wicketHeightMm:1600,hinges:true,lock:true});
  const plan=swingFramePlan(draft),model=swingDimensionModel(draft);
- assert.deepEqual(plan.errors,[]);assert.equal(plan.leaves.length,2);assert.equal(model.openings.length,1);assert.equal(model.openings[0].kind,'gate');assert.equal(plan.builtInPlacement.wicketSide,wicketSide);assert.equal(plan.builtInPlacement.offsetMm,100);assert.deepEqual(plan.materials,[]);assert.equal(plan.quoteInput,null);assert.equal(plan.accessories.hinges,6);assert.equal(plan.accessories.lock,1);assert.equal(model.canReleaseProduction,false);assert.equal(model.cutRegister.complete,false);assert.equal(model.cutRegister.purchaseMm,null);assert.ok(model.cutRegister.rows.every(x=>x.leafIndex!==model.builtInPlacement.leafIndex||x.role.startsWith('outer-')));
+ assert.deepEqual(plan.errors,[]);assert.equal(plan.leaves.length,2);assert.equal(model.openings.length,1);assert.equal(model.openings[0].kind,'gate');assert.equal(plan.builtInPlacement.wicketSide,wicketSide);assert.equal(plan.builtInPlacement.offsetMm,100);assert.deepEqual(plan.materials,[]);assert.equal(plan.quoteInput,null);assert.equal(plan.accessories.hinges,6);assert.equal(plan.accessories.lock,1);assert.equal(model.canReleaseProduction,false);assert.equal(model.cutRegister.complete,false);assert.equal(model.cutRegister.innerStock,null);assert.equal(model.cutRegister.purchaseMm,null);assert.ok(model.cutRegister.rows.every(x=>x.leafIndex!==model.builtInPlacement.leafIndex||x.role.startsWith('outer-')));
  }
 });
 
