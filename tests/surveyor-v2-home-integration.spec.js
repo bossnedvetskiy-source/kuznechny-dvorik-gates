@@ -4908,11 +4908,11 @@ test('owner can download encrypted backup while surveyor cannot access full expo
  const downloadPromise=page.waitForEvent('download');
  await page.locator('#backupExportBtn').click();
  const download=await downloadPromise;
- expect(download.suggestedFilename()).toMatch(/^kd-surveyor-backup-\\d{4}-\\d{2}-\\d{2}\\.json$/);
+ expect(download.suggestedFilename()).toMatch(/^kd-surveyor-backup-\d{4}-\d{2}-\d{2}\.json$/);
  await page.locator('#logoutBtn').click();
  await expect(page.locator('#loginView')).toBeVisible();
+ await expect(page.locator('#backupRestorePanel')).toBeVisible();
  await login(page,'zamer');
  await page.locator('.nav-btn[data-screen="settings"]').click();
  await expect(page.locator('#backupExportPanel')).toBeHidden();
- await expect(page.locator('#backupRestorePanel')).toBeVisible();
 });
