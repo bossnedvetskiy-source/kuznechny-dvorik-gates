@@ -51,10 +51,12 @@ export function createTrainingFinanceStore(db,actor,isActive){
      const ledger=restoreTrainingSettlement(rawSettlement??newTrainingSettlement(),actor);
      const row=sheets?trainingSheetLifecycle(sheets,actor).rows.find(x=>x.id==='training-profile'):null;
      if(route)restoreTrainingRoute(route);
-     const sourceReady=Boolean(row&&typeof sheets.instanceId==='string'&&sheets.instanceId&&route?.scenario==='filledContractor'&&typeof route.instanceId==='string'&&route.instanceId);
+     const sourceReady=Boolean(row&&typeof sheets.instanceId==='string'&&sheets.instanceId&&['filledContractor','filledSheathingService'].includes(route?.scenario)&&typeof route.instanceId==='string'&&route.instanceId);
      const versions={sheetInstanceId:sheets?.instanceId??null,sheetRevision:sheets?.revision??null,routeInstanceId:route?.instanceId??null,routeRevision:route?.revision??null,settlementRevision:ledger.revision,linkRevision:old?.revision??0};
      const linked=Boolean(old&&sourceReady&&old.link.sheetInstanceId===sheets.instanceId&&old.link.routeInstanceId===route.instanceId&&old.link.configurationRevision===row.configurationRevision);
-     const planned={revenue:5600000,costs:{materials:1860000,wages:166500,installation:88800,processing:0,overhead:100000,delivery:0,other:0},sourceRevision:'training-plan'};
+     const planned=route?.scenario==='filledSheathingService'
+       ?{revenue:5600000,costs:{materials:1860000,wages:88800,installation:88800,processing:54300,overhead:100000,delivery:0,other:0},sourceRevision:'training-plan-v2'}
+       :{revenue:5600000,costs:{materials:1860000,wages:166500,installation:88800,processing:0,overhead:100000,delivery:0,other:0},sourceRevision:'training-plan'};
      const allowed=['revenue','otherMaterials','processing','overhead','delivery','other'];
      const initial=Object.fromEntries(allowed.map(k=>[k,null]));
      // A relink replaces only the active synthetic reconciliation, not an order,
@@ -87,9 +89,9 @@ export function createTrainingFinanceStore(db,actor,isActive){
       // Capture the validated projection in the same transaction as the inputs.
       // A replacement link starts without a confirmed monetary snapshot.
       if(input.action!=='relink'){
-       const {planned,actual,knownSheetPurchaseKop,usedSheetCostKop,knownWagesKop,knownInstallationKop}=projection;
+       const {planned,actual,knownSheetPurchaseKop,usedSheetCostKop,knownWagesKop,knownInstallationKop,knownProcessingKop}=projection;
        record.snapshot={version:1,savedAt:new Date().toISOString(),versions:{...versions,linkRevision:record.revision},
-        planned,actual,knownSheetPurchaseKop,usedSheetCostKop,knownWagesKop,knownInstallationKop};
+        planned,actual,knownSheetPurchaseKop,usedSheetCostKop,knownWagesKop,knownInstallationKop,knownProcessingKop};
       }
       const put=meta.put({key:linkKey,value:record});put.onsuccess=guard(()=>{});
       versions.linkRevision=record.revision;

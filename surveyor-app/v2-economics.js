@@ -78,7 +78,7 @@ export function calculateBasketEconomics(items,records=[]){
 // Not a live accounting posting, permission boundary or revenue recognition rule.
 export function trainingOrderEconomics({link,sheets,route,settlement,sheetUse,planned,actualInputs={}},actor){
  if(actor?.role!=='owner'||typeof actor.id!=='string'||!actor.id)throw Error('Учебная экономика недоступна');
- if(!plain(link)||link.trainingOnly!==true||link.orderId!=='training-economics-order'||link.sheetLineId!=='training-profile'||typeof link.sheetInstanceId!=='string'||!link.sheetInstanceId||link.sheetInstanceId!==sheets?.instanceId||!revision(link.routeInstanceId)||link.routeInstanceId!==route?.instanceId||route?.scenario!=='filledContractor'||Object.keys(link).some(k=>!['trainingOnly','orderId','sheetLineId','sheetInstanceId','routeInstanceId','configurationRevision'].includes(k)))throw Error('Нет явной связи учебного заказа с источниками');
+ if(!plain(link)||link.trainingOnly!==true||link.orderId!=='training-economics-order'||link.sheetLineId!=='training-profile'||typeof link.sheetInstanceId!=='string'||!link.sheetInstanceId||link.sheetInstanceId!==sheets?.instanceId||!revision(link.routeInstanceId)||link.routeInstanceId!==route?.instanceId||!['filledContractor','filledSheathingService'].includes(route?.scenario)||Object.keys(link).some(k=>!['trainingOnly','orderId','sheetLineId','sheetInstanceId','routeInstanceId','configurationRevision'].includes(k)))throw Error('Нет явной связи учебного заказа с источниками');
  const sheet=trainingSheetLifecycle(sheets,actor).rows.find(r=>r.id===link.sheetLineId);
  if(!sheet||link.configurationRevision!==sheet.configurationRevision)throw Error('Комплектация изменилась');
  const production=restoreTrainingRoute(route),archive=restoreTrainingSettlement(settlement,actor),expected=trainingRouteAccrualSnapshots(route);
@@ -92,8 +92,10 @@ export function trainingOrderEconomics({link,sheets,route,settlement,sheetUse,pl
  const archived=new Set(matching.map(key));
  const knownWages=sum(matching.filter(a=>a.costGroup==='wages'&&a.amountKop!==null).map(a=>a.amountKop));
  const knownInstallation=sum(matching.filter(a=>a.costGroup==='installation'&&a.amountKop!==null).map(a=>a.amountKop));
+ const knownProcessing=sum(matching.filter(a=>a.costGroup==='processing'&&a.amountKop!==null).map(a=>a.amountKop));
+ const groupForTask=t=>t.role==='contractor'?'installation':route.scenario==='filledSheathingService'&&t.role==='sheather'?'processing':'wages';
  const completeGroup=group=>{
-  const tasks=production.tasks.filter(t=>(t.role==='contractor'?'installation':'wages')===group);
+  const tasks=production.tasks.filter(t=>groupForTask(t)===group);
   const rows=expected.filter(a=>a.costGroup===group);
   return tasks.length>0&&tasks.every(t=>t.status==='accepted')&&rows.length===tasks.length&&rows.every(a=>archived.has(key(a))&&a.amountKop!==null);
  };
@@ -108,11 +110,14 @@ export function trainingOrderEconomics({link,sheets,route,settlement,sheetUse,pl
   sheetCost=sheet.actualOrderedKop;usageStatus=sheetCost===null?'priceMissing':'confirmed';
  }
  const otherMaterials=actualInputs.otherMaterials??null;
+ const processingTasks=production.tasks.filter(t=>groupForTask(t)==='processing');
+ const processingCost=processingTasks.length?(completeGroup('processing')&&actualInputs.processing!==null?sum([actualInputs.processing,knownProcessing]):null):actualInputs.processing??null;
+ const knownProcessingKop=processingTasks.length?(completeGroup('processing')?knownProcessing:null):0;
  const actual=totals(normalizePeriod({
   revenue:actualInputs.revenue??null,
-  costs:{materials:sheetCost===null||otherMaterials===null?null:sum([sheetCost,otherMaterials]),wages:completeGroup('wages')?knownWages:null,installation:completeGroup('installation')?knownInstallation:null,processing:actualInputs.processing??null,overhead:actualInputs.overhead??null,delivery:actualInputs.delivery??null,other:actualInputs.other??null},
+  costs:{materials:sheetCost===null||otherMaterials===null?null:sum([sheetCost,otherMaterials]),wages:completeGroup('wages')?knownWages:null,installation:completeGroup('installation')?knownInstallation:null,processing:processingCost,overhead:actualInputs.overhead??null,delivery:actualInputs.delivery??null,other:actualInputs.other??null},
   sourceRevision:'training-linked-cost-v1'
  }));
  const plan=totals(normalizePeriod(planned));
- return {trainingOnly:true,canPost:false,canAffectRealFinance:false,orderId:link.orderId,configurationRevision:link.configurationRevision,planned:plan,actual,varianceCostKop:plan.cost===null||actual.cost===null?null:actual.cost-plan.cost,varianceResultKop:plan.result===null||actual.result===null?null:actual.result-plan.result,materialUsageStatus:usageStatus,knownSheetPurchaseKop:sheet.knownActualKop,usedSheetCostKop:sheetCost,knownWagesKop:knownWages,knownInstallationKop:knownInstallation};
+ return {trainingOnly:true,canPost:false,canAffectRealFinance:false,orderId:link.orderId,configurationRevision:link.configurationRevision,planned:plan,actual,varianceCostKop:plan.cost===null||actual.cost===null?null:actual.cost-plan.cost,varianceResultKop:plan.result===null||actual.result===null?null:actual.result-plan.result,materialUsageStatus:usageStatus,knownSheetPurchaseKop:sheet.knownActualKop,usedSheetCostKop:sheetCost,knownWagesKop:knownWages,knownInstallationKop:knownInstallation,knownProcessingKop};
 }

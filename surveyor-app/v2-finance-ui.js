@@ -226,6 +226,7 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
    if(!archived)add(c,'p','Отклонение себестоимости: '+money(p.varianceCostKop)).dataset.linkedEconomicsVariance='';
    add(c,'p','Закуплено листов на: '+money(p.knownSheetPurchaseKop)+' · Отнесено на изделие: '+money(p.usedSheetCostKop));
    add(c,'p','Принятые начисления: '+money(p.knownWagesKop)+' · Монтаж: '+money(p.knownInstallationKop));
+   if(Object.hasOwn(p,'knownProcessingKop'))add(c,'p','Подрядная зашивка: '+money(p.knownProcessingKop));
  }
  function renderEconomics(){
   add(body,'h3','Экономика заказа · учебный пример');
@@ -245,7 +246,7 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
    const d=add(parent,'details');d.dataset.economicsPreviousLink='';add(d,'summary','Прежняя связь · ревизия '+record.revision+' (только просмотр)');
    sourceCard(d,record.source,record.link);
    add(d,'p',record.sheetUse?'Ранее подтверждённое использование: '+record.sheetUse.usedQuantity+' шт.; партии: '+record.sheetUse.batchIds.join(', '):'Использование листов не подтверждалось.');
-   for(const [k,l] of [['revenue','Выручка'],['otherMaterials','Прочие материалы'],['processing','Обработка'],['overhead','Накладные'],['delivery','Доставка'],['other','Прочее']])add(d,'p',l+': '+money(record.actualInputs[k]??null));
+   for(const [k,l] of [['revenue','Выручка'],['otherMaterials','Прочие материалы'],['processing','Прочая обработка (без подрядной зашивки)'],['overhead','Накладные'],['delivery','Доставка'],['other','Прочее']])add(d,'p',l+': '+money(record.actualInputs[k]??null));
    const snapshot=record.snapshot;
    if(snapshot?.version===1){
     const archived=add(d,'section');archived.dataset.economicsSnapshot='';
@@ -279,9 +280,9 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
   }
   if(['linked','unlinked'].includes(v.status)){
    const form=add(body,'details');form.className='kd-v2-card';form.open=!p;add(form,'summary',p?'Уточнить фактические данные':'Связать учебные источники');
-   add(form,'p','Пусто — неизвестно. Ноль — подтверждённое отсутствие затрат. Зарплата, монтаж и использованные листы берутся из связанных источников.');
+   add(form,'p','Пусто — неизвестно. Ноль — подтверждённое отсутствие затрат. Зарплата, подрядная зашивка, монтаж и использованные листы берутся из связанных источников.');
    const fields={};
-   for(const [key,label] of [['revenue','Выручка'],['otherMaterials','Прочие материалы (без заказных листов)'],['processing','Обработка'],['overhead','Накладные'],['delivery','Доставка'],['other','Прочее']]){
+   for(const [key,label] of [['revenue','Выручка'],['otherMaterials','Прочие материалы (без заказных листов)'],['processing','Прочая обработка (без подрядной зашивки)'],['overhead','Накладные'],['delivery','Доставка'],['other','Прочее']]){
     const n=v.actualInputs[key];const i=field(form,label+', ₽','linkedEconomicsInput','text',n===null?'':String(n/100));i.inputMode='decimal';i.dataset.linkedEconomicsInput=key;fields[key]=i;
    }
    const l=add(form,'label'),use=add(l,'input');use.type='checkbox';use.checked=v.confirmedUse;use.disabled=!v.canConfirmUse;use.dataset.linkedEconomicsUse='';use.onchange=()=>{dirty=true};add(l,'span',' Все полученные листы использованы в этом изделии');

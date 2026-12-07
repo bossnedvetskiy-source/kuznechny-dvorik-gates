@@ -3853,8 +3853,8 @@ test('owner linked economics reads existing training sources and refreshes offli
   let sheets=await stock.loadSheetTraining();
   async function step(id,action,fields={}){sheets=await stock.saveSheetTraining({instanceId:sheets.instanceId,expectedRevision:sheets.revision,event:{id,lineId:'training-profile',action,configurationRevision:sheets.rows[0].configurationRevision,...fields}})}
   await step('estimate','estimate',{unitKop:55000});await step('review','review');await step('batch','order',{quantity:12});await step('invoice','actualCost',{batchId:'batch',totalKop:696000,reason:'Учебный счёт'});await step('receive','receive',{quantity:12});
-  let route=await production.create('filledContractor',now);
-  const workers=[a.master,a.painter,a.sheather,a.contractor],expectedAmounts=[66600,22200,77700,88800];
+  let route=await production.create('filledSheathingService',now);
+  const workers=[a.master,a.painter,a.sheather,a.contractor],expectedAmounts=[66600,22200,54300,88800];
   const check=(condition,message)=>{if(!condition)throw Error('Role-to-economics: '+message)};
   const advance=(task,who,action,extra={})=>production.transition({instanceId:route.instanceId,expectedRevision:route.revision,taskId:task.id,actor:who,action,now,...extra});
   // The real training actors perform work; only the owner assigns and accepts.
@@ -3871,7 +3871,7 @@ test('owner linked economics reads existing training sources and refreshes offli
    check(own.rows.length===1&&own.rows[0].instanceId===route.instanceId&&own.rows[0].amountKop===expectedAmounts[index]&&own.totalRemainingKop===expectedAmounts[index],'personal accrual '+worker.role);
    const archive=await finance.loadSettlement();
    check(archive.accruals.length===index+1&&archive.accruals.every(x=>x.instanceId===route.instanceId),'one accrual per accepted task');
-   check(archive.accruals.some(x=>x.payeeId===worker.id&&x.amountKop===expectedAmounts[index]&&x.costGroup===(worker.role==='contractor'?'installation':'wages')),'correct cost group '+worker.role);
+   check(archive.accruals.some(x=>x.payeeId===worker.id&&x.amountKop===expectedAmounts[index]&&x.costGroup===(worker.role==='contractor'?'installation':worker.role==='sheather'?'processing':'wages')),'correct cost group '+worker.role);
    for(const future of workers.slice(index+1))check((await production.loadPersonalSettlement(future)).rows.length===0,'no foreign accrual '+future.role);
   }
   check((await production.loadPersonalSettlement(a.welder)).rows.length===0,'unassigned welder sees no accrual');
@@ -3895,9 +3895,9 @@ test('owner linked economics reads existing training sources and refreshes offli
   for(const [k,v] of Object.entries({revenue:'56000',otherMaterials:'12300',processing:'0',overhead:'1000',delivery:'0',other:'0'}))await board.locator('[data-linked-economics-input="'+k+'"]').fill(v);
   await board.locator('[data-linked-economics-use]').check();
   page.once('dialog',d=>d.accept());await board.locator('[data-linked-economics-save]').click();
-  await expect(metric('cost')).toHaveText(rub(22813));await expect(metric('result')).toHaveText(rub(33187));
+  await expect(metric('cost')).toHaveText(rub(22579));await expect(metric('result')).toHaveText(rub(33421));await expect(metric('processing')).toHaveText(rub(543));
   await page.evaluate(async()=>{const t=window.trainingEconomicsTest;await t.step('correction','actualCost',{batchId:'batch',totalKop:684000,reason:'Учебная корректировка'})});
-  await board.locator('[data-linked-economics-refresh]').click();await expect(metric('cost')).toHaveText(rub(22693));
+  await board.locator('[data-linked-economics-refresh]').click();await expect(metric('cost')).toHaveText(rub(22459));
   const result=await page.evaluate(async()=>{
    const t=window.trainingEconomicsTest,old=await t.finance.loadEconomics(),ledger=await t.finance.loadSettlement(),a=ledger.accruals.find(x=>x.costGroup==='wages');
    await t.finance.paySettlement({expectedRevision:ledger.revision,payment:{trainingOnly:true,id:'test-pay',instanceId:a.instanceId,operationId:a.operationId,payeeId:a.payeeId,paidAt:t.now,amountKop:10000}});
@@ -3907,16 +3907,16 @@ test('owner linked economics reads existing training sources and refreshes offli
    let workerDenied=false;try{createTrainingFinanceStore(t.db,{id:'worker',role:'welder'},()=>true)}catch{workerDenied=true}
    await t.step('revise','revise',{configurationRevision:2});
    const other=await createTrainingFinanceStore(t.db,{id:'other-owner',role:'owner'},()=>true).loadEconomics();
-   await t.production.reset(t.route.instanceId,t.route.revision,'filledContractor',t.now);
+   await t.production.reset(t.route.instanceId,t.route.revision,'filledSheathingService',t.now);
    return {rejected,workerDenied,cost:fresh.projection.actual.cost,other:other.status,stale:(await t.finance.loadEconomics()).status};
   });
-  expect(result).toEqual({rejected:true,workerDenied:true,cost:2269300,other:'missingSources',stale:'stale'});
+  expect(result).toEqual({rejected:true,workerDenied:true,cost:2245900,other:'missingSources',stale:'stale'});
   await board.locator('[data-linked-economics-refresh]').click();await expect(board.locator('[data-economics-link-stale]')).toBeVisible();await expect(metric('cost')).toHaveCount(0);
   await expect(board.locator('[data-economics-previous-link]')).toHaveCount(1);
   await board.locator('[data-economics-previous-link] > summary').click();
   const snapshot=board.locator('[data-economics-snapshot]');
   await expect(snapshot).toContainText('Последнее подтверждённое сохранение');
-  await expect(snapshot).toContainText(rub(22813));
+  await expect(snapshot).toContainText(rub(22579));
   await expect(snapshot).toContainText(rub(6960));
   await expect(snapshot).not.toContainText(rub(22693));
   await expect(snapshot).toContainText(rub(0));
@@ -3933,7 +3933,7 @@ test('owner linked economics reads existing training sources and refreshes offli
    let denied=0;for(const input of [{action:'relink',expected:v.versions,confirmRelink:false},{action:'relink',expected:{...v.versions,routeRevision:-1},confirmRelink:true},{action:'relink',expected:v.versions,confirmRelink:true,confirmUse:true}])try{await t.finance.saveEconomics(input)}catch{denied++}
    return {denied,ledgerRevision:ledger.revision,sheetRevision:sheets.revision,previous:v.previousLink};
   });
-  expect(old.previous.snapshot).toMatchObject({version:1,versions:{linkRevision:old.previous.revision,sheetRevision:5},actual:{cost:2281300,costs:{processing:0}},knownSheetPurchaseKop:696000,usedSheetCostKop:696000,knownWagesKop:166500,knownInstallationKop:88800});
+  expect(old.previous.snapshot).toMatchObject({version:1,versions:{linkRevision:old.previous.revision,sheetRevision:5},actual:{cost:2245900,costs:{processing:54300}},knownSheetPurchaseKop:696000,usedSheetCostKop:696000,knownWagesKop:88800,knownInstallationKop:88800,knownProcessingKop:54300});
   expect(Date.parse(old.previous.snapshot.savedAt)).toBeGreaterThan(0);
   expect(old.denied).toBe(3);expect(old.previous.actualInputs.revenue).toBe(5600000);expect(old.previous.sheetUse.batchIds).toEqual(['batch']);
   page.once('dialog',d=>d.dismiss());await board.locator('[data-linked-economics-relink]').click();await expect(board.locator('[data-economics-link-stale]')).toBeVisible();
