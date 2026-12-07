@@ -748,7 +748,7 @@ console.log('Finished Art.6 sheet economics: explicit billing units, subcontract
  const incomplete=run({...plan,allocation:undefined});assert.equal(incomplete.paintScenario.paintTotalKop,null);assert.equal(incomplete.knownDirectKop,48000);assert(incomplete.missing.includes('laborAllocation'));
  const paintOnly={mode:'paint',color:'synthetic'};const single=run({...plan,finish:'powder',paintSpec:paintOnly},book,{...d,paintSpec:paintOnly});assert.equal(single.paintScenario.coatingMaterialKop,16000);assert(!single.lines.some(x=>x.code==='paint-lacquer'));
  const none=calculateFinishedArticlePartialScenario(one,{...d,paintSpec:{mode:'none'}},book);assert.equal(none.paintScenario,null);assert(!none.missing.includes('paintAllocation'));assert(!none.missing.includes('paintSurfaceAndConsumables'));assert.throws(()=>run(plan,book,{...d,paintSpec:{mode:'none'}}));
- for(const invalid of [{...plan,cardRevision:'wrong'},{...plan,areaMilliM2:7344},{...plan,areaMilliM2:0},{...plan,finish:'powder'},{...plan,paintSpec:{mode:'lacquer',color:'changed'}},{...plan,hardware:{...p.hardware,lock:'loose'}}])assert.throws(()=>run(invalid));
+ for(const invalid of [{...plan,cardRevision:'wrong'},{...plan,areaMilliM2:2441},{...plan,areaMilliM2:0},{...plan,finish:'powder'},{...plan,paintSpec:{mode:'lacquer',color:'changed'}},{...plan,hardware:{...p.hardware,lock:'loose'}}])assert.throws(()=>run(invalid));
  const noRate=run(plan,{...book,entries:book.entries.filter(x=>x.code!=='paint-lacquer')});assert.equal(noRate.paintScenario.paintTotalKop,null);assert(noRate.missing.includes('paint-lacquer'));
 }
 console.log('Finished Art.6 paint costing: explicit area, separate coats and allocations, plan vs actual, no quote/release passed');
