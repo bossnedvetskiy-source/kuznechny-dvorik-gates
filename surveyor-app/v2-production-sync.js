@@ -326,6 +326,9 @@ export function createProductionSyncStore(db,actor,{isActive,request,clock=()=>D
      if(s.pending[0]?.requestId!==c.requestId)return null;
      const existing=s.tasks.find(t=>t.id===task.id);
      if(!existing||existing.revision<=task.revision)s.tasks=[...s.tasks.filter(t=>t.id!==task.id),task];
+     // Validate the entire candidate snapshot before consuming the durable command.
+     // A malformed POST reply must not poison the cache or lose its requestId.
+     groupMonthlyAccruals(s.tasks);
      s.pending.shift();s.conflict=null;s.lastClock=now();return null;
     });
    }
