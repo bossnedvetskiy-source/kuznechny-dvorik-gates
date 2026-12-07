@@ -342,9 +342,26 @@ export function calculateForgedDraftScenario(transfer,draft,book,settings={}){
 // MASTER §7: 0.2 kg/m² for each selected layer, losses already included.
 // Coat consumption and optional explicitly sourced normal-capacity pools.
 // Never infer a production cycle count, a mixed load or a monthly wage tariff.
+const FORGED_PROFILE_PERIMETER_MM=Object.freeze({'tube-40x25x2':130,'tube-40x40x2':160,'tube-15x15x1_5':60,'strip-40x4':88,'strip-20x4':48,'tube-40x20x2':120});
+function forgedPaintSurfaceReview(p,areaMilliM2){
+ let profileSurfaceMilliM2=0;const unresolvedProfileCodes=new Set(),nonProfileRows=[];
+ for(const row of p.rows){
+  if(row.unit!=='м'){nonProfileRows.push({key:row.key,label:row.label,quantity:row.used});continue}
+  const perimeter=FORGED_PROFILE_PERIMETER_MM[row.key];
+  if(!perimeter){unresolvedProfileCodes.add(row.key);continue}
+  profileSurfaceMilliM2+=row.used*perimeter;
+ }
+ // The installed closure kit includes 5 m of 40×20×2 tube. It is priced as
+ // one kit, so add its known painted outer surface here, not as a second BOM.
+ const closureTubeSurfaceMilliM2=p.hardware.closures==='installed'&&!p.rows.some(row=>row.key==='tube-40x20x2')?600*p.quantity:0;
+ const minimumKnownSurfaceMilliM2=Math.ceil(profileSurfaceMilliM2+closureTubeSurfaceMilliM2);
+ if(areaMilliM2<minimumKnownSurfaceMilliM2)throw Error('Площадь покраски меньше уже известной площади профилей и закрывашки');
+ return {basis:'knownExternalProfileSurface',minimumKnownSurfaceMilliM2,profileSurfaceMilliM2:Math.ceil(profileSurfaceMilliM2),closureTubeSurfaceMilliM2,providedAreaMilliM2:areaMilliM2,areaAboveKnownMinimumMilliM2:areaMilliM2-minimumKnownSurfaceMilliM2,unresolvedProfileCodes:[...unresolvedProfileCodes].sort(),nonProfileRows,requiresManualReview:true};
+}
 function forgedPaintConsumables(p,plan,book){
  const keys=['version','sourceRevision','cardRevision','article','product','quantity','hardware','areaMilliM2','finish','allocation'];
  if(!plan||typeof plan!=='object'||Array.isArray(plan)||Object.keys(plan).some(k=>!keys.includes(k))||plan.version!==1||typeof plan.sourceRevision!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(plan.sourceRevision)||plan.cardRevision!==p.cardRevision||plan.article!==p.article||plan.product!==p.product||plan.quantity!==p.quantity||!plan.hardware||JSON.stringify(normalizeForgedHardware(p.product,plan.hardware))!==JSON.stringify(p.hardware)||!Number.isSafeInteger(plan.areaMilliM2)||plan.areaMilliM2<=0||plan.areaMilliM2>100000000||!['powder','powderAndLacquer'].includes(plan.finish))throw Error('Нет проверяемой площади для выбранной комплектации');
+ const surfaceReview=forgedPaintSurfaceReview(p,plan.areaMilliM2);
  const index=forgedRateIndex(book);
  const quantityKg=plan.areaMilliM2/5000;
  const codes=plan.finish==='powder'?['paint-powder']:['paint-powder','paint-lacquer'];
@@ -359,7 +376,7 @@ function forgedPaintConsumables(p,plan,book){
  const {pools,missingOperations,plannedKop,actualKop,varianceKop}=forgedPaintAllocation(p,plan.allocation);
  const paintTotalKop=coatingMaterialKop===null||plannedKop===null?null:coatingMaterialKop+plannedKop;
  if(paintTotalKop!==null&&!Number.isSafeInteger(paintTotalKop))throw Error('Сумма превышает допустимую точность');
- return {version:1,status:paintTotalKop===null?'partialScenario':'plannedScenario',sourceRevision:plan.sourceRevision,tariffRevision:book.revision,finish:plan.finish,areaMilliM2:plan.areaMilliM2,quantity:p.quantity,lines,missing,coatingMaterialKop,paintTotalKop,missingOperations,allocation:{pools,plannedKop,actualKop,varianceKop,canPost:false},canQuote:false,canIssue:false,canReleaseProduction:false};
+ return {version:1,status:paintTotalKop===null?'partialScenario':'plannedScenario',sourceRevision:plan.sourceRevision,tariffRevision:book.revision,finish:plan.finish,areaMilliM2:plan.areaMilliM2,quantity:p.quantity,surfaceReview,lines,missing,coatingMaterialKop,paintTotalKop,missingOperations,allocation:{pools,plannedKop,actualKop,varianceKop,canPost:false},canQuote:false,canIssue:false,canReleaseProduction:false};
 }
 
 // Each supplied pool has the selected lot as numerator and a separately
