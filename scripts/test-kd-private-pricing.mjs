@@ -479,7 +479,7 @@ console.log('Forged draft bridge: 15 product/hinge cases, exact openings, unchan
  assert.deepEqual(p.missingOperations,['gasAllocation','prepAllocation','laborAllocation']);
  assert.equal(JSON.stringify([draft,settings,book]),before);
  const run=(changes={},b=book,d=draft)=>calculateForgedDraftScenario(fullTransfer,d,b,{...settings,paintPlan:{...plan,...changes}});
- assert.equal(run({finish:'powder'}).paintConsumables.coatingMaterialKop,23236);assert.throws(()=>run({areaMilliM2:11617}));
+ assert.equal(run({finish:'powder'}).paintConsumables.coatingMaterialKop,23236);assert.throws(()=>run({areaMilliM2:1810}));
  const absent=run({}, {...book,entries:book.entries.slice(0,1)}).paintConsumables;
  assert.equal(absent.coatingMaterialKop,null);assert.deepEqual(absent.missing,['paint-lacquer']);assert.equal(absent.lines[0].costKop,23236);
  assert.equal(run({}, {...book,entries:book.entries.map(x=>({...x,rateKop:0}))}).paintConsumables.coatingMaterialKop,0);
