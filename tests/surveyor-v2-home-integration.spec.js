@@ -3933,7 +3933,7 @@ test('owner linked economics reads existing training sources and refreshes offli
    let denied=0;for(const input of [{action:'relink',expected:v.versions,confirmRelink:false},{action:'relink',expected:{...v.versions,routeRevision:-1},confirmRelink:true},{action:'relink',expected:v.versions,confirmRelink:true,confirmUse:true}])try{await t.finance.saveEconomics(input)}catch{denied++}
    return {denied,ledgerRevision:ledger.revision,sheetRevision:sheets.revision,previous:v.previousLink};
   });
-  expect(old.previous.snapshot).toMatchObject({version:1,versions:{linkRevision:old.previous.revision,sheetRevision:5},actual:{cost:2257900,costs:{processing:54300}},knownSheetPurchaseKop:696000,usedSheetCostKop:696000,knownWagesKop:88800,knownInstallationKop:88800,knownProcessingKop:54300});
+  expect(old.previous.snapshot).toMatchObject({version:1,versions:{linkRevision:old.previous.revision,sheetRevision:5},actual:{cost:2257900,sourceRevision:'training-linked-cost-v2',costs:{processing:54300}},knownSheetPurchaseKop:696000,usedSheetCostKop:696000,knownWagesKop:88800,knownInstallationKop:88800,knownProcessingKop:54300});
   expect(Date.parse(old.previous.snapshot.savedAt)).toBeGreaterThan(0);
   expect(old.denied).toBe(3);expect(old.previous.actualInputs.revenue).toBe(5600000);expect(old.previous.sheetUse.batchIds).toEqual(['batch']);
   page.once('dialog',d=>d.dismiss());await board.locator('[data-linked-economics-relink]').click();await expect(board.locator('[data-economics-link-stale]')).toBeVisible();

@@ -116,7 +116,7 @@ export function trainingOrderEconomics({link,sheets,route,settlement,sheetUse,pl
  const actual=totals(normalizePeriod({
   revenue:actualInputs.revenue??null,
   costs:{materials:sheetCost===null||otherMaterials===null?null:sum([sheetCost,otherMaterials]),wages:completeGroup('wages')?knownWages:null,installation:completeGroup('installation')?knownInstallation:null,processing:processingCost,overhead:actualInputs.overhead??null,delivery:actualInputs.delivery??null,other:actualInputs.other??null},
-  sourceRevision:'training-linked-cost-v1'
+  sourceRevision:'training-linked-cost-v2'
  }));
  const plan=totals(normalizePeriod(planned));
  return {trainingOnly:true,canPost:false,canAffectRealFinance:false,orderId:link.orderId,configurationRevision:link.configurationRevision,planned:plan,actual,varianceCostKop:plan.cost===null||actual.cost===null?null:actual.cost-plan.cost,varianceResultKop:plan.result===null||actual.result===null?null:actual.result-plan.result,materialUsageStatus:usageStatus,knownSheetPurchaseKop:sheet.knownActualKop,usedSheetCostKop:sheetCost,knownWagesKop:knownWages,knownInstallationKop:knownInstallation,knownProcessingKop};
