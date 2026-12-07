@@ -5119,7 +5119,8 @@ test('finished article gate coating survives draft recovery and reaches blocked 
    const field=root.querySelector('[data-sheet-spec-field="'+key+'"]');field.value=value;field.dispatchEvent(new Event('input'));
   }
   const restored=recoveryDraft('artGates',input),items=readBasket([{id:'art-pilot',kind:'artGates',draft:restored}]);
-  const {preliminarySheetProcurement}=await import('./v2-material-quantities.js');
+  const {preliminarySheetProcurement,finishedGateSheetCounts}=await import('./v2-material-quantities.js');
+  const counts=[[1665,1665,940],[1695,1695,940],[1695,1696,940],[1190,1190,1190],[1191,1191,1191],[595,595,940],[596,595,940],[2290,2290,2290]].map(x=>finishedGateSheetCounts(...x));
   const getSheets=patch=>preliminarySheetProcurement([{id:'art-pilot',kind:'artGates',draft:{...restored,...patch}}]).rows;
   const actor={id:'a',role:'owner'},order={id:'art-pilot-order',version:1,configurationRevision:1,contractStatus:'draft',productionStatus:'blocked',canIssueContract:false,canReleaseProduction:false,source:{items}};
   const row=orderDrawingRequirements(order,actor).rows[0];
@@ -5127,13 +5128,17 @@ test('finished article gate coating survives draft recovery and reaches blocked 
   const old=normalizeBasketDraft('artGates',legacy);
   let rejected=false;try{normalizeArtGatePaint({mode:'lacquer',color:'black',price:1})}catch{rejected=true}
   root.remove();
-  return {draft:items[0].draft,row,other:getSheets({article:'Арт.18'}),custom:getSheets({dimensions:{...restored.dimensions,gateWidthMm:3500}}),noSheet:getSheets({fill:'open'}),legacySheets:getSheets({sheetSpec:legacy.sheetSpec}),summary:basketLine('artGates',restored).summary,oldPreserved:!Object.hasOwn(old,'paintSpec')&&!Object.hasOwn(old,'hardwareSpec'),noPaint,rejected};
+  return {draft:items[0].draft,row,other:getSheets({article:'Арт.18'}),custom:getSheets({dimensions:{...restored.dimensions,gateWidthMm:3500}}),customHeight:getSheets({dimensions:{...restored.dimensions,gateHeightMm:2000}}),otherHeight:getSheets({article:'Арт.18',dimensions:{...restored.dimensions,gateHeightMm:2000,wicketHeightMm:1900}}),unknownHardware:getSheets({hardwareSpec:undefined,dimensions:{...restored.dimensions,gateWidthMm:3500}}),counts,noSheet:getSheets({fill:'open'}),legacySheets:getSheets({sheetSpec:legacy.sheetSpec}),summary:basketLine('artGates',restored).summary,oldPreserved:!Object.hasOwn(old,'paintSpec')&&!Object.hasOwn(old,'hardwareSpec'),noPaint,rejected};
  });
  expect(result.draft).toMatchObject({article:'Арт.6',dimensions:{gateWidthMm:3400,gateHeightMm:1800,wicketWidthMm:1000,wicketHeightMm:1800},options:{installation:true,posts:false},hardwareSpec:'standard',paintSpec:{mode:'lacquer',color:'чёрный'},fill:'sheet',sheetSpec:{material:'profileSheet',color:'шоколад',profile:'С10',thicknessMm:0.5}});
  expect(result.row.materials.sheets).toHaveLength(1);
- expect(result.row.materials.sheets[0]).toMatchObject({lengthMm:1800,quantity:4,widthMm:null,workingWidthMm:null,cutLengthMm:null,profile:'С10',thicknessMm:0.5,color:'шоколад',canPurchase:false});
+ expect(result.row.materials.sheets[0]).toMatchObject({lengthMm:1800,quantity:4,widthMm:1190,workingWidthMm:1100,cutLengthMm:null,profile:'С10',thicknessMm:0.5,color:'шоколад',canPurchase:false});
  expect(result.other[0]).toMatchObject({lengthMm:2100,quantity:4,cutLengthMm:null,canPurchase:false});
- expect(result.custom[0]).toMatchObject({lengthMm:null,quantity:null,canPurchase:false});
+ expect(result.custom[0]).toMatchObject({lengthMm:1800,quantity:5,canPurchase:false});
+ expect(result.customHeight.map(r=>[r.lengthMm,r.quantity])).toEqual([[2000,3],[1800,1]]);
+ expect(result.otherHeight.map(r=>[r.lengthMm,r.quantity])).toEqual([[2300,3],[2200,1]]);
+ expect(result.unknownHardware[0]).toMatchObject({lengthMm:null,quantity:null,canPurchase:false});
+ expect(result.counts).toEqual([[3,1],[3,1],[4,1],[2,1],[3,2],[1,1],[2,1],[4,2]].map(([gate,wicket])=>({gate,wicket})));
  expect(result.legacySheets[0]).toMatchObject({lengthMm:null,quantity:null});
  expect(result.noSheet).toEqual([]);
  expect(result.row.work.operations.map(x=>x.operation)).toEqual(['fabrication','painting','sheathing','installation']);
