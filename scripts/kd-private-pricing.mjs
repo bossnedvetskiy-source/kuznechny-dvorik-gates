@@ -447,9 +447,9 @@ export function projectFinishedArticleMaterials(transfer,draft){
 
 // Preliminary costing for finished Art.6. Use the existing quantity projection
 // and private draft rate book, not the historical complete-gate selling quote.
-// The wage basis, fastening, sheet rate mapping and paint allocation are not
-// yet approved for this path. Do not silently include the frame wage and its
-// separate hardware jobs in the finished-gate wage.
+// The wage rule is approved; the underlying private rates must be verified.
+// Never include the frame wage or separate standard hardware jobs in the
+// finished-gate wage, and never infer filling pay from the other 15%.
 export function calculateFinishedArticlePartialScenario(transfer,draft,book){
  const p=projectFinishedArticleMaterials(transfer,draft);
  const blocked={canPurchase:false,canPost:false,canQuote:false,canIssue:false,canReleaseProduction:false};
@@ -466,9 +466,19 @@ export function calculateFinishedArticlePartialScenario(transfer,draft,book){
   add(row.key,'materials',row.unit==='м'?'metre':'piece',row.buy);
  }
  add('forged-processing-per-m','wages','metre',p.forgeMm/1000);
+ // These two inputs are reference work amounts, not payable cost rows.
+ const gateBase=priceForgedLine(index,'finished-work-base-6-gate','wages','job',1);
+ const wicketBase=priceForgedLine(index,'finished-work-base-6-wicket','wages','job',1);
+ const baseMissing=[gateBase,wicketBase].filter(x=>x.costKop===null).map(x=>x.code);
+ const weldingBasisKop=baseMissing.length?null:gateBase.costKop+wicketBase.costKop;
+ // Integer kopecks, round half up for the preliminary calculation only.
+ const weldPayKop=weldingBasisKop===null?null:Math.floor((weldingBasisKop*85+50)/100);
+ lines.push({code:'finished-weld-6-set',group:'wages',unit:'job',quantity:1,costKop:weldPayKop});
+ add('finished-fill-6-set','wages','job',1);
+ const fillPayKop=lines.at(-1).costKop;
  const known=lines.filter(x=>x.costKop!==null);
  let knownDirectKop=known.length?0:null;
  for(const line of known){knownDirectKop+=line.costKop;if(!Number.isSafeInteger(knownDirectKop))throw Error('Сумма превышает допустимую точность')}
- const missing=[...new Set([...p.missing,...lines.filter(x=>x.costKop===null).map(x=>x.code),'sheetRateBinding','finishedWageBasis','weldingConsumables','paintAllocation',...(draft.options?.installation?['installationRate']:[])])];
- return {...identity,status:'partialScenario',tariffRevision:book.revision,lines,missing,knownDirectKop,directKop:null,materialKop:null,wagesKop:null,profitKop:null,...blocked};
+ const missing=[...new Set([...p.missing,...lines.filter(x=>x.costKop===null).map(x=>x.code),'sheetRateBinding',...baseMissing,...(baseMissing.length?['finishedWageBasis']:[]),'weldingConsumables','paintAllocation',...(draft.options?.installation?['installationRate']:[])])];
+ return {...identity,status:'partialScenario',tariffRevision:book.revision,wagePolicy:'finished-weld-85-separate-fixed-fill-v1',weldingBasisKop,weldPayKop,fillPayKop,lines,missing,knownDirectKop,directKop:null,materialKop:null,wagesKop:null,profitKop:null,...blocked};
 }

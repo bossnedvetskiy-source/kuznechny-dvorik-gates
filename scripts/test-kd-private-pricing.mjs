@@ -665,12 +665,32 @@ console.log('Finished Art.6 material projection: shared core, distinct kerf, C10
  const book={version:1,status:'draft',revision:14,entries:[...p.rows.map(r=>rate(r.key,'materials',r.unit==='м'?'metre':'piece')),rate('forged-processing-per-m','wages','metre'),rate('forged-weld-6-set','wages','job',500000),...p.hardwareOperations.map(r=>rate(r.code,r.group,r.unit,100000))]};
  const q=calculateFinishedArticlePartialScenario(one,d,book);
  assert.equal(q.status,'partialScenario');assert.equal(q.knownDirectKop,q.lines.reduce((n,r)=>n+r.costKop,0));
- assert.equal(q.lines.length,p.rows.length+1);assert.equal(q.directKop,null);assert.equal(q.profitKop,null);
+ assert.equal(q.lines.length,p.rows.length+3);assert.equal(q.weldPayKop,null);assert.equal(q.fillPayKop,null);assert.equal(q.directKop,null);assert.equal(q.profitKop,null);
  assert(!q.lines.some(r=>r.code==='forged-weld-6-set'||r.code.startsWith('forged-install-')));
  assert(q.missing.includes('finishedWageBasis'));assert(q.missing.includes('sheetRateBinding'));assert(q.missing.includes('installationRate'));assert(!q.canQuote&&!q.canPost&&!q.canReleaseProduction);
  const empty=calculateFinishedArticlePartialScenario(one,d,{...book,entries:[]});assert.equal(empty.knownDirectKop,null);assert.equal(empty.directKop,null);
  const zero=calculateFinishedArticlePartialScenario(one,d,{...book,entries:book.entries.map(r=>({...r,rateKop:0}))});assert.equal(zero.knownDirectKop,0);assert.equal(zero.directKop,null);
  assert.throws(()=>calculateFinishedArticlePartialScenario(one,d,{...book,entries:book.entries.map((r,i)=>i===0?{...r,unit:'job'}:r)}));
  assert.equal(calculateFinishedArticlePartialScenario(null,d,book).status,'needsVerification');
+ const wageEntries=[rate('finished-work-base-6-gate','wages','job',100010),rate('finished-work-base-6-wicket','wages','job',50000),rate('finished-fill-6-set','wages','job',23000)];
+ const full={...book,entries:[...book.entries,...wageEntries]};
+ const w=calculateFinishedArticlePartialScenario(one,d,full);
+ assert.equal(w.wagePolicy,'finished-weld-85-separate-fixed-fill-v1');
+ assert.equal(w.weldingBasisKop,150010);assert.equal(w.weldPayKop,127509);assert.equal(w.fillPayKop,23000);
+ assert.equal(w.knownDirectKop,q.knownDirectKop+127509+23000);
+ assert(!w.lines.some(x=>x.code.startsWith('finished-work-base-')));
+ assert(!w.missing.includes('finishedWageBasis'));assert(!w.missing.includes('finished-fill-6-set'));
+ assert.equal(w.wagesKop,null);assert.equal(w.profitKop,null);assert(!w.canPost&&!w.canReleaseProduction);
+ for(const entry of wageEntries){
+  const v=calculateFinishedArticlePartialScenario(one,d,{...full,entries:full.entries.filter(x=>x.code!==entry.code)});
+  if(entry.code==='finished-fill-6-set'){assert.equal(v.fillPayKop,null);assert.equal(v.weldPayKop,w.weldPayKop)}
+  else{assert.equal(v.weldPayKop,null);assert.equal(v.fillPayKop,23000)}
+  assert(v.missing.includes(entry.code));
+  assert.throws(()=>calculateFinishedArticlePartialScenario(one,d,{...full,entries:full.entries.map(x=>x.code===entry.code?{...x,unit:'piece'}:x)}));
+ }
+ const zeroWages=calculateFinishedArticlePartialScenario(one,d,{...full,entries:full.entries.map(x=>wageEntries.some(e=>e.code===x.code)?{...x,rateKop:0}:x)});
+ assert.equal(zeroWages.weldPayKop,0);assert.equal(zeroWages.fillPayKop,0);assert.equal(zeroWages.directKop,null);
+ const changedFill=calculateFinishedArticlePartialScenario(one,d,{...full,entries:full.entries.map(x=>x.code==='finished-fill-6-set'?{...x,rateKop:90000}:x)});
+ assert.equal(changedFill.weldPayKop,w.weldPayKop);assert.equal(changedFill.fillPayKop,90000);
 }
-console.log('Finished Art.6 economics: known partial costs, unknown wage basis, no duplicate hardware labor, no quote/release passed');
+console.log('Finished Art.6 economics: 85% work basis, independent fixed filling wage, missing rates, rounding and release locks passed');
