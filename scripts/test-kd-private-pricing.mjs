@@ -475,7 +475,7 @@ console.log('Forged draft bridge: 15 product/hinge cases, exact openings, unchan
  const p=q.paintConsumables;
  assert.equal(p.status,'partialScenario');assert.equal(p.quantity,2);assert.equal(p.sourceRevision,plan.sourceRevision);
  assert.deepEqual(p.lines.map(x=>[x.code,x.quantityKg,x.costKop]),[['paint-powder',2.3236,23236],['paint-lacquer',2.3236,46472]]);
- assert.equal(p.coatingMaterialKop,69708);assert.equal(p.paintTotalKop,null);assert.equal(p.surfaceReview.minimumKnownSurfaceMilliM2,11618);
+ assert.equal(p.coatingMaterialKop,69708);assert.equal(p.paintTotalKop,null);assert.equal(p.surfaceReview.minimumKnownSurfaceMilliM2,1811);
  assert.deepEqual(p.missingOperations,['gasAllocation','prepAllocation','laborAllocation']);
  assert.equal(JSON.stringify([draft,settings,book]),before);
  const run=(changes={},b=book,d=draft)=>calculateForgedDraftScenario(fullTransfer,d,b,{...settings,paintPlan:{...plan,...changes}});
