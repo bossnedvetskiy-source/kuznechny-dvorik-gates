@@ -300,7 +300,7 @@ jobs:
         if: steps.designfast.outputs.enabled != 'true'
         shell: bash
         env:
-          KD_V2_SOURCE_SHA: 'c64eb5162a595a0ba397dba9ed44c0a136ee5bf6'
+          KD_V2_SOURCE_SHA: '14de9868827f7a62340ca04f04776b18514d3c60'
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = refs/heads/dev
