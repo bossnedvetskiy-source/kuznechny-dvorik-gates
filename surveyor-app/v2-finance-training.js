@@ -596,6 +596,8 @@ export function trainingPersonalAccountSettlement(raw,owner,trainingActor){
   const total=k=>groups.some(x=>x[k]===null)?null:groups.reduce((n,x)=>sum(n,x[k]??0),0);
   return {...base,rows:groups.flatMap(x=>x.rows).map(r=>pickFields(r,['instanceId','operationId','acceptedAt','amountKop','paidKop','remainingKop','advanceAppliedKop'])),paidKop:total('paidKop'),totalAccruedKop:total('totalAccruedKop'),totalRemainingKop:total('totalRemainingKop'),unappliedAdvanceKop:g?g.unappliedAdvanceKop:0,paymentHistory:view.paymentHistory.filter(x=>x.payeeId===trainingActor.id&&['wages','processing'].includes(x.costGroup)).map(({payeeId,costGroup,...entry})=>entry)};
  }
+ if(!a.credits.events.some(e=>e.payeeId===trainingActor.id))return base;
+ const view=trainingPayrollAccountSettlement(a,owner),g=view.groups.find(g=>g.payeeId===trainingActor.id&&g.costGroup==='wages');
  return {...base,rows:g.rows.map(r=>pickFields(r,['instanceId','operationId','acceptedAt','amountKop','paidKop','remainingKop','advanceAppliedKop'])),paidKop:g.paidKop,totalAccruedKop:g.totalAccruedKop,totalRemainingKop:g.totalRemainingKop,unappliedAdvanceKop:g.unappliedAdvanceKop,paymentHistory:view.paymentHistory.filter(p=>p.payeeId===trainingActor.id&&p.costGroup==='wages').map(({payeeId,costGroup,...p})=>p)};
 }
 export function trainingPersonalAccountMonth(raw,plans,owner,trainingActor,month,asOf){
