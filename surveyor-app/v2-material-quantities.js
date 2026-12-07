@@ -111,6 +111,14 @@ export function basketMaterialQuantities(items){
  })};
 }
 
+// Owner-confirmed standard finished gate set. This is a supplier length/count
+// rule, not sheet cutting, geometry approval or a rule for unpainted frames.
+export function standardFinishedGateSheetPurchase(d){
+ if(d.forgedFrame||d.fill!=='sheet'||!['С10','C10'].includes(String(d.sheetSpec?.profile??'').trim().toUpperCase()))return null;
+ const x=d.dimensions;
+ if(x?.gateWidthMm!==3400||x.gateHeightMm!==1800||x.wicketWidthMm!==1000||x.wicketHeightMm!==1800)return null;
+ return {lengthMm:d.article==='Арт.6'?1800:2100,quantity:4};
+}
 // Separate draft purchase rows. Never infer a color, thickness or material from a picture.
 // All existing basket fields are preliminary, no supplier order may be issued here.
 export function preliminarySheetProcurement(items,reviewedLayouts=[]){
@@ -136,7 +144,7 @@ export function preliminarySheetProcurement(items,reviewedLayouts=[]){
    for(const k of ['lengthMm','widthMm','workingWidthMm','quantity','cutLengthMm'])if(row[k]!==null&&!positive(row[k]))throw Error('Проверьте количество и размеры листов');
    if(material&&d.sheetSpec?.material===material)for(const k of ['color','thicknessMm','profile','coating','polyType'])row[k]=d.sheetSpec[k]??null;
    row.missing=[...(material===null?['Уточнить вид заполнения']:[]),...(row.color===null?['Уточнить цвет']:[]),...(row.thicknessMm===null?['Уточнить толщину']:[]),...(material==='profileSheet'&&row.profile===null?['Уточнить профиль']:[]),...(material==='profileSheet'&&row.coating===null?['Уточнить покрытие']:[]),...(material==='polycarbonate'&&row.polyType===null?['Уточнить тип поликарбоната']:[]),...notes];
-   row.needsDetails=material===null||['lengthMm','widthMm','quantity','color','thicknessMm'].some(k=>row[k]===null)||material==='profileSheet'&&(row.profile===null||row.coating===null)||material==='polycarbonate'&&row.polyType===null;
+   row.needsDetails=material===null||((kind==='artGates'&&!d.forgedFrame&&material==='profileSheet')?['lengthMm','quantity','color','thicknessMm']:['lengthMm','widthMm','quantity','color','thicknessMm']).some(k=>row[k]===null)||material==='profileSheet'&&(row.profile===null||row.coating===null)||material==='polycarbonate'&&row.polyType===null;
    result.push(row);
   };
   try{
@@ -156,7 +164,11 @@ export function preliminarySheetProcurement(items,reviewedLayouts=[]){
     if(d.fill==='sheet'){
      const reviewed=layouts.get(itemId);
      if(reviewed)for(const r of reviewed.rows)result.push({...r,itemId,kind,sourceRevision:reviewed.sourceRevision});
-     else add('gate-fill','profileSheet',{},['Нет утверждённой закупочной раскладки артикула']);
+     else {
+      const standard=standardFinishedGateSheetPurchase(d);
+      if(standard)add('gate-fill','profileSheet',standard);
+      else add('gate-fill','profileSheet',{},['Уточнить длину и количество листов для этой комплектации']);
+     }
     }
     else if(d.fill!=='open')add('gate-fill',null,{},['Нет утверждённой спецификации артикула']);
    }else if(kind==='artFences'&&d.fill==='sheet'||kind==='frames'&&d.fill==='sheet'||kind==='sliding'&&d.fill===true&&d.frame==='prof'){

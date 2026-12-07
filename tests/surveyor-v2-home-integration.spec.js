@@ -5114,16 +5114,27 @@ test('finished article gate coating survives draft recovery and reaches blocked 
   const mode=root.querySelector('[data-art-paint-mode]'),color=root.querySelector('[data-art-paint-color]');
   mode.value='lacquer';mode.dispatchEvent(new Event('change'));
   color.value='чёрный';color.dispatchEvent(new Event('input'));
+  for(const [key,value] of [['profile','С10'],['thicknessMm','0,5']]){
+   const field=root.querySelector('[data-sheet-spec-field="'+key+'"]');field.value=value;field.dispatchEvent(new Event('input'));
+  }
   const restored=recoveryDraft('artGates',input),items=readBasket([{id:'art-pilot',kind:'artGates',draft:restored}]);
+  const {preliminarySheetProcurement}=await import('./v2-material-quantities.js');
+  const getSheets=patch=>preliminarySheetProcurement([{id:'art-pilot',kind:'artGates',draft:{...restored,...patch}}]).rows;
   const actor={id:'a',role:'owner'},order={id:'art-pilot-order',version:1,configurationRevision:1,contractStatus:'draft',productionStatus:'blocked',canIssueContract:false,canReleaseProduction:false,source:{items}};
   const row=orderDrawingRequirements(order,actor).rows[0];
   const noPaint=normalizeBasketDraft('artGates',{...legacy,paintSpec:{mode:'none'}});
   const old=normalizeBasketDraft('artGates',legacy);
   let rejected=false;try{normalizeArtGatePaint({mode:'lacquer',color:'black',price:1})}catch{rejected=true}
   root.remove();
-  return {draft:items[0].draft,row,summary:basketLine('artGates',restored).summary,oldPreserved:!Object.hasOwn(old,'paintSpec')&&!Object.hasOwn(old,'hardwareSpec'),noPaint,rejected};
+  return {draft:items[0].draft,row,other:getSheets({article:'Арт.18'}),custom:getSheets({dimensions:{...restored.dimensions,gateWidthMm:3500}}),noSheet:getSheets({fill:'open'}),legacySheets:getSheets({sheetSpec:legacy.sheetSpec}),summary:basketLine('artGates',restored).summary,oldPreserved:!Object.hasOwn(old,'paintSpec')&&!Object.hasOwn(old,'hardwareSpec'),noPaint,rejected};
  });
- expect(result.draft).toMatchObject({article:'Арт.6',dimensions:{gateWidthMm:3400,gateHeightMm:1800,wicketWidthMm:1000,wicketHeightMm:1800},options:{installation:true,posts:false},hardwareSpec:'standard',paintSpec:{mode:'lacquer',color:'чёрный'},fill:'sheet',sheetSpec:{material:'profileSheet',color:'шоколад'}});
+ expect(result.draft).toMatchObject({article:'Арт.6',dimensions:{gateWidthMm:3400,gateHeightMm:1800,wicketWidthMm:1000,wicketHeightMm:1800},options:{installation:true,posts:false},hardwareSpec:'standard',paintSpec:{mode:'lacquer',color:'чёрный'},fill:'sheet',sheetSpec:{material:'profileSheet',color:'шоколад',profile:'С10',thicknessMm:0.5}});
+ expect(result.row.materials.sheets).toHaveLength(1);
+ expect(result.row.materials.sheets[0]).toMatchObject({lengthMm:1800,quantity:4,widthMm:null,workingWidthMm:null,cutLengthMm:null,profile:'С10',thicknessMm:0.5,color:'шоколад',canPurchase:false});
+ expect(result.other[0]).toMatchObject({lengthMm:2100,quantity:4,cutLengthMm:null,canPurchase:false});
+ expect(result.custom[0]).toMatchObject({lengthMm:null,quantity:null,canPurchase:false});
+ expect(result.legacySheets[0]).toMatchObject({lengthMm:null,quantity:null});
+ expect(result.noSheet).toEqual([]);
  expect(result.row.work.operations.map(x=>x.operation)).toEqual(['fabrication','painting','sheathing','installation']);
  expect(result.row.work.operations.find(x=>x.operation==='painting')).toMatchObject({paintSpec:{mode:'lacquer',color:'чёрный'},amountKop:null,tariffRevision:null});
  expect(result.row).toMatchObject({status:'drawingMissing',drawingId:null,canReleaseProduction:false,work:{canAssign:false,canAccrue:false}});
