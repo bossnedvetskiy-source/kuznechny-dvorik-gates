@@ -104,7 +104,7 @@ export function trainingAccrualSettlement({accruals,payments},actor){
  if(actor?.role!=='owner'||!valid(actor.id)||!Array.isArray(accruals)||!Array.isArray(payments)||accruals.length>500||payments.length>500)throw Error('Учебные расчёты недоступны');
  const rows=new Map(),paidIds=new Set();
  for(const a of accruals){
-  if(!a||a.trainingOnly!==true||!valid(a.instanceId)||!valid(a.operationId)||!valid(a.payeeId)||!valid(a.targetId)||!time(a.acceptedAt)||!['wages','installation'].includes(a.costGroup)||!['product','stockBatch'].includes(a.costTarget)||a.costTarget==='stockBatch'&&a.costGroup!=='wages'||!(a.amountKop===null&&a.tariffRevision===null||money(a.amountKop)&&valid(a.tariffRevision)))throw Error('Проверьте снимок начисления');
+  if(!a||a.trainingOnly!==true||!valid(a.instanceId)||!valid(a.operationId)||!valid(a.payeeId)||!valid(a.targetId)||!time(a.acceptedAt)||!['wages','installation','processing'].includes(a.costGroup)||!['product','stockBatch'].includes(a.costTarget)||a.costTarget==='stockBatch'&&a.costGroup!=='wages'||!(a.amountKop===null&&a.tariffRevision===null||money(a.amountKop)&&valid(a.tariffRevision)))throw Error('Проверьте снимок начисления');
   const k=key(a.instanceId,a.operationId,a.payeeId);
   if(rows.has(k))throw Error('Повтор начисления');
   rows.set(k,{instanceId:a.instanceId,operationId:a.operationId,payeeId:a.payeeId,targetId:a.targetId,costGroup:a.costGroup,costTarget:a.costTarget,acceptedAt:a.acceptedAt,tariffRevision:a.tariffRevision,amountKop:a.amountKop,paidKop:0,remainingKop:a.amountKop});
@@ -115,16 +115,17 @@ export function trainingAccrualSettlement({accruals,payments},actor){
   if(!row||row.remainingKop===null||p.paidAt<row.acceptedAt||p.amountKop>row.remainingKop)throw Error('Нет основания или выплата превышает остаток');
   paidIds.add(p.id);row.paidKop=add(row.paidKop,p.amountKop);row.remainingKop-=p.amountKop;
  }
- let knownAccruedKop=0,paidKop=0,knownRemainingKop=0,unknownCount=0,knownProductWagesKop=0,knownInstallationKop=0,knownBatchWagesKop=0;
+ let knownAccruedKop=0,paidKop=0,knownRemainingKop=0,unknownCount=0,knownProductWagesKop=0,knownInstallationKop=0,knownBatchWagesKop=0,knownProcessingKop=0;
  for(const r of rows.values()){
   paidKop=add(paidKop,r.paidKop);
   if(r.amountKop===null){unknownCount++;continue}
   knownAccruedKop=add(knownAccruedKop,r.amountKop);knownRemainingKop=add(knownRemainingKop,r.remainingKop);
   if(r.costGroup==='installation')knownInstallationKop=add(knownInstallationKop,r.amountKop);
+  else if(r.costGroup==='processing')knownProcessingKop=add(knownProcessingKop,r.amountKop);
   else if(r.costTarget==='stockBatch')knownBatchWagesKop=add(knownBatchWagesKop,r.amountKop);
   else knownProductWagesKop=add(knownProductWagesKop,r.amountKop);
  }
- return {trainingOnly:true,canAffectRealFinance:false,rows:[...rows.values()],knownAccruedKop,paidKop,knownRemainingKop,unknownCount,totalAccruedKop:unknownCount?null:knownAccruedKop,totalRemainingKop:unknownCount?null:knownRemainingKop,knownProductWagesKop,knownInstallationKop,knownBatchWagesKop,profitKop:null};
+ return {trainingOnly:true,canAffectRealFinance:false,rows:[...rows.values()],knownAccruedKop,paidKop,knownRemainingKop,unknownCount,totalAccruedKop:unknownCount?null:knownAccruedKop,totalRemainingKop:unknownCount?null:knownRemainingKop,knownProductWagesKop,knownInstallationKop,knownBatchWagesKop,knownProcessingKop,profitKop:null};
 }
 
 const settlementKey=a=>JSON.stringify([a.instanceId,a.operationId,a.payeeId]);
@@ -180,8 +181,8 @@ export function trainingPersonalSettlement(raw,owner,trainingActor){
  const roles={master:'training-master',painter:'training-painter',sheather:'training-sheather',contractor:'training-contractor',welder:'training-welder',installer:'training-installer'};
  if(!Object.hasOwn(roles,trainingActor?.role)||roles[trainingActor.role]!==trainingActor.id)throw Error('Учебный кабинет недоступен');
  const ledger=restoreTrainingSettlement(raw,owner);
- const costGroup=trainingActor.role==='contractor'?'installation':'wages';
- const accruals=ledger.accruals.filter(a=>a.payeeId===trainingActor.id&&a.costGroup===costGroup);
+ const groups=trainingActor.role==='contractor'?['installation']:trainingActor.role==='sheather'?['wages','processing']:['wages'];
+ const accruals=ledger.accruals.filter(a=>a.payeeId===trainingActor.id&&groups.includes(a.costGroup));
  const allowed=new Set(accruals.map(settlementKey));
  const payments=ledger.payments.filter(p=>allowed.has(settlementKey(p)));
  const s=trainingAccrualSettlement({accruals,payments},owner);
@@ -466,6 +467,7 @@ export function recordTrainingAdvanceCredit(raw,settlement,closures,{expectedRev
  if(old.revision!==expectedRevision||ledger.revision!==expectedSettlementRevision||closed.revision!==expectedClosureRevision)throw Error('Данные изменились. Обновите календарь');
  const next=restoreTrainingAdvanceCredits({...old,revision:old.revision+1,events:[...old.events,event]},actor);
  const day=financeBusinessDate(event.paidAt);
+ if(event.payeeId==='training-sheather'&&ledger.accruals.some(a=>a.payeeId===event.payeeId&&a.costGroup==='processing')&&!ledger.accruals.some(a=>a.payeeId===event.payeeId&&a.costGroup==='wages'&&financeBusinessDate(a.acceptedAt).slice(0,7)===event.month&&financeBusinessDate(a.acceptedAt)<=day))throw Error('Подрядная зашивка оплачивается по принятым нарядам, не через штатный аванс');
  if(trainingPayrollClosureStatus(closed,ledger,event.month,day,actor).status!=='open'||closed.months.some(c=>c.month===event.month))throw Error('Расчётный месяц уже закрыт');
  trainingAdvanceCreditOverview({credits:next,settlement:ledger,month:event.month,asOf:day},actor);
  return next;
@@ -589,6 +591,11 @@ export function trainingPersonalAccountSettlement(raw,owner,trainingActor){
  const a=restoreTrainingPayrollAccount(raw,owner),base=trainingPersonalSettlement(a.settlement,owner,trainingActor);
  if(!a.credits.events.some(e=>e.payeeId===trainingActor.id)||trainingActor.role==='contractor')return base;
  const view=trainingPayrollAccountSettlement(a,owner),g=view.groups.find(g=>g.payeeId===trainingActor.id&&g.costGroup==='wages');
+ if(trainingActor.role==='sheather'){
+  const groups=view.groups.filter(x=>x.payeeId===trainingActor.id&&['wages','processing'].includes(x.costGroup));
+  const total=k=>groups.some(x=>x[k]===null)?null:groups.reduce((n,x)=>sum(n,x[k]??0),0);
+  return {...base,rows:groups.flatMap(x=>x.rows).map(r=>pickFields(r,['instanceId','operationId','acceptedAt','amountKop','paidKop','remainingKop','advanceAppliedKop'])),paidKop:total('paidKop'),totalAccruedKop:total('totalAccruedKop'),totalRemainingKop:total('totalRemainingKop'),unappliedAdvanceKop:g?g.unappliedAdvanceKop:0,paymentHistory:view.paymentHistory.filter(x=>x.payeeId===trainingActor.id&&['wages','processing'].includes(x.costGroup)).map(({payeeId,costGroup,...entry})=>entry)};
+ }
  return {...base,rows:g.rows.map(r=>pickFields(r,['instanceId','operationId','acceptedAt','amountKop','paidKop','remainingKop','advanceAppliedKop'])),paidKop:g.paidKop,totalAccruedKop:g.totalAccruedKop,totalRemainingKop:g.totalRemainingKop,unappliedAdvanceKop:g.unappliedAdvanceKop,paymentHistory:view.paymentHistory.filter(p=>p.payeeId===trainingActor.id&&p.costGroup==='wages').map(({payeeId,costGroup,...p})=>p)};
 }
 export function trainingPersonalAccountMonth(raw,plans,owner,trainingActor,month,asOf){
@@ -608,7 +615,7 @@ export function trainingFinancePeriodSources({journal,account},actor,period,asOf
  if(!date(asOf))throw Error('Проверьте дату отчёта');
  const a=restoreTrainingPayrollAccount(account,actor),cash=journal===null?null:restoreTrainingFinance(journal),months=new Map();
  const within=d=>d>=from&&d<=to&&d<=asOf;
- const empty=()=>({receiptsKop:0,refundsKop:0,cashExpensesKop:0,expenseReturnsKop:0,materialExpensesKop:0,wagesAccruedKop:0,wagesPaidKop:0,installationAccruedKop:0,installationPaidKop:0,unknownWages:0,unknownInstallation:0});
+ const empty=()=>({receiptsKop:0,refundsKop:0,cashExpensesKop:0,expenseReturnsKop:0,materialExpensesKop:0,wagesAccruedKop:0,wagesPaidKop:0,installationAccruedKop:0,installationPaidKop:0,unknownWages:0,unknownInstallation:0,processingAccruedKop:0,processingPaidKop:0,unknownProcessing:0});
  const total=empty(),get=d=>{const month=d.slice(0,7);if(!months.has(month))months.set(month,empty());return months.get(month)};
  const add=(d,k,n)=>{if(!within(d))return;const m=get(d);total[k]=sum(total[k],n);m[k]=sum(m[k],n)};
  if(cash)for(const e of cash.events){
@@ -617,13 +624,13 @@ export function trainingFinancePeriodSources({journal,account},actor,period,asOf
   if(e.category==='materials')add(e.occurredDate,'materialExpensesKop',e.action==='expenseReturn'?-e.amountKop:e.amountKop);
  }
  for(const e of a.settlement.accruals){
-  const d=financeBusinessDate(e.acceptedAt),w=e.costGroup==='wages';
-  if(e.amountKop===null)add(d,w?'unknownWages':'unknownInstallation',1);
-  else add(d,w?'wagesAccruedKop':'installationAccruedKop',e.amountKop);
+  const d=financeBusinessDate(e.acceptedAt),group=e.costGroup;
+  if(e.amountKop===null)add(d,group==='wages'?'unknownWages':group==='processing'?'unknownProcessing':'unknownInstallation',1);
+  else add(d,group+'AccruedKop',e.amountKop);
  }
- for(const e of trainingPayrollAccountSettlement(a,actor).paymentHistory)add(financeBusinessDate(e.paidAt),e.costGroup==='wages'?'wagesPaidKop':'installationPaidKop',e.amountKop);
+ for(const e of trainingPayrollAccountSettlement(a,actor).paymentHistory)add(financeBusinessDate(e.paidAt),e.costGroup+'PaidKop',e.amountKop);
  const futureOnly=from>asOf;
  const format=m=>({cashJournal:cash&&!futureOnly?{netReceiptsKop:sum(m.receiptsKop,-m.refundsKop),netExpensesKop:sum(m.cashExpensesKop,-m.expenseReturnsKop),netMaterialExpensesKop:m.materialExpensesKop,cashFlowKop:sum(sum(m.receiptsKop,-m.refundsKop),-sum(m.cashExpensesKop,-m.expenseReturnsKop))}:null,
-  payroll:futureOnly?null:{knownWagesAccruedKop:m.wagesAccruedKop,wagesAccruedKop:m.unknownWages?null:m.wagesAccruedKop,wagesPaidKop:m.wagesPaidKop,knownInstallationAccruedKop:m.installationAccruedKop,installationAccruedKop:m.unknownInstallation?null:m.installationAccruedKop,installationPaidKop:m.installationPaidKop,unknownWages:m.unknownWages,unknownInstallation:m.unknownInstallation}});
+  payroll:futureOnly?null:{knownWagesAccruedKop:m.wagesAccruedKop,wagesAccruedKop:m.unknownWages?null:m.wagesAccruedKop,wagesPaidKop:m.wagesPaidKop,knownInstallationAccruedKop:m.installationAccruedKop,installationAccruedKop:m.unknownInstallation?null:m.installationAccruedKop,installationPaidKop:m.installationPaidKop,unknownWages:m.unknownWages,unknownInstallation:m.unknownInstallation,knownProcessingAccruedKop:m.processingAccruedKop,processingAccruedKop:m.unknownProcessing?null:m.processingAccruedKop,processingPaidKop:m.processingPaidKop,unknownProcessing:m.unknownProcessing}});
  return {trainingOnly:true,canAffectRealFinance:false,from,to,asOf,actualThrough:futureOnly?null:(to<asOf?to:asOf),...format(total),months:[...months].sort(([x],[y])=>x.localeCompare(y)).map(([month,m])=>({month,...format(m)})),confirmedRevenueKop:null,actualCostKop:null,profitKop:null};
 }

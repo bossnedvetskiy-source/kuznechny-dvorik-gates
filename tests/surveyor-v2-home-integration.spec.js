@@ -5150,3 +5150,46 @@ test('finished article gate coating survives draft recovery and reaches blocked 
  expect(result.oldPreserved&&result.rejected).toBe(true);
  expect(result.noPaint.paintSpec).toEqual({mode:'none'});
 });
+
+
+test('subcontracted sheathing accrues as processing once, keeps historical wage snapshots and pays only accepted service',async({page})=>{
+ await login(page,'admin');
+ const result=await page.evaluate(async()=>{
+  const {TRAINING_ACTORS:a,newTrainingRoute,transitionTrainingRoute,trainingWageSummary,trainingRouteAccrualSnapshots,restoreTrainingRoute,trainingOperationTitle}=await import('./v2-production-training.js');
+  const {newTrainingSettlement,mergeTrainingAccruals,trainingAccrualSettlement,trainingPersonalSettlement,trainingPayrollMonth,newTrainingPayrollAccount,changeTrainingPayrollAccount,trainingPersonalAccountSettlement,trainingFinancePeriodSources}=await import('./v2-finance-training.js');
+  const now='2026-12-07T10:00:00.000Z',owner={id:'owner-demo',role:'owner'};
+  const accept=(scenario,instanceId)=>{
+   let s={...newTrainingRoute(scenario,a.owner,now),instanceId};
+   const step=(t,actor,action,extra={})=>{s={...transitionTrainingRoute(s,{actor,taskId:t.id,action,expectedRevision:s.revision,now,...extra}),instanceId}};
+   let before=null;
+   for(const [t,who] of s.tasks.map((t,i)=>[t,[a.master,a.painter,a.sheather,a.contractor][i]])){
+    step(t,a.owner,'assign',{assignee:who.id,dueDate:null});step(t,who,'start');step(t,who,'complete');
+    if(t.role==='sheather')before=trainingWageSummary(s,a.sheather);
+    step(t,a.owner,'accept');
+   }
+   return {s,before,snapshots:trainingRouteAccrualSnapshots(s)};
+  };
+  const old=accept('filledContractor','legacy'),fresh=accept('filledSheathingService','service');
+  let ledger=mergeTrainingAccruals(newTrainingSettlement(),old.snapshots,owner);
+  ledger=mergeTrainingAccruals(ledger,fresh.snapshots,owner);
+  const mergedAgain=mergeTrainingAccruals(ledger,fresh.snapshots,owner);
+  let account=newTrainingPayrollAccount();const apply=(action,event)=>{account=changeTrainingPayrollAccount(account,{expectedRevision:account.revision,action,event},owner)};
+  apply('accrue',ledger.accruals);
+  const row=fresh.snapshots.find(r=>r.costGroup==='processing');
+  apply('operationPayment',{trainingOnly:true,id:'service-payment',instanceId:row.instanceId,operationId:row.operationId,payeeId:row.payeeId,paidAt:now,amountKop:20000});
+  let rejected=false;try{apply('operationPayment',{trainingOnly:true,id:'overpay',instanceId:row.instanceId,operationId:row.operationId,payeeId:row.payeeId,paidAt:now,amountKop:34301})}catch{rejected=true}
+  let serviceOnly=newTrainingPayrollAccount();serviceOnly=changeTrainingPayrollAccount(serviceOnly,{expectedRevision:0,action:'accrue',event:fresh.snapshots},owner);
+  let advanceRejected=false;try{changeTrainingPayrollAccount(serviceOnly,{expectedRevision:serviceOnly.revision,action:'advanceCredit',event:{id:'wrong-credit',month:'2026-12',payeeId:a.sheather.id,paidAt:now,amountKop:10000}},owner)}catch{advanceRejected=true}
+  const onlyPayroll=trainingPayrollMonth(serviceOnly.settlement,owner,'2026-12','2026-12-07');
+  return {advanceRejected,onlyPayroll,old:old.snapshots.find(x=>x.payeeId===a.sheather.id),new:row,before:fresh.before,summary:trainingWageSummary(fresh.s,a.owner),restored:trainingWageSummary(restoreTrainingRoute(fresh.s),a.owner),idempotent:ledger.revision===mergedAgain.revision,own:trainingPersonalAccountSettlement(account,owner,a.sheather),painter:trainingPersonalSettlement(account.settlement,owner,a.painter),payroll:trainingPayrollMonth(account.settlement,owner,'2026-12','2026-12-07'),report:trainingFinancePeriodSources({journal:null,account},owner,{from:'2026-12-01',to:'2026-12-31'},'2026-12-07'),totals:trainingAccrualSettlement(account.settlement,owner),title:trainingOperationTitle(row.operationId),rejected};
+ });
+ expect(result.old).toMatchObject({costGroup:'wages',amountKop:77700,tariffRevision:'training-pay-v2'});
+ expect(result.new).toMatchObject({costGroup:'processing',amountKop:54300,tariffRevision:'training-pay-v4'});
+ expect(result.before.entries).toEqual([]);expect(result.summary).toMatchObject({wagesKop:88800,processingKop:54300,installationKop:88800,canAffectRealPayroll:false});expect(result.summary).toEqual(result.restored);
+ expect(result.idempotent).toBe(true);expect(result.own).toMatchObject({totalAccruedKop:132000,paidKop:20000,totalRemainingKop:112000});
+ expect(result.own.rows).toHaveLength(2);expect(result.painter.rows.every(x=>!x.operationId.includes('sheather'))).toBe(true);
+ expect(result.payroll.payees.find(x=>x.payeeId==='training-sheather').knownAccruedKop).toBe(77700);
+ expect(result.report.payroll).toMatchObject({knownProcessingAccruedKop:54300,processingAccruedKop:54300,processingPaidKop:20000,installationAccruedKop:177600});
+ expect(result.totals).toMatchObject({knownProcessingKop:54300,knownProductWagesKop:255300,knownInstallationKop:177600,canAffectRealFinance:false});
+ expect(result.title).toBe('Зашивка');expect(result.rejected).toBe(true);expect(result.advanceRejected).toBe(true);expect(result.onlyPayroll.payees.some(x=>x.payeeId==='training-sheather')).toBe(false);
+});

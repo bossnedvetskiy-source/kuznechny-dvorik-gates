@@ -17,13 +17,14 @@ const scenarios=Object.freeze({
  complete:Object.freeze(['welder','painter','installer']),
  masterBatch:Object.freeze(['elements','truss','sliding','swing']),
  filledContractor:Object.freeze(['swing','painter','sheather','contractor']),
- unpricedSheathing:Object.freeze(['swing','sheather','contractor'])
+ unpricedSheathing:Object.freeze(['swing','sheather','contractor']),
+ filledSheathingService:Object.freeze(['swing','painter','sheather','contractor'])
 });
 const names={welder:'Изготовление',painter:'Покраска',installer:'Монтаж',elements:'Партия элементов ковки',truss:'Фермы навеса',sliding:'Откатные ворота',swing:'Распашные ворота',sheather:'Зашивка',contractor:'Монтаж подрядчиком'};
 // Presentation only: one name for the same accepted operation in both
 // the workshop archive and finance. Do not infer a role or tariff from it.
 export function trainingOperationTitle(operationId){
- const match=typeof operationId==='string'&&/^training-(bare|painted|installed|complete|masterBatch|filledContractor|unpricedSheathing)-([a-z]+):\d+$/.exec(operationId);
+ const match=typeof operationId==='string'&&/^training-(bare|painted|installed|complete|masterBatch|filledContractor|unpricedSheathing|filledSheathingService)-([a-z]+):\d+$/.exec(operationId);
  return match&&scenarios[match[1]].includes(match[2])?names[match[2]]:operationId;
 }
 const eligibleRole=operation=>['elements','truss','sliding','swing'].includes(operation)?'master':operation;
@@ -110,13 +111,16 @@ const NEW_RATES=Object.freeze({elements:1500,truss:44400,sliding:55500,swing:666
 // Separate immutable synthetic tariff revision; historical routes keep their original amounts.
 const TRAINING_PAY_V3='training-pay-v3';
 const UNPRICED_RATES=Object.freeze({swing:NEW_RATES.swing,sheather:null,contractor:NEW_RATES.contractor});
+// New route identity protects replay of legacy accepted employee work.
+const TRAINING_PAY_V4='training-pay-v4';
+const SERVICE_RATES=Object.freeze({...NEW_RATES,sheather:54300});
 const sumKnown=rows=>rows.some(e=>e.amountKop===null)?null:rows.reduce((n,e)=>n+e.amountKop,0);
 // One replayed acceptance = one accrual, not a payment or a real payroll ledger.
 export function trainingWageSummary(raw,actor){
  if(!actorOk(actor))throw Error('Учебные начисления недоступны');
  const state=restoreTrainingRoute(raw),tasks=new Map(state.tasks.map(t=>[t.id,t]));
- const unpriced=state.scenario==='unpricedSheathing',modern=unpriced||['masterBatch','filledContractor'].includes(state.scenario),revision=unpriced?TRAINING_PAY_V3:modern?TRAINING_PAY_V2:TRAINING_PAY_REVISION;
- const rates=unpriced?UNPRICED_RATES:modern?NEW_RATES:TRAINING_RATES;
+ const service=state.scenario==='filledSheathingService',unpriced=state.scenario==='unpricedSheathing',modern=service||unpriced||['masterBatch','filledContractor'].includes(state.scenario),revision=service?TRAINING_PAY_V4:unpriced?TRAINING_PAY_V3:modern?TRAINING_PAY_V2:TRAINING_PAY_REVISION;
+ const rates=service?SERVICE_RATES:unpriced?UNPRICED_RATES:modern?NEW_RATES:TRAINING_RATES;
  const entries=state.events.flatMap((e,i)=>{
   if(e.action!=='accept')return [];
   const task=tasks.get(e.taskId);
@@ -126,10 +130,10 @@ export function trainingWageSummary(raw,actor){
   const amountKop=rateKop===null?null:wageScenario([{unit:'job',quantity100:task.role==='elements'?e.acceptedQuantity*100:100,rateKop}]).totalKop;
   const common={id:task.id+':'+(i+1),taskId:task.id,taskTitle:task.title,acceptedAt:e.at,tariffRevision:rateKop===null?null:revision,amountKop,status:rateKop===null?'awaitingRate':'accrued'};
   if(!modern)return [{...common,employeeId:task.assignee,employeeRole:task.role}];
-  const external=task.role==='contractor';
-  return [{...common,payeeId:task.assignee,payeeRole:eligibleRole(task.role),costGroup:external?'installation':'wages',...(external?{}:{employeeId:task.assignee,employeeRole:eligibleRole(task.role)}),...(task.role==='elements'?{acceptedQuantity:e.acceptedQuantity,unit:'шт.',costTarget:'stockBatch'}:{costTarget:'trainingProduct'})}];
+  const group=task.role==='contractor'?'installation':service&&task.role==='sheather'?'processing':'wages',external=group!=='wages';
+  return [{...common,payeeId:task.assignee,payeeRole:eligibleRole(task.role),costGroup:group,...(external?{}:{employeeId:task.assignee,employeeRole:eligibleRole(task.role)}),...(task.role==='elements'?{acceptedQuantity:e.acceptedQuantity,unit:'шт.',costTarget:'stockBatch'}:{costTarget:'trainingProduct'})}];
  });
- return {trainingOnly:true,tariffRevision:revision,entries,accruedKop:sumKnown(entries),...(modern?{wagesKop:sumKnown(entries.filter(e=>e.costGroup==='wages')),installationKop:sumKnown(entries.filter(e=>e.costGroup==='installation'))}:{}),...(unpriced?{unknownCount:entries.filter(e=>e.amountKop===null).length,knownAccruedKop:entries.reduce((n,e)=>n+(e.amountKop??0),0)}:{}),paidKop:null,canAffectRealPayroll:false};
+ return {trainingOnly:true,tariffRevision:revision,entries,accruedKop:sumKnown(entries),...(modern?{wagesKop:sumKnown(entries.filter(e=>e.costGroup==='wages')),installationKop:sumKnown(entries.filter(e=>e.costGroup==='installation'))}:{}),...(service?{processingKop:sumKnown(entries.filter(e=>e.costGroup==='processing'))}:{}),...(unpriced?{unknownCount:entries.filter(e=>e.amountKop===null).length,knownAccruedKop:entries.reduce((n,e)=>n+(e.amountKop??0),0)}:{}),paidKop:null,canAffectRealPayroll:false};
 }
 // The current order API only returns drafts. Do not infer approved release even from
 // forged flags. A future authenticated server gate must be implemented separately.

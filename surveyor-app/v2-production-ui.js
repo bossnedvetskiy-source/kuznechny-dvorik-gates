@@ -4,7 +4,7 @@ import {TRAINING_ACTORS,visibleTrainingTasks,blockedOrderQueue,trainingActionHis
 const eventTime=new Intl.DateTimeFormat('ru-RU',{timeZone:'Asia/Yekaterinburg',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
 const roles={owner:'Руководитель',welder:'Сварщик',painter:'Маляр',installer:'Монтажник (старый учебный маршрут)',master:'Универсальный мастер',sheather:'Зашивщик',contractor:'Директор монтажной организации'};
 const states={waiting:'Ожидает назначения',assigned:'Назначено',working:'В работе',completed:'На приёмке',accepted:'Принято',blocked:'Остановлено'};
-const scenarios={bare:'Каркас без покраски и монтажа',painted:'Каркас с покраской',installed:'Каркас с монтажом',complete:'Каркас с покраской и монтажом (старый учебный маршрут)',masterBatch:'Мастер: элементы, фермы и ворота',filledContractor:'Ворота с покраской, зашивкой и подрядным монтажом',unpricedSheathing:'Ворота · зашивка без установленной расценки (учебный)'};
+const scenarios={bare:'Каркас без покраски и монтажа',painted:'Каркас с покраской',installed:'Каркас с монтажом',complete:'Каркас с покраской и монтажом (старый учебный маршрут)',masterBatch:'Мастер: элементы, фермы и ворота',filledContractor:'Ворота с покраской, зашивкой и подрядным монтажом',unpricedSheathing:'Ворота · зашивка без установленной расценки (учебный)',filledSheathingService:'Ворота · подрядная зашивка с крепежом и монтаж'};
 const actions={assign:'Назначить',start:'Начать',complete:'Передать на приёмку',accept:'Принять',return:'Вернуть на доработку',block:'Остановить',resume:'Продолжить'};
 export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
  if(actor?.role!=='owner')throw Error('Цех недоступен');
@@ -62,7 +62,7 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
    }catch(e){if(currentView()){content.replaceChildren();add(content,'p','Не удалось получить историю. Обновите данные.')}} 
   }
 
-  if(selected!=='contractor'&&typeof store.loadPersonalPayrollMonth==='function'){
+  if(selected!=='contractor'&&!(selected==='sheather'&&state?.scenario==='filledSheathingService')&&typeof store.loadPersonalPayrollMonth==='function'){
    const monthly=add(card,'section');monthly.dataset.personalPayrollMonth='';
    add(monthly,'h4','Зарплата за месяц');
    const label=add(monthly,'label');label.className='field';add(label,'span','Расчётный месяц');
@@ -167,10 +167,10 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
   const tasks=visibleTrainingTasks(state,TRAINING_ACTORS[role]);
   const pay=trainingWageSummary(state,TRAINING_ACTORS[role]),wages=add(body,'section');wages.className='kd-v2-card';wages.dataset.productionWages='';
   const money=n=>n===null?'Ожидает расценки':new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(n/100);
-  add(wages,'h3',role==='owner'?'Начисления · учебные':role==='contractor'?'Расчёты с подрядчиком · учебные':'Моя зарплата · учебная');
+  add(wages,'h3',role==='owner'?'Начисления · учебные':role==='contractor'||role==='sheather'&&state.scenario==='filledSheathingService'?'Расчёты с подрядчиком · учебные':'Моя зарплата · учебная');
   add(wages,'small','Только текущий учебный маршрут. Вымышленные расценки, не реальные зарплаты и не выплаты.');
   add(wages,'strong',money(pay.accruedKop)).dataset.productionWageTotal='';
-  if(role==='owner'&&pay.wagesKop!==undefined){add(wages,'p','Зарплата: '+money(pay.wagesKop));add(wages,'p','Услуги монтажа: '+money(pay.installationKop));}
+  if(role==='owner'&&pay.wagesKop!==undefined){add(wages,'p','Зарплата: '+money(pay.wagesKop));add(wages,'p','Услуги монтажа: '+money(pay.installationKop));if(pay.processingKop!==undefined)add(wages,'p','Подрядная зашивка с крепежом: '+money(pay.processingKop));}
   if(pay.unknownCount)add(wages,'p','Работ без расценки: '+pay.unknownCount+' · известные начисления '+money(pay.knownAccruedKop));
   if(!pay.entries.length)add(wages,'p','Нет принятых операций для начисления.');
   for(const entry of pay.entries){const line=add(wages,'p',entry.taskTitle+(entry.acceptedQuantity!==undefined?' · '+entry.acceptedQuantity+' шт.':'')+(role==='owner'?' · '+roles[entry.payeeRole??entry.employeeRole]:'')+' · '+money(entry.amountKop)+' · '+eventTime.format(new Date(entry.acceptedAt)));line.dataset.productionWageEntry=entry.taskId}
@@ -182,7 +182,7 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
   }
   for(const t of tasks){
    const card=add(body,'section');card.className='kd-v2-card';card.dataset.productionTask=t.role;card.dataset.productionState=t.status;
-   add(card,'h3',t.title);add(card,'p',states[t.status]);add(card,'small',t.assignee?roles[t.eligibleActorRole]+' · учебный исполнитель':'Исполнитель не назначен');
+   add(card,'h3',t.title);if(t.role==='sheather'&&state.scenario==='filledSheathingService')add(card,'small','Крепёж предоставляет подрядчик. Профнастил выдаёт предприятие.');add(card,'p',states[t.status]);add(card,'small',t.assignee?roles[t.eligibleActorRole]+' · учебный исполнитель':'Исполнитель не назначен');
    if(t.plannedQuantity!==undefined)add(card,'p','Учебная партия: '+t.plannedQuantity+' шт.'+(t.acceptedQuantity!==null?' · принято '+t.acceptedQuantity+' шт.':''));
    add(card,'p',t.dueDate?'Срок: '+t.dueDate:'Срок не назначен');
    if(!t.ready)add(card,'p','Ожидает приёмки предыдущей операции');

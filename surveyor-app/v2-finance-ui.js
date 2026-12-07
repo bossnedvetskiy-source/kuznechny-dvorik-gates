@@ -106,7 +106,8 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
        metric(content,'wagesPaid','Зарплата выплачена',p.payroll.wagesPaidKop);
        metric(content,'installationAccrued','Монтаж подрядчика начислен',p.payroll.installationAccruedKop);
        metric(content,'installationPaid','Монтаж подрядчика оплачен',p.payroll.installationPaidKop);
-       if(p.payroll.unknownWages||p.payroll.unknownInstallation)add(content,'small','Начисления без расценки: '+(p.payroll.unknownWages+p.payroll.unknownInstallation));
+       if(p.payroll.knownProcessingAccruedKop||p.payroll.processingPaidKop||p.payroll.unknownProcessing){metric(content,'processingAccrued','Подрядная зашивка начислена',p.payroll.processingAccruedKop);metric(content,'processingPaid','Подрядная зашивка оплачена',p.payroll.processingPaidKop);}
+       if(p.payroll.unknownWages||p.payroll.unknownInstallation||p.payroll.unknownProcessing)add(content,'small','Начисления без расценки: '+(p.payroll.unknownWages+p.payroll.unknownInstallation+p.payroll.unknownProcessing));
        if(p.months.length>1){
         const d=add(content,'details');add(d,'summary','Разбивка фактических учебных записей по месяцам');
         for(const m of p.months){
@@ -114,6 +115,7 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
          metric(row,'receipts','Поступления журнала',m.cashJournal?.netReceiptsKop??null);metric(row,'expenses','Расходы журнала',m.cashJournal?.netExpensesKop??null);
          metric(row,'wagesAccrued','Зарплата начислена',m.payroll.wagesAccruedKop);metric(row,'wagesPaid','Зарплата выплачена',m.payroll.wagesPaidKop);
          metric(row,'installationAccrued','Монтаж начислен',m.payroll.installationAccruedKop);metric(row,'installationPaid','Монтаж оплачен',m.payroll.installationPaidKop);
+         if(m.payroll.knownProcessingAccruedKop||m.payroll.processingPaidKop||m.payroll.unknownProcessing){metric(row,'processingAccrued','Подрядная зашивка начислена',m.payroll.processingAccruedKop);metric(row,'processingPaid','Подрядная зашивка оплачена',m.payroll.processingPaidKop);}
         }
        }
       }
@@ -170,7 +172,7 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
   const label=r=>name(r)+' · '+title(r)+' · '+r.instanceId.slice(0,8);
   if(!view.groups.length)add(body,'p','Нет начислений в учебном архиве. Они появятся после приёмки в цехе.');
   for(const g of view.groups){
-   const c=add(body,'section');c.className='kd-v2-card';c.dataset.settlementPayee=g.payeeId;add(c,'h4',name(g));add(c,'small',g.costGroup==='installation'?'Услуги подрядчика':'Зарплата');
+   const c=add(body,'section');c.className='kd-v2-card';c.dataset.settlementPayee=g.payeeId;add(c,'h4',name(g));add(c,'small',g.costGroup==='installation'?'Услуги монтажа':g.costGroup==='processing'?'Подрядная зашивка с крепежом':'Зарплата');
    for(const [k,l] of [['totalAccruedKop','Начислено'],['paidKop','Выплачено'],['totalRemainingKop','Осталось']])add(c,'p',l+': '+money(g[k])).dataset.settlementPayeeMetric=k;
    const d=add(c,'details');add(d,'summary','Наряды · '+g.rows.length);
    for(const r of g.rows){
