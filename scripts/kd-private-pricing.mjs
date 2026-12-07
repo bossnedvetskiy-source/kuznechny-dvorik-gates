@@ -351,12 +351,9 @@ function forgedPaintSurfaceReview(p,areaMilliM2){
   if(!perimeter){unresolvedProfileCodes.add(row.key);continue}
   profileSurfaceMilliM2+=row.used*perimeter;
  }
- // The installed closure kit includes 5 m of 40×20×2 tube. It is priced as
- // one kit, so add its known painted outer surface here, not as a second BOM.
- const closureTubeSurfaceMilliM2=p.article==='Арт.6'&&p.product==='set'&&p.hardware.closures==='installed'&&!p.rows.some(row=>row.key==='tube-40x20x2')?600*p.quantity:0;
- const minimumKnownSurfaceMilliM2=Math.ceil(profileSurfaceMilliM2+closureTubeSurfaceMilliM2);
+ const minimumKnownSurfaceMilliM2=Math.ceil(profileSurfaceMilliM2);
  if(areaMilliM2<minimumKnownSurfaceMilliM2)throw Error('Площадь покраски меньше уже известной площади профилей и закрывашки');
- return {basis:'knownExternalProfileSurface',minimumKnownSurfaceMilliM2,profileSurfaceMilliM2:Math.ceil(profileSurfaceMilliM2),closureTubeSurfaceMilliM2,providedAreaMilliM2:areaMilliM2,areaAboveKnownMinimumMilliM2:areaMilliM2-minimumKnownSurfaceMilliM2,unresolvedProfileCodes:[...unresolvedProfileCodes].sort(),nonProfileRows,requiresManualReview:true};
+ return {basis:'knownExternalProfileSurface',minimumKnownSurfaceMilliM2,profileSurfaceMilliM2:minimumKnownSurfaceMilliM2,providedAreaMilliM2:areaMilliM2,areaAboveKnownMinimumMilliM2:areaMilliM2-minimumKnownSurfaceMilliM2,unresolvedProfileCodes:[...unresolvedProfileCodes].sort(),nonProfileRows,requiresManualReview:true};
 }
 function forgedPaintConsumables(p,plan,book){
  const keys=['version','sourceRevision','cardRevision','article','product','quantity','hardware','areaMilliM2','finish','allocation'];
