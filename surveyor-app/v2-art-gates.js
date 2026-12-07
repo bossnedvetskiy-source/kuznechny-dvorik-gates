@@ -546,10 +546,13 @@ export function mountArtGateCatalog(root,{onBack,onLegacy,draft,onDraft,onQuote,
    color.oninput=()=>{if(paintSpec&&paintSpec.mode!=='none'){paintSpec=normalizeArtGatePaint({mode:paintSpec.mode,color:color.value});renderPrice()}};
   }
   const label=document.createElement('label'),caption=document.createElement('span'),fill=document.createElement('select');caption.textContent='Заполнение · для комплектации';fill.dataset.artFill='';
-  for(const [v,t] of (forged?[['open','Без заполнения'],['sheet','Профнастил']]:[['unknown','Уточнить'],['sheet','Профнастил'],['open','Без заполнения'],['other','Другое заполнение']]))fill.add(new Option(t,v));fill.value=fillState.fill;label.append(caption,fill);detail.append(label);
+  for(const [v,t] of (forged?[['open','Без заполнения']]:[['unknown','Уточнить'],['sheet','Профнастил'],['open','Без заполнения'],['other','Другое заполнение']]))fill.add(new Option(t,v));
+   // Preserve the saved value for review, but do not offer it for new forged frames.
+   if(forged&&fillState.fill==='sheet'){const legacy=new Option('Профнастил · прежняя комплектация','sheet');legacy.disabled=true;fill.add(legacy);}
+   fill.value=fillState.fill;label.append(caption,fill);detail.append(label);
   const note=document.createElement('small');note.textContent='Заполнение, покраска и фурнитура сохраняются в черновике. Формула цены по этим параметрам пока не подтверждена.';detail.append(note);
   const refreshSheetSpec=mountSheetSpecFields(detail,{kind:'artGates',state:fillState,onChange:renderPrice});
-  fill.onchange=()=>{fillState.fill=fill.value;if(fillState.fill!=='sheet')delete fillState.sheetSpec;refreshSheetSpec();renderPrice()};
+  fill.onchange=()=>{if(forged&&fill.value!=='open'){fill.value=fillState.fill;return}fillState.fill=fill.value;if(fillState.fill!=='sheet')delete fillState.sheetSpec;if(forged)fill.querySelector('option[value="sheet"]')?.remove();refreshSheetSpec();renderPrice()};
   const button=document.createElement('button');button.type='button';button.className='kd-v2-action primary';button.dataset.artCalculate='';button.textContent=forged?'Цена каркаса пока не подтверждена':onQuote?'Рассчитать по формуле':'Сервер расчёта не подключён';detail.append(button);
   const result=document.createElement('div');result.dataset.artResult='';result.setAttribute('role','status');detail.append(result);
   button.onclick=async()=>{

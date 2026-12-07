@@ -4600,6 +4600,7 @@ test('forged frame preset reuses catalogue, retains hardware and product after r
  await expect(home.locator('[data-art-article="Арт.6"]')).not.toContainText('56 600');
  await home.locator('[data-art-article="Арт.6"]').click();
  await expect(home.locator('[data-art-fill]')).toHaveValue('open');
+ await expect(home.locator('[data-art-fill] option[value="sheet"]')).toHaveCount(0);
  await expect(home.locator('[data-art-calculate]')).toBeDisabled();
  await home.locator('[data-forged-product]').selectOption('wicket');
  await expect(home.locator('[data-art-field="gateWidthMm"]')).toHaveCount(0);
