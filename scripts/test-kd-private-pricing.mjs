@@ -620,3 +620,29 @@ console.log('Forged fill: exact sheet layout, private tariffs, fasteners, separa
  assert.equal(run(draft,{...book,entries:book.entries.map(e=>({...e,rateKop:0}))}).directKop,21000);
 }
 console.log('Complete forged planning: core/fill/paint, exact sum, missing components and release locks passed');
+
+{
+ const {projectFinishedArticleMaterials}=await import('./kd-private-pricing.mjs');
+ const card={...forgedCard,article:'Арт.6',dimensions:{leafMm:1665,wicketMm:940,heightMm:1800}};
+ const data={...transfer,articles:transfer.articles.map(c=>c.article==='Арт.6'?card:c)};
+ const d={article:'Арт.6',dimensions:{gateWidthMm:3400,gateHeightMm:1800,wicketWidthMm:1000,wicketHeightMm:1800},options:{installation:true,posts:false},hardwareSpec:'standard',fill:'sheet',sheetSpec:{material:'profileSheet',color:'synthetic',profile:'С10',thicknessMm:0.5}};
+ const p=projectFinishedArticleMaterials(data,d);
+ assert.equal(p.status,'preliminary');
+ assert.equal(p.rows.find(r=>r.key==='forged-gate-hinge').buy,4);
+ assert.equal(p.rows.find(r=>r.key==='forged-wicket-hinge').buy,2);
+ assert.equal(p.rows.find(r=>r.key==='forged-lock-set').buy,1);
+ assert.equal(p.rows.find(r=>r.key==='forged-closure-kit').buy,1);
+ assert.equal(p.cuts.find(r=>r.key==='tube-40x25x2').blankMm,2998*2+7200);
+ for(const cut of p.cuts){
+  assert.equal(cut.kerfMm,cut.bins.reduce((n,b)=>n+b.parts.length,0)*3);
+  assert.equal(cut.blankMm+cut.kerfMm+cut.remainderMm,cut.stockCount*6000);
+ }
+ assert.equal(projectForgedCoreMaterials(card,{hardware:{gateHinges:'installed'}}).cuts[0].kerfMm,4*3.5);
+ assert.equal(p.sheets.length,1);assert.equal(p.sheets[0].quantity,4);assert.equal(p.sheets[0].lengthMm,1800);
+ assert.equal(p.sheets[0].cutLengthMm,null);assert.equal(p.canPurchase,false);assert.equal(p.canReleaseProduction,false);
+ assert(!JSON.stringify(p).includes('DO_NOT_EXPORT'));
+ for(const patch of [{hardwareSpec:undefined},{forgedFrame:{}},{options:{posts:true}},{dimensions:{...d.dimensions,gateWidthMm:3500}}])assert.equal(projectFinishedArticleMaterials(data,{...d,...patch}).status,'needsVerification');
+ assert.equal(projectFinishedArticleMaterials(null,d).reason,'privateSourceMissing');
+ assert.throws(()=>projectFinishedArticleMaterials({...data,articles:data.articles.map(c=>c.article==='Арт.6'?{...c,dimensions:{...c.dimensions,leafMm:1700}}:c)},d));
+}
+console.log('Finished Art.6 material projection: shared core, distinct kerf, C10 rows and release locks passed');

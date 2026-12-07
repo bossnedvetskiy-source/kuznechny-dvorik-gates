@@ -3,7 +3,7 @@
 // This module contains no real rates and must not receive them in a browser.
 import {ART_GATE_CATALOG,artGateRequest,normalizeForgedFrame,normalizeForgedHardware} from '../surveyor-app/v2-art-gates.js';
 import {purchaseScenarioCost,capacityCostScenario} from '../surveyor-app/v2-scenario-pricing.js';
-import {normalizeSheetSpec,reviewedProfileSheetRows} from '../surveyor-app/v2-sheet-spec.js';
+import {normalizeSheetSpec,reviewedProfileSheetRows,finishedGateSheetPurchases,FINISHED_GATE_SHEET_POLICY} from '../surveyor-app/v2-sheet-spec.js';
 import {packStock} from '../surveyor-app/simple-gate-engine.js';
 import {swingFramePlan} from '../surveyor-app/v2-swing-frame.js';
 import {makeSwingQuote} from '../surveyor-app/simple-gate-quote.js';
@@ -70,7 +70,8 @@ function forgedHardwareParts(selection,quantity){
  return {materials,operations};
 }
 
-export function projectForgedCoreMaterials(card,request={}){
+export function projectForgedCoreMaterials(card,request={}){return projectForgedCoreMaterialsWithKerf(card,request,3.5)}
+function projectForgedCoreMaterialsWithKerf(card,request,kerf){
  const {product='set',quantity=1,hardware={}}=request;
  const code=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,80}$/.test(v);
  const label=v=>typeof v==='string'&&v.trim().length>0&&v.length<=160;
@@ -115,10 +116,10 @@ export function projectForgedCoreMaterials(card,request={}){
  const rows=[],cuts=[];
  for(const [key,g] of groups){
   if(decor.has(key))throw Error('Один код для разных единиц');
-  const packed=packStock(g.pieces.map(v=>v+3.5));
-  const blankMm=g.pieces.reduce((n,v)=>n+v,0),kerfMm=g.pieces.length*3.5;
+  const packed=packStock(g.pieces.map(v=>v+kerf));
+  const blankMm=g.pieces.reduce((n,v)=>n+v,0),kerfMm=g.pieces.length*kerf;
   rows.push({key,label:g.label,unit:'м',used:blankMm/1000,buy:packed.purchaseMm/1000,referenceOnly:false});
-  cuts.push({key,stockCount:packed.count,blankMm,kerfMm,remainderMm:packed.purchaseMm-blankMm-kerfMm,bins:packed.bins.map(b=>({parts:b.parts.map(v=>v-3.5),remainingMm:6000-b.used}))});
+  cuts.push({key,stockCount:packed.count,blankMm,kerfMm,remainderMm:packed.purchaseMm-blankMm-kerfMm,bins:packed.bins.map(b=>({parts:b.parts.map(v=>v-kerf),remainingMm:6000-b.used}))});
  }
  for(const [key,d] of decor)rows.push({key,label:d.label,unit:'шт.',used:d.count,buy:d.count,referenceOnly:false});
  const extras=forgedHardwareParts(selection,quantity),keys=new Set(rows.map(r=>r.key));
@@ -128,7 +129,8 @@ export function projectForgedCoreMaterials(card,request={}){
 
 
 // Private source index. Legacy quantities are references, never a quote or cut list.
-export function projectForgedImportedArticle(transfer,request={}){
+export function projectForgedImportedArticle(transfer,request={}){return projectForgedImportedArticleWithKerf(transfer,request,3.5)}
+function projectForgedImportedArticleWithKerf(transfer,request,kerf){
  const {article,product='set',quantity=1,hardware={}}=request;
  if(!transfer||transfer.schema!=='kd-forged-private-transfer-v2'||transfer.status!=='privateDraft'||!Array.isArray(transfer.articles)||!['set','gate','wicket'].includes(product)||!Number.isSafeInteger(quantity)||quantity<1||quantity>100||Object.keys(request).some(k=>!['article','product','quantity','hardware'].includes(k)))throw Error('Проверьте источник и параметры');
  const expected=new Set(ART_GATE_CATALOG.map(a=>a.article));
@@ -140,7 +142,7 @@ export function projectForgedImportedArticle(transfer,request={}){
  if(index.size!==expected.size||!index.has(article))throw Error('Неполная база артикулов');
  const card=index.get(article);
  const selection=normalizeForgedHardware(product,hardware);
- if(card.status==='draft')return projectForgedCoreMaterials(card,{product,quantity,hardware:selection});
+ if(card.status==='draft')return projectForgedCoreMaterialsWithKerf(card,{product,quantity,hardware:selection},kerf);
  if(card.version!==1||card.geometryStatus!=='legacyWorkbookReference'||typeof card.revision!=='string'||!/^[a-zA-Z0-9_А-Я-]{1,100}$/u.test(card.revision))throw Error('Неизвестный источник исходной карточки');
  const selected=product==='set'?['gate','wicket']:[product],groups=new Map(),unresolved=[];
  for(const side of selected){
@@ -410,4 +412,25 @@ function forgedFillScenario(p,draft,plan,book){
  add('forged-fill-'+p.article.slice(4).replaceAll('С','C')+'-'+p.product,'wages','job',p.quantity);
  const sum=(rows)=>{let n=0;for(const r of rows){n+=r.costKop;if(!Number.isSafeInteger(n))throw Error('Сумма превышает допустимую точность')}return n};
  return {version:1,status:missing.length?'partialScenario':'plannedScenario',sourceRevision:plan.sourceRevision,tariffRevision:book.revision,sheetSpec,rows,lines,missing,fillTotalKop:missing.length?null:sum(lines),canPurchase:false,canPost:false,canQuote:false,canIssue:false,canReleaseProduction:false};
+}
+
+// Private quantity projection for the approved standard finished Art.6 pilot.
+// Reuses the same source card, stock packing and hardware identities as frames.
+// Never accepts a client-supplied BOM, rate or release approval.
+export function projectFinishedArticleMaterials(transfer,draft){
+ const blocked={version:1,article:draft?.article??null,status:'needsVerification',canQuote:false,canPurchase:false,canIssue:false,canReleaseProduction:false};
+ const unavailable=reason=>({...blocked,reason,rows:[],sheets:[],cuts:null});
+ if(!draft||draft.forgedFrame||draft.article!=='Арт.6'||draft.hardwareSpec!=='standard'||draft.fill!=='sheet'||draft.options?.posts!==false)return unavailable('unsupportedConfiguration');
+ const x=draft.dimensions;
+ if(x?.gateWidthMm!==3400||x.gateHeightMm!==1800||x.wicketWidthMm!==1000||x.wicketHeightMm!==1800)return unavailable('nonstandardOpening');
+ const spec=normalizeSheetSpec(draft.sheetSpec,'profileSheet'),purchases=finishedGateSheetPurchases(draft);
+ if(!spec||!purchases.length)return unavailable('sheetSpecificationMissing');
+ const hardware={gateHinges:'installed',wicketHinges:'installed',lock:'installed',closures:'installed'};
+ if(!transfer)return unavailable('privateSourceMissing');
+ const p=projectForgedImportedArticleWithKerf(transfer,{article:draft.article,product:'set',quantity:1,hardware},3);
+ if(p.status!=='scenario'||p.geometryStatus!=='standardReference')return unavailable('unverifiedArticle');
+ if(p.dimensions.leafMm!==1665||p.dimensions.wicketMm!==940||p.dimensions.heightMm!==1800)return unavailable('cardGeometryMismatch');
+ const sheets=purchases.map(r=>({...r,material:'profileSheet',...spec,cutLengthMm:null,status:'preliminary',canPurchase:false}));
+ const missing=['approvedDrawing','paintSurfaceAndConsumables','fillFasteners','installationSpecification',...(!spec.color?['sheetColor']:[]),...(!spec.thicknessMm?['sheetThickness']:[]),...(!spec.coating?['sheetCoating']:[])];
+ return {...blocked,status:'preliminary',cardRevision:p.cardRevision,sheetPolicy:FINISHED_GATE_SHEET_POLICY,metalKerfMm:3,rows:p.rows,cuts:p.cuts,sheets,missing};
 }

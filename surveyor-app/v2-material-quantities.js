@@ -1,6 +1,6 @@
 
 import {readBasket} from './v2-basket.js';
-import {reviewedProfileSheetRows} from './v2-sheet-spec.js';
+import {reviewedProfileSheetRows,finishedGateSheetPurchases} from './v2-sheet-spec.js';
 import {swingFramePlan} from './v2-swing-frame.js';
 import {picketSitePlan} from './v2-pickets.js';
 import {profileFencePlan} from './v2-profile-fence.js';
@@ -111,36 +111,7 @@ export function basketMaterialQuantities(items){
  })};
 }
 
-// Supplier quantities only. One complete sheet covers 1190 mm; each
-// additional overlapping sheet adds 1100 mm. The last sheet may be shared
-// by the two leaves when their combined requirements fit its full width.
-// No cutting instructions, prices, or production approval are generated.
-export const FINISHED_GATE_SHEET_POLICY='c10-shared-leaves-v1';
-const C10_FULL=1190,C10_WORK=1100;
-export function finishedGateSheetCounts(leftMm,rightMm,wicketMm){
- if(![leftMm,rightMm,wicketMm].every(v=>Number.isSafeInteger(v)&&v>0&&v<=8000))throw Error('Проверьте ширину створок без ответок');
- const count=w=>Math.max(1,Math.ceil((w-(C10_FULL-C10_WORK))/C10_WORK));
- const left=count(leftMm),right=count(rightMm);
- const leftLast=leftMm-(left-1)*C10_WORK,rightLast=rightMm-(right-1)*C10_WORK;
- return {gate:left+right-(leftLast+rightLast<=C10_FULL?1:0),wicket:count(wicketMm)};
-}
-export function finishedGateSheetPurchases(d){
- if(d.forgedFrame||d.fill!=='sheet'||!['С10','C10'].includes(String(d.sheetSpec?.profile??'').trim().toUpperCase()))return [];
- const x=d.dimensions;
- if(!x||![x.gateWidthMm,x.wicketWidthMm,x.gateHeightMm,x.wicketHeightMm].every(v=>Number.isSafeInteger(v)&&v>0))return [];
- // Standard finished kit: two 25 mm receivers, 20 mm central
- // gate gap, 10 mm wicket gap. No post/installation dimension inference.
- // Legacy standard envelope retains its previously confirmed 3+1 count;
- // nonstandard widths require explicitly selected standard hardware.
- if(d.hardwareSpec!=='standard'&&(x.gateWidthMm!==3400||x.wicketWidthMm!==1000))return [];
- const gateClear=x.gateWidthMm-50-20,wicketClear=x.wicketWidthMm-50-10;
- const count=finishedGateSheetCounts(Math.floor(gateClear/2),Math.ceil(gateClear/2),wicketClear);
- const length=h=>h+(d.article==='Арт.6'?0:300);
- const gateLength=length(x.gateHeightMm),wicketLength=length(x.wicketHeightMm);
- const fields={widthMm:C10_FULL,workingWidthMm:C10_WORK};
- if(gateLength===wicketLength)return [{lineKey:'gate-fill',...fields,lengthMm:gateLength,quantity:count.gate+count.wicket}];
- return [{lineKey:'gate-fill-gate',...fields,lengthMm:gateLength,quantity:count.gate},{lineKey:'gate-fill-wicket',...fields,lengthMm:wicketLength,quantity:count.wicket}];
-}
+export {FINISHED_GATE_SHEET_POLICY,finishedGateSheetCounts,finishedGateSheetPurchases} from './v2-sheet-spec.js';
 // Separate draft purchase rows. Never infer a color, thickness or material from a picture.
 // All existing basket fields are preliminary, no supplier order may be issued here.
 export function preliminarySheetProcurement(items,reviewedLayouts=[]){
