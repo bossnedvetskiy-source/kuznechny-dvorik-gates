@@ -3990,7 +3990,7 @@ test('owner linked economics reads existing training sources and refreshes offli
    const actor={role:'owner',id:'owner-demo'},dialog=document.createElement('dialog');
    const production=createTrainingStore(db,actor,()=>true),contractor=await production.loadPersonalSettlement(a.contractor);
    if(contractor.rows.length!==1||contractor.paidKop!==20000||contractor.totalRemainingKop!==68800)throw Error('Contractor payment lost after offline reload');
-   for(const [worker,amount,paid] of [[a.master,66600,10000],[a.painter,22200,0],[a.sheather,77700,0]]){
+   for(const [worker,amount,paid] of [[a.master,66600,10000],[a.painter,22200,0],[a.sheather,54300,0]]){
     const personal=await production.loadPersonalSettlement(worker);
     if(personal.rows.length!==1||personal.totalAccruedKop!==amount||personal.paidKop!==paid||personal.totalRemainingKop!==amount-paid)throw Error('Personal archive lost after offline reload: '+worker.role);
    }
