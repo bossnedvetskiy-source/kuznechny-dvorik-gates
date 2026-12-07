@@ -427,10 +427,14 @@ export function projectFinishedArticleMaterials(transfer,draft){
  if(!spec||!purchases.length)return unavailable('sheetSpecificationMissing');
  const hardware={gateHinges:'installed',wicketHinges:'installed',lock:'installed',closures:'installed'};
  if(!transfer)return unavailable('privateSourceMissing');
- const p=projectForgedImportedArticleWithKerf(transfer,{article:draft.article,product:'set',quantity:1,hardware},3);
+ // A trusted private caller may supply one recovered reference card without
+ // pretending that the remaining 37-card transfer has been restored.
+ const single=transfer.schema==='kd-forged-private-card-v1';
+ if(single&&(transfer.status!=='privateDraft'||transfer.card?.article!==draft.article))return unavailable('unverifiedArticle');
+ const p=single?projectForgedCoreMaterialsWithKerf(transfer.card,{product:'set',quantity:1,hardware},3):projectForgedImportedArticleWithKerf(transfer,{article:draft.article,product:'set',quantity:1,hardware},3);
  if(p.status!=='scenario'||p.geometryStatus!=='standardReference')return unavailable('unverifiedArticle');
  if(p.dimensions.leafMm!==1665||p.dimensions.wicketMm!==940||p.dimensions.heightMm!==1800)return unavailable('cardGeometryMismatch');
  const sheets=purchases.map(r=>({...r,material:'profileSheet',...spec,cutLengthMm:null,status:'preliminary',canPurchase:false}));
- const missing=['approvedDrawing','paintSurfaceAndConsumables','fillFasteners','installationSpecification',...(!spec.color?['sheetColor']:[]),...(!spec.thicknessMm?['sheetThickness']:[]),...(!spec.coating?['sheetCoating']:[])];
- return {...blocked,status:'preliminary',cardRevision:p.cardRevision,sheetPolicy:FINISHED_GATE_SHEET_POLICY,metalKerfMm:3,rows:p.rows,cuts:p.cuts,sheets,missing};
+ const missing=['approvedDrawing','paintSurfaceAndConsumables','fillFasteners','installationSpecification',...(single?['materialCatalogBinding']:[]),...(!spec.color?['sheetColor']:[]),...(!spec.thicknessMm?['sheetThickness']:[]),...(!spec.coating?['sheetCoating']:[])];
+ return {...blocked,status:'preliminary',cardRevision:p.cardRevision,sheetPolicy:FINISHED_GATE_SHEET_POLICY,metalKerfMm:3,forgeMm:p.forgeMm,hardwareOperations:p.hardwareOperations,rows:p.rows,cuts:p.cuts,sheets,missing};
 }

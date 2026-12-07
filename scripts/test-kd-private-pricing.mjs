@@ -643,6 +643,13 @@ console.log('Complete forged planning: core/fill/paint, exact sum, missing compo
  assert(!JSON.stringify(p).includes('DO_NOT_EXPORT'));
  for(const patch of [{hardwareSpec:undefined},{forgedFrame:{}},{options:{posts:true}},{dimensions:{...d.dimensions,gateWidthMm:3500}}])assert.equal(projectFinishedArticleMaterials(data,{...d,...patch}).status,'needsVerification');
  assert.equal(projectFinishedArticleMaterials(null,d).reason,'privateSourceMissing');
+ const one={schema:'kd-forged-private-card-v1',status:'privateDraft',card};
+ const recovered=projectFinishedArticleMaterials(one,d);
+ assert.deepEqual(recovered.rows,p.rows);assert.deepEqual(recovered.cuts,p.cuts);
+ assert.deepEqual(recovered.sheets,p.sheets);assert.equal(recovered.forgeMm,p.forgeMm);
+ assert(recovered.missing.includes('materialCatalogBinding'));assert.equal(recovered.canPurchase,false);
+ assert.equal(projectFinishedArticleMaterials({...one,card:{...card,article:'Арт.18'}},d).reason,'unverifiedArticle');
+ assert.equal(projectFinishedArticleMaterials({...one,status:'approved'},d).reason,'unverifiedArticle');
  assert.throws(()=>projectFinishedArticleMaterials({...data,articles:data.articles.map(c=>c.article==='Арт.6'?{...c,dimensions:{...c.dimensions,leafMm:1700}}:c)},d));
 }
 console.log('Finished Art.6 material projection: shared core, distinct kerf, C10 rows and release locks passed');
