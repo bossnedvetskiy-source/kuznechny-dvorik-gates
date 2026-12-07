@@ -653,3 +653,24 @@ console.log('Complete forged planning: core/fill/paint, exact sum, missing compo
  assert.throws(()=>projectFinishedArticleMaterials({...data,articles:data.articles.map(c=>c.article==='Арт.6'?{...c,dimensions:{...c.dimensions,leafMm:1700}}:c)},d));
 }
 console.log('Finished Art.6 material projection: shared core, distinct kerf, C10 rows and release locks passed');
+
+// Finished Art.6: price known rows using the same private core arithmetic;
+// do not substitute the historical frame wage or multiply hardware twice.
+{
+ const {calculateFinishedArticlePartialScenario,projectFinishedArticleMaterials}=await import('./kd-private-pricing.mjs');
+ const card={...forgedCard,article:'Арт.6',dimensions:{leafMm:1665,wicketMm:940,heightMm:1800}};
+ const one={schema:'kd-forged-private-card-v1',status:'privateDraft',card};
+ const d={article:'Арт.6',dimensions:{gateWidthMm:3400,gateHeightMm:1800,wicketWidthMm:1000,wicketHeightMm:1800},options:{installation:true,posts:false},hardwareSpec:'standard',fill:'sheet',sheetSpec:{material:'profileSheet',profile:'С10',thicknessMm:0.5,color:'test'}};
+ const p=projectFinishedArticleMaterials(one,d),rate=(code,group,unit,rateKop=100)=>({code,group,unit,rateKop});
+ const book={version:1,status:'draft',revision:14,entries:[...p.rows.map(r=>rate(r.key,'materials',r.unit==='м'?'metre':'piece')),rate('forged-processing-per-m','wages','metre'),rate('forged-weld-6-set','wages','job',500000),...p.hardwareOperations.map(r=>rate(r.code,r.group,r.unit,100000))]};
+ const q=calculateFinishedArticlePartialScenario(one,d,book);
+ assert.equal(q.status,'partialScenario');assert.equal(q.knownDirectKop,q.lines.reduce((n,r)=>n+r.costKop,0));
+ assert.equal(q.lines.length,p.rows.length+1);assert.equal(q.directKop,null);assert.equal(q.profitKop,null);
+ assert(!q.lines.some(r=>r.code==='forged-weld-6-set'||r.code.startsWith('forged-install-')));
+ assert(q.missing.includes('finishedWageBasis'));assert(q.missing.includes('sheetRateBinding'));assert(q.missing.includes('installationRate'));assert(!q.canQuote&&!q.canPost&&!q.canReleaseProduction);
+ const empty=calculateFinishedArticlePartialScenario(one,d,{...book,entries:[]});assert.equal(empty.knownDirectKop,null);assert.equal(empty.directKop,null);
+ const zero=calculateFinishedArticlePartialScenario(one,d,{...book,entries:book.entries.map(r=>({...r,rateKop:0}))});assert.equal(zero.knownDirectKop,0);assert.equal(zero.directKop,null);
+ assert.throws(()=>calculateFinishedArticlePartialScenario(one,d,{...book,entries:book.entries.map((r,i)=>i===0?{...r,unit:'job'}:r)}));
+ assert.equal(calculateFinishedArticlePartialScenario(null,d,book).status,'needsVerification');
+}
+console.log('Finished Art.6 economics: known partial costs, unknown wage basis, no duplicate hardware labor, no quote/release passed');

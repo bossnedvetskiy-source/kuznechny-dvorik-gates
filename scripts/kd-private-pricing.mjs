@@ -237,6 +237,14 @@ function forgedRateIndex(book){
  return index;
 }
 
+// Shared private rate lookup and purchase arithmetic. A missing rate never
+// becomes a zero expense, and group/unit mismatch is a data error.
+function priceForgedLine(index,code,group,unit,quantity){
+ const rate=index.get(code);
+ if(rate&&(rate.unit!==unit||rate.group!==group))throw Error('Единица или группа ставки не совпадает: '+code);
+ const costKop=quantity===0?0:purchaseScenarioCost({referenceOnly:false,buy:quantity,unit:unit==='metre'?'м':'шт.'},rate?.rateKop??null);
+ return {code,group,unit,quantity,costKop};
+}
 function costForgedProjection(p,book){
  const identity={article:p.article,product:p.product,quantity:p.quantity,cardRevision:p.cardRevision,geometryStatus:p.geometryStatus,hardware:p.hardware};
  const blocked={canQuote:false,canIssue:false,canReleaseProduction:false};
@@ -245,11 +253,9 @@ function costForgedProjection(p,book){
  const articleKey=p.article.slice(4).replaceAll('С','C');
  const lines=[],missing=[];
  function add(code,group,unit,quantity){
-  const rate=index.get(code);
-  if(rate&&(rate.unit!==unit||rate.group!==group))throw Error('Единица или группа ставки не совпадает: '+code);
-  const costKop=quantity===0?0:purchaseScenarioCost({referenceOnly:false,buy:quantity,unit:unit==='metre'?'м':'шт.'},rate?.rateKop??null);
-  if(costKop===null)missing.push(code);
-  lines.push({code,group,unit,quantity,costKop});
+  const line=priceForgedLine(index,code,group,unit,quantity);
+  if(line.costKop===null)missing.push(code);
+  lines.push(line);
  }
  for(const row of p.rows)add(row.key,'materials',row.unit==='м'?'metre':'piece',row.buy);
  add('forged-processing-per-m','wages','metre',p.forgeMm/1000);
@@ -437,4 +443,32 @@ export function projectFinishedArticleMaterials(transfer,draft){
  const sheets=purchases.map(r=>({...r,material:'profileSheet',...spec,cutLengthMm:null,status:'preliminary',canPurchase:false}));
  const missing=['approvedDrawing','paintSurfaceAndConsumables','fillFasteners','installationSpecification',...(single?['materialCatalogBinding']:[]),...(!spec.color?['sheetColor']:[]),...(!spec.thicknessMm?['sheetThickness']:[]),...(!spec.coating?['sheetCoating']:[])];
  return {...blocked,status:'preliminary',cardRevision:p.cardRevision,sheetPolicy:FINISHED_GATE_SHEET_POLICY,metalKerfMm:3,forgeMm:p.forgeMm,hardwareOperations:p.hardwareOperations,rows:p.rows,cuts:p.cuts,sheets,missing};
+}
+
+// Preliminary costing for finished Art.6. Use the existing quantity projection
+// and private draft rate book, not the historical complete-gate selling quote.
+// The wage basis, fastening, sheet rate mapping and paint allocation are not
+// yet approved for this path. Do not silently include the frame wage and its
+// separate hardware jobs in the finished-gate wage.
+export function calculateFinishedArticlePartialScenario(transfer,draft,book){
+ const p=projectFinishedArticleMaterials(transfer,draft);
+ const blocked={canPurchase:false,canPost:false,canQuote:false,canIssue:false,canReleaseProduction:false};
+ const identity={article:p.article,cardRevision:p.cardRevision??null,sheetPolicy:p.sheetPolicy??null,configuration:structuredClone(draft)};
+ if(p.status!=='preliminary')return {...identity,status:'needsVerification',reason:p.reason,lines:[],knownDirectKop:null,directKop:null,...blocked};
+ const index=forgedRateIndex(book),lines=[],seen=new Set();
+ const add=(code,group,unit,quantity)=>{
+  if(seen.has(code))throw Error('Повторная позиция материала или операции');
+  seen.add(code);lines.push(priceForgedLine(index,code,group,unit,quantity));
+ };
+ for(const row of p.rows){
+  // This reconstructed placeholder is not a supplier/material identity.
+  if(row.key==='decor-pike-unverified'){lines.push({code:row.key,group:'materials',unit:'piece',quantity:row.buy,costKop:null});seen.add(row.key);continue}
+  add(row.key,'materials',row.unit==='м'?'metre':'piece',row.buy);
+ }
+ add('forged-processing-per-m','wages','metre',p.forgeMm/1000);
+ const known=lines.filter(x=>x.costKop!==null);
+ let knownDirectKop=known.length?0:null;
+ for(const line of known){knownDirectKop+=line.costKop;if(!Number.isSafeInteger(knownDirectKop))throw Error('Сумма превышает допустимую точность')}
+ const missing=[...new Set([...p.missing,...lines.filter(x=>x.costKop===null).map(x=>x.code),'sheetRateBinding','finishedWageBasis','weldingConsumables','paintAllocation',...(draft.options?.installation?['installationRate']:[])])];
+ return {...identity,status:'partialScenario',tariffRevision:book.revision,lines,missing,knownDirectKop,directKop:null,materialKop:null,wagesKop:null,profitKop:null,...blocked};
 }
