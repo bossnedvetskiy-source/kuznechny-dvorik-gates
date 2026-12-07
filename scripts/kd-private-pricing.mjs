@@ -352,7 +352,7 @@ function forgedPaintSurfaceReview(p,areaMilliM2){
   profileSurfaceMilliM2+=row.used*perimeter;
  }
  const minimumKnownSurfaceMilliM2=Math.ceil(profileSurfaceMilliM2);
- if(areaMilliM2<minimumKnownSurfaceMilliM2)throw Error('Площадь покраски меньше уже известной площади профилей и закрывашки');
+ if(areaMilliM2<minimumKnownSurfaceMilliM2)throw Error('Площадь покраски меньше уже известной площади профилей');
  return {basis:'knownExternalProfileSurface',minimumKnownSurfaceMilliM2,profileSurfaceMilliM2:minimumKnownSurfaceMilliM2,providedAreaMilliM2:areaMilliM2,areaAboveKnownMinimumMilliM2:areaMilliM2-minimumKnownSurfaceMilliM2,unresolvedProfileCodes:[...unresolvedProfileCodes].sort(),nonProfileRows,requiresManualReview:true};
 }
 function forgedPaintConsumables(p,plan,book){
