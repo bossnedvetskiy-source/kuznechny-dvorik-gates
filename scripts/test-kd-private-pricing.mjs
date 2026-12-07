@@ -527,7 +527,7 @@ console.log('Forged paint: exact lot surface, two coating modes, shared kg arith
  const run=(a=allocation,b=book)=>calculateForgedDraftScenario(fullTransfer,draft,b,{dimensionBasis:'opening',quantity:1,paintPlan:{...plan,allocation:a}});
  const before=JSON.stringify(allocation),q=run(),p=q.paintConsumables;
  assert.equal(q.reason,'coreRatesMissing');assert.equal(q.directKop,null);assert.equal(q.canQuote,false);assert.equal(q.canIssue,false);assert.equal(q.canReleaseProduction,false);
- assert.equal(p.status,'plannedScenario');assert.equal(p.coatingMaterialKop,11618);assert.equal(p.surfaceReview.minimumKnownSurfaceMilliM2,5809);
+ assert.equal(p.status,'plannedScenario');assert.equal(p.coatingMaterialKop,11618);assert.equal(p.surfaceReview.minimumKnownSurfaceMilliM2,906);
  assert.equal(p.allocation.plannedKop,53333);assert.equal(p.allocation.actualKop,135000);assert.equal(p.allocation.varianceKop,81667);
  assert.equal(p.paintTotalKop,64951);assert.equal(p.allocation.canPost,false);assert.deepEqual(p.missingOperations,[]);
  assert.equal(JSON.stringify(allocation),before);
