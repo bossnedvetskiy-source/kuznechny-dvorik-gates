@@ -1,7 +1,7 @@
 // Private-runtime preparation only. Not a deployed endpoint, not auth.
 // The caller is responsible for authorization, approved tariff storage and revision lookup.
 // This module contains no real rates and must not receive them in a browser.
-import {ART_GATE_CATALOG,artGateRequest,normalizeForgedFrame,normalizeForgedHardware} from '../surveyor-app/v2-art-gates.js';
+import {ART_GATE_CATALOG,artGateRequest,normalizeForgedFrame,normalizeForgedHardware,normalizeArtGatePaint} from '../surveyor-app/v2-art-gates.js';
 import {purchaseScenarioCost,capacityCostScenario} from '../surveyor-app/v2-scenario-pricing.js';
 import {normalizeSheetSpec,reviewedProfileSheetRows,finishedGateSheetPurchases,FINISHED_GATE_SHEET_POLICY} from '../surveyor-app/v2-sheet-spec.js';
 import {packStock} from '../surveyor-app/simple-gate-engine.js';
@@ -441,16 +441,18 @@ export function projectFinishedArticleMaterials(transfer,draft){
  if(p.status!=='scenario'||p.geometryStatus!=='standardReference')return unavailable('unverifiedArticle');
  if(p.dimensions.leafMm!==1665||p.dimensions.wicketMm!==940||p.dimensions.heightMm!==1800)return unavailable('cardGeometryMismatch');
  const sheets=purchases.map(r=>({...r,material:'profileSheet',...spec,cutLengthMm:null,status:'preliminary',canPurchase:false}));
- const missing=['approvedDrawing','paintSurfaceAndConsumables','fillFasteners','installationSpecification',...(single?['materialCatalogBinding']:[]),...(!spec.color?['sheetColor']:[]),...(!spec.thicknessMm?['sheetThickness']:[]),...(!spec.coating?['sheetCoating']:[])];
- return {...blocked,status:'preliminary',cardRevision:p.cardRevision,sheetPolicy:FINISHED_GATE_SHEET_POLICY,metalKerfMm:3,forgeMm:p.forgeMm,hardwareOperations:p.hardwareOperations,rows:p.rows,cuts:p.cuts,sheets,missing};
+ const missing=['approvedDrawing','paintSurfaceAndConsumables','installationSpecification',...(single?['materialCatalogBinding']:[]),...(!spec.color?['sheetColor']:[]),...(!spec.thicknessMm?['sheetThickness']:[]),...(!spec.coating?['sheetCoating']:[])];
+ return {...blocked,status:'preliminary',cardRevision:p.cardRevision,sheetPolicy:FINISHED_GATE_SHEET_POLICY,fillSupplyPolicy:'subcontractor-fasteners-included-v1',metalKerfMm:3,product:p.product,quantity:p.quantity,hardware:p.hardware,forgeMm:p.forgeMm,hardwareOperations:p.hardwareOperations,rows:p.rows,cuts:p.cuts,sheets,missing};
 }
 
 // Preliminary costing for finished Art.6. Use the existing quantity projection
 // and private draft rate book, not the historical complete-gate selling quote.
 // The wage rule is approved; the underlying private rates must be verified.
 // Never include the frame wage or separate standard hardware jobs in the
-// finished-gate wage, and never infer filling pay from the other 15%.
-export function calculateFinishedArticlePartialScenario(transfer,draft,book){
+// finished-gate wage. Filling is a distinct subcontracted service including
+// its fasteners; it is neither employee payroll nor a separate purchase.
+export function calculateFinishedArticlePartialScenario(transfer,draft,book,settings={}){
+ if(!settings||typeof settings!=='object'||Array.isArray(settings)||Object.keys(settings).some(k=>!['fillPlan','paintPlan'].includes(k)))throw Error('Проверьте параметры расчёта');
  const p=projectFinishedArticleMaterials(transfer,draft);
  const blocked={canPurchase:false,canPost:false,canQuote:false,canIssue:false,canReleaseProduction:false};
  const identity={article:p.article,cardRevision:p.cardRevision??null,sheetPolicy:p.sheetPolicy??null,configuration:structuredClone(draft)};
@@ -474,11 +476,63 @@ export function calculateFinishedArticlePartialScenario(transfer,draft,book){
  // Integer kopecks, round half up for the preliminary calculation only.
  const weldPayKop=weldingBasisKop===null?null:Math.floor((weldingBasisKop*85+50)/100);
  lines.push({code:'finished-weld-6-set',group:'wages',unit:'job',quantity:1,costKop:weldPayKop});
- add('finished-fill-6-set','wages','job',1);
+ add('finished-fill-6-set','processing','job',1);
  const fillPayKop=lines.at(-1).costKop;
+ const fillPlan=settings.fillPlan;
+ let fillMaterialSourceRevision=null;
+ const unresolved=p.missing.slice();
+ if(fillPlan!==undefined){
+  const code=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,80}$/.test(v);
+  const keys=['version','sourceRevision','cardRevision','sheetPolicy','sheetSpec','sheetRates'];
+  const sheetSpec=normalizeSheetSpec(draft.sheetSpec,'profileSheet'),reviewed=normalizeSheetSpec(fillPlan?.sheetSpec,'profileSheet');
+  if(!fillPlan||typeof fillPlan!=='object'||Array.isArray(fillPlan)||Object.keys(fillPlan).some(k=>!keys.includes(k))||fillPlan.version!==1||!code(fillPlan.sourceRevision)||fillPlan.cardRevision!==p.cardRevision||fillPlan.sheetPolicy!==p.sheetPolicy||!sheetSpec||['color','profile','thicknessMm','coating'].some(k=>!Object.hasOwn(sheetSpec,k))||JSON.stringify(sheetSpec)!==JSON.stringify(reviewed))throw Error('Нет проверенной привязки тарифа листов');
+  const mapping=fillPlan.sheetRates;
+  if(!mapping||typeof mapping!=='object'||Array.isArray(mapping)||Object.keys(mapping).length!==p.sheets.length||p.sheets.some(row=>!Object.hasOwn(mapping,row.lineKey)))throw Error('Свяжите каждый типоразмер листа со ставкой');
+  for(const reserved of ['finished-work-base-6-gate','finished-work-base-6-wicket','finished-weld-6-set'])seen.add(reserved);
+  for(const row of p.sheets){
+   const bind=mapping[row.lineKey];
+   if(!bind||typeof bind!=='object'||Array.isArray(bind)||Object.keys(bind).some(k=>!['code','unit','billingWidthMm'].includes(k))||!code(bind.code)||!['piece','metre','squareMetre'].includes(bind.unit)||bind.unit==='squareMetre'&&(!Number.isSafeInteger(bind.billingWidthMm)||bind.billingWidthMm<=0||bind.billingWidthMm>5000)||bind.unit!=='squareMetre'&&Object.hasOwn(bind,'billingWidthMm'))throw Error('Уточните единицу ставки и расчётную ширину поставщика');
+   if(seen.has(bind.code))throw Error('Повторная позиция материала или операции');
+   seen.add(bind.code);
+   const rate=index.get(bind.code);
+   if(rate&&(rate.group!=='materials'||rate.unit!==bind.unit))throw Error('Единица или группа ставки не совпадает: '+bind.code);
+   // Billing area is explicit supplier evidence, independent of physical and working widths.
+   const scaled=BigInt(row.quantity)*(bind.unit==='piece'?1n:BigInt(row.lengthMm))*(bind.unit==='squareMetre'?BigInt(bind.billingWidthMm):1n);
+   const den=bind.unit==='piece'?1n:bind.unit==='metre'?1000n:1000000n;
+   const total=rate?(scaled*BigInt(rate.rateKop)+den/2n)/den:null;
+   if(total!==null&&total>BigInt(Number.MAX_SAFE_INTEGER))throw Error('Сумма превышает допустимую точность');
+   lines.push({code:bind.code,group:'materials',unit:bind.unit,quantity:Number(scaled)/Number(den),costKop:total===null?null:Number(total),lineKey:row.lineKey,sheetQuantity:row.quantity,lengthMm:row.lengthMm,widthMm:row.widthMm,workingWidthMm:row.workingWidthMm,...(bind.unit==='squareMetre'?{billingWidthMm:bind.billingWidthMm}:{})});
+  }
+  fillMaterialSourceRevision=fillPlan.sourceRevision;
+ }
+ const paint=normalizeArtGatePaint(draft.paintSpec);
+ let paintScenario=null;
+ const paintMissing=[];
+ if(paint?.mode==='none'){
+  if(settings.paintPlan!==undefined)throw Error('Покраска не выбрана');
+  unresolved.splice(unresolved.indexOf('paintSurfaceAndConsumables'),1);
+ }else if(settings.paintPlan!==undefined){
+  const plan=settings.paintPlan;
+  if(!paint||!paint.color||!plan||typeof plan!=='object'||Array.isArray(plan))throw Error('Уточните выбранную покраску');
+  const {paintSpec,...source}=plan;
+  if(JSON.stringify(normalizeArtGatePaint(paintSpec))!==JSON.stringify(paint)||source.finish!==(paint.mode==='lacquer'?'powderAndLacquer':'powder'))throw Error('Параметры покраски изменились');
+  paintScenario=forgedPaintConsumables(p,source,book);
+  unresolved.splice(unresolved.indexOf('paintSurfaceAndConsumables'),1);
+  function paintLine(line){
+   if(seen.has(line.code))throw Error('Повторная позиция материала или операции');
+   seen.add(line.code);lines.push(line);
+  }
+  for(const line of paintScenario.lines)paintLine(line);
+  for(const pool of paintScenario.allocation.pools)paintLine({code:'finished-paint-'+pool.name,group:pool.name==='laborAllocation'?'wages':'overhead',unit:'job',quantity:1,costKop:pool.plannedKop,sourceRevision:pool.sourceRevision});
+  paintMissing.push(...paintScenario.missing,...paintScenario.missingOperations);
+ }else{
+  paintMissing.push('paintAllocation');
+  if(!paint)paintMissing.push('paintSelection');
+  else if(!paint.color)paintMissing.push('paintColor');
+ }
  const known=lines.filter(x=>x.costKop!==null);
  let knownDirectKop=known.length?0:null;
  for(const line of known){knownDirectKop+=line.costKop;if(!Number.isSafeInteger(knownDirectKop))throw Error('Сумма превышает допустимую точность')}
- const missing=[...new Set([...p.missing,...lines.filter(x=>x.costKop===null).map(x=>x.code),'sheetRateBinding',...baseMissing,...(baseMissing.length?['finishedWageBasis']:[]),'weldingConsumables','paintAllocation',...(draft.options?.installation?['installationRate']:[])])];
- return {...identity,status:'partialScenario',tariffRevision:book.revision,wagePolicy:'finished-weld-85-separate-fixed-fill-v1',weldingBasisKop,weldPayKop,fillPayKop,lines,missing,knownDirectKop,directKop:null,materialKop:null,wagesKop:null,profitKop:null,...blocked};
+ const missing=[...new Set([...unresolved,...lines.filter(x=>x.costKop===null).map(x=>x.code),...(fillPlan===undefined?['sheetRateBinding']:[]),...baseMissing,...(baseMissing.length?['finishedWageBasis']:[]),'weldingConsumables',...paintMissing,...(draft.options?.installation?['installationRate']:[])])];
+ return {...identity,status:'partialScenario',tariffRevision:book.revision,wagePolicy:'finished-weld-85-separate-fixed-fill-v2',fillSupplyPolicy:p.fillSupplyPolicy,weldingBasisKop,weldPayKop,fillPayKop,fillServiceKop:fillPayKop,fillMaterialSourceRevision,paintScenario,lines,missing,knownDirectKop,directKop:null,materialKop:null,wagesKop:null,profitKop:null,...blocked};
 }

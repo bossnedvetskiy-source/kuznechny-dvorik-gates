@@ -640,6 +640,7 @@ console.log('Complete forged planning: core/fill/paint, exact sum, missing compo
  assert.equal(projectForgedCoreMaterials(card,{hardware:{gateHinges:'installed'}}).cuts[0].kerfMm,4*3.5);
  assert.equal(p.sheets.length,1);assert.equal(p.sheets[0].quantity,4);assert.equal(p.sheets[0].lengthMm,1800);
  assert.equal(p.sheets[0].cutLengthMm,null);assert.equal(p.canPurchase,false);assert.equal(p.canReleaseProduction,false);
+ assert.equal(p.fillSupplyPolicy,'subcontractor-fasteners-included-v1');assert(!p.missing.includes('fillFasteners'));
  assert(!JSON.stringify(p).includes('DO_NOT_EXPORT'));
  for(const patch of [{hardwareSpec:undefined},{forgedFrame:{}},{options:{posts:true}},{dimensions:{...d.dimensions,gateWidthMm:3500}}])assert.equal(projectFinishedArticleMaterials(data,{...d,...patch}).status,'needsVerification');
  assert.equal(projectFinishedArticleMaterials(null,d).reason,'privateSourceMissing');
@@ -672,10 +673,12 @@ console.log('Finished Art.6 material projection: shared core, distinct kerf, C10
  const zero=calculateFinishedArticlePartialScenario(one,d,{...book,entries:book.entries.map(r=>({...r,rateKop:0}))});assert.equal(zero.knownDirectKop,0);assert.equal(zero.directKop,null);
  assert.throws(()=>calculateFinishedArticlePartialScenario(one,d,{...book,entries:book.entries.map((r,i)=>i===0?{...r,unit:'job'}:r)}));
  assert.equal(calculateFinishedArticlePartialScenario(null,d,book).status,'needsVerification');
- const wageEntries=[rate('finished-work-base-6-gate','wages','job',100010),rate('finished-work-base-6-wicket','wages','job',50000),rate('finished-fill-6-set','wages','job',23000)];
+ const wageEntries=[rate('finished-work-base-6-gate','wages','job',100010),rate('finished-work-base-6-wicket','wages','job',50000),rate('finished-fill-6-set','processing','job',23000)];
  const full={...book,entries:[...book.entries,...wageEntries]};
  const w=calculateFinishedArticlePartialScenario(one,d,full);
- assert.equal(w.wagePolicy,'finished-weld-85-separate-fixed-fill-v1');
+ assert.equal(w.wagePolicy,'finished-weld-85-separate-fixed-fill-v2');assert.equal(w.fillSupplyPolicy,'subcontractor-fasteners-included-v1');
+ assert.equal(w.fillServiceKop,23000);assert.equal(w.lines.find(x=>x.code==='finished-fill-6-set').group,'processing');assert(!w.missing.includes('fillFasteners'));
+ assert.throws(()=>calculateFinishedArticlePartialScenario(one,d,{...full,entries:full.entries.map(x=>x.code==='finished-fill-6-set'?{...x,group:'wages'}:x)}));
  assert.equal(w.weldingBasisKop,150010);assert.equal(w.weldPayKop,127509);assert.equal(w.fillPayKop,23000);
  assert.equal(w.knownDirectKop,q.knownDirectKop+127509+23000);
  assert(!w.lines.some(x=>x.code.startsWith('finished-work-base-')));
@@ -694,3 +697,58 @@ console.log('Finished Art.6 material projection: shared core, distinct kerf, C10
  assert.equal(changedFill.weldPayKop,w.weldPayKop);assert.equal(changedFill.fillPayKop,90000);
 }
 console.log('Finished Art.6 economics: 85% work basis, independent fixed filling wage, missing rates, rounding and release locks passed');
+
+ 
+// Finished Art.6: supplier billing identity, full width vs payable width,
+// subcontractor supplies fasteners, no separate materials cost or employee wage.
+{
+ const {calculateFinishedArticlePartialScenario,projectFinishedArticleMaterials}=await import('./kd-private-pricing.mjs');
+ const card={...forgedCard,article:'Арт.6',dimensions:{leafMm:1665,wicketMm:940,heightMm:1800}};
+ const one={schema:'kd-forged-private-card-v1',status:'privateDraft',card};
+ const d={article:'Арт.6',dimensions:{gateWidthMm:3400,gateHeightMm:1800,wicketWidthMm:1000,wicketHeightMm:1800},options:{installation:true,posts:false},hardwareSpec:'standard',fill:'sheet',sheetSpec:{material:'profileSheet',profile:'С10',thicknessMm:0.5,color:'synthetic',coating:'synthetic'}};
+ const p=projectFinishedArticleMaterials(one,d),rate=(code,group,unit,rateKop)=>({code,group,unit,rateKop});
+ const plan={version:1,sourceRevision:'synthetic-1',cardRevision:p.cardRevision,sheetPolicy:p.sheetPolicy,sheetSpec:d.sheetSpec,sheetRates:{'gate-fill':{code:'test-sheet',unit:'squareMetre',billingWidthMm:1200}}};
+ const book={version:1,status:'draft',revision:15,entries:[rate('test-sheet','materials','squareMetre',10000),rate('test-fastener','materials','piece',500),rate('finished-fill-6-set','processing','job',50000)]};
+ const run=(fillPlan=plan,b=book,draft=d)=>calculateFinishedArticlePartialScenario(one,draft,b,{fillPlan});
+ const q=run(),line=q.lines.find(x=>x.code==='test-sheet');
+ assert.equal(line.quantity,8.64);assert.equal(line.costKop,86400);assert.equal(line.widthMm,1190);assert.equal(line.billingWidthMm,1200);assert.equal(line.sheetQuantity,4);
+ assert.equal(q.knownDirectKop,136400);assert.equal(q.fillPayKop,50000);assert.equal(q.fillServiceKop,50000);assert(!q.lines.some(x=>x.code==='test-fastener'));assert.equal(q.lines.filter(x=>x.code==='finished-fill-6-set').length,1);assert.equal(q.fillMaterialSourceRevision,'synthetic-1');
+ assert(!q.missing.includes('sheetRateBinding'));assert(!q.missing.includes('fillFasteners'));assert(!q.canPurchase&&!q.canPost&&!q.canReleaseProduction);assert.equal(q.directKop,null);
+ const fullWidth=run({...plan,sheetRates:{'gate-fill':{code:'test-sheet',unit:'squareMetre',billingWidthMm:1190}}});
+ assert.equal(fullWidth.lines.find(x=>x.code==='test-sheet').quantity,8.568);assert.equal(fullWidth.lines.find(x=>x.code==='test-sheet').costKop,85680);
+ for(const [unit,quantity,costKop] of [['piece',4,40000],['metre',7.2,72000]]){
+  const alt=run({...plan,sheetRates:{'gate-fill':{code:'test-sheet',unit}}},{...book,entries:book.entries.map(x=>x.code==='test-sheet'?{...x,unit}:x)});
+  assert.equal(alt.lines.find(x=>x.code==='test-sheet').quantity,quantity);assert.equal(alt.lines.find(x=>x.code==='test-sheet').costKop,costKop);
+ }
+ assert.throws(()=>run({...plan,fasteners:[]}));assert.throws(()=>run({...plan,fasteners:[{code:'test-fastener',quantity:50}]}));
+ const noService=run(plan,{...book,entries:book.entries.filter(x=>x.code!=='finished-fill-6-set')});assert.equal(noService.fillServiceKop,null);assert(noService.missing.includes('finished-fill-6-set'));assert(!noService.missing.includes('fillFasteners'));
+ const noRate=run(plan,{...book,entries:book.entries.filter(x=>x.code!=='test-sheet')});assert.equal(noRate.lines.find(x=>x.code==='test-sheet').costKop,null);assert(noRate.missing.includes('test-sheet'));
+ for(const invalid of [{...plan,cardRevision:'wrong'},{...plan,sheetPolicy:'wrong'},{...plan,sheetSpec:{...d.sheetSpec,color:'changed'}},{...plan,sheetRates:{'gate-fill':{code:'test-sheet',unit:'squareMetre'}}},{...plan,fasteners:[{code:'test-sheet',quantity:1}]},{...plan,fasteners:[{code:'finished-work-base-6-gate',quantity:1}]}])assert.throws(()=>run(invalid));
+ assert.throws(()=>run(plan,{...book,entries:book.entries.map(x=>x.code==='test-sheet'?{...x,unit:'piece'}:x)}));
+}
+console.log('Finished Art.6 sheet economics: explicit billing units, subcontracted filling includes fasteners, no duplicate cost passed');
+
+ 
+// Finished Art.6: reuse the existing lot surface and capacity allocation
+// rather than estimating metal area from the opening or purchased stock.
+{
+ const {calculateFinishedArticlePartialScenario,projectFinishedArticleMaterials}=await import('./kd-private-pricing.mjs');
+ const card={...forgedCard,article:'Арт.6',dimensions:{leafMm:1665,wicketMm:940,heightMm:1800}};
+ const one={schema:'kd-forged-private-card-v1',status:'privateDraft',card};
+ const d={article:'Арт.6',dimensions:{gateWidthMm:3400,gateHeightMm:1800,wicketWidthMm:1000,wicketHeightMm:1800},options:{installation:true,posts:false},hardwareSpec:'standard',fill:'sheet',sheetSpec:{material:'profileSheet',profile:'С10',thicknessMm:0.5,color:'synthetic',coating:'synthetic'},paintSpec:{mode:'lacquer',color:'synthetic'}};
+ const p=projectFinishedArticleMaterials(one,d),rate=(code,group,unit,rateKop)=>({code,group,unit,rateKop});
+ const book={version:1,status:'draft',revision:16,entries:[rate('paint-powder','materials','kg',10000),rate('paint-lacquer','materials','kg',20000)]};
+ const pool=(poolId,normalPoolKop,capacity,actualLotKop)=>({poolId,sourceRevision:'synthetic-pool',normalPoolKop,capacity,actualLotKop});
+ const plan={version:1,sourceRevision:'synthetic-area',cardRevision:p.cardRevision,article:p.article,product:p.product,quantity:p.quantity,hardware:p.hardware,areaMilliM2:5000,finish:'powderAndLacquer',paintSpec:d.paintSpec,allocation:{gasAllocation:pool('gas',20000,2,17000),prepAllocation:pool('prep',30000,3,20000),laborAllocation:pool('labor',120000,4,50000)}};
+ const run=(paintPlan=plan,b=book,draft=d)=>calculateFinishedArticlePartialScenario(one,draft,b,{paintPlan});
+ const q=run();
+ assert.equal(q.paintScenario.coatingMaterialKop,30000);assert.equal(q.paintScenario.allocation.plannedKop,50000);assert.equal(q.paintScenario.paintTotalKop,80000);assert.equal(q.knownDirectKop,80000);
+ assert.equal(q.lines.find(x=>x.code==='finished-paint-laborAllocation').group,'wages');assert.equal(q.lines.find(x=>x.code==='finished-paint-laborAllocation').costKop,30000);
+ assert(!q.missing.includes('paintAllocation'));assert(!q.missing.includes('paintSurfaceAndConsumables'));assert.equal(q.directKop,null);assert(!q.canPost&&!q.canQuote&&!q.canReleaseProduction);
+ const incomplete=run({...plan,allocation:undefined});assert.equal(incomplete.paintScenario.paintTotalKop,null);assert.equal(incomplete.knownDirectKop,30000);assert(incomplete.missing.includes('laborAllocation'));
+ const paintOnly={mode:'paint',color:'synthetic'};const single=run({...plan,finish:'powder',paintSpec:paintOnly},book,{...d,paintSpec:paintOnly});assert.equal(single.paintScenario.coatingMaterialKop,10000);assert(!single.lines.some(x=>x.code==='paint-lacquer'));
+ const none=calculateFinishedArticlePartialScenario(one,{...d,paintSpec:{mode:'none'}},book);assert.equal(none.paintScenario,null);assert(!none.missing.includes('paintAllocation'));assert(!none.missing.includes('paintSurfaceAndConsumables'));assert.throws(()=>run(plan,book,{...d,paintSpec:{mode:'none'}}));
+ for(const invalid of [{...plan,cardRevision:'wrong'},{...plan,areaMilliM2:0},{...plan,finish:'powder'},{...plan,paintSpec:{mode:'lacquer',color:'changed'}},{...plan,hardware:{...p.hardware,lock:'loose'}}])assert.throws(()=>run(invalid));
+ const noRate=run(plan,{...book,entries:book.entries.filter(x=>x.code!=='paint-lacquer')});assert.equal(noRate.paintScenario.paintTotalKop,null);assert(noRate.missing.includes('paint-lacquer'));
+}
+console.log('Finished Art.6 paint costing: explicit area, separate coats and allocations, plan vs actual, no quote/release passed');
