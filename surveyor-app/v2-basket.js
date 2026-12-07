@@ -40,6 +40,7 @@ export function basketLine(kind,input){
    const f=draft.forgedFrame;
    summary=f?[draft.article,FORGED_PRODUCT_LABELS[f.product],...(f.product!=='wicket'?[dims(draft.dimensions.gateWidthMm,draft.dimensions.gateHeightMm)]:[]),...(f.product!=='gate'?['калитка '+dims(draft.dimensions.wicketWidthMm,draft.dimensions.wicketHeightMm)]:[]),f.paint?'С покраской':'Без покраски',draft.fill==='sheet'?'Профнастил':'Без заполнения'].join(' · '):draft.article+' · '+dims(draft.dimensions.gateWidthMm,draft.dimensions.gateHeightMm)+' · калитка '+dims(draft.dimensions.wicketWidthMm,draft.dimensions.wicketHeightMm);
    if(draft.paintSpec)summary+=' · '+artGatePaintLabel(draft.paintSpec);
+   if(draft.hardwareSpec==='standard')summary+=' · стандартная фурнитура';
    if(f)warning='Каркас: цена и производственная спецификация не подтверждены';break;
   }
   case 'artFences':q=artFencePlan(draft);summary=Number(draft.count)+' секц. · '+dims(draft.sectionWidthMm,draft.heightMm)+(draft.article?' · '+draft.article:'');if(!draft.article.trim())warning='Уточнить модель секции';break;

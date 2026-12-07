@@ -120,7 +120,7 @@ export function mountProductionBoard(dialog,{store,orderStore,actor,openOrder}){
      add(item,'p',labels[line.source]+(line.variant==='trusses'?' · фермы':''));
      add(item,'p',states[line.status]);
      const work=add(item,'div');work.dataset.productionWork=line.itemId;
-     for(const op of line.work.operations){const row=add(work,'p',workLabels[op.operation]+(op.operation==='installation'&&installationScope[op.scope]?' ('+installationScope[op.scope]+')':'')+' · '+op.eligibleRoles.map(r=>qualifications[r]).join(' / ')+(op.paintSpec?' · '+(op.paintSpec.color||'Цвет уточнить')+' · '+(op.paintSpec.mode==='lacquer'?'с лаком':'без лака'):''));row.dataset.productionWorkOperation=op.operation;}
+     for(const op of line.work.operations){const row=add(work,'p',workLabels[op.operation]+(op.operation==='installation'&&installationScope[op.scope]?' ('+installationScope[op.scope]+')':'')+' · '+op.eligibleRoles.map(r=>qualifications[r]).join(' / ')+(op.paintSpec?' · '+(op.paintSpec.color||'Цвет уточнить')+' · '+(op.paintSpec.mode==='lacquer'?'с лаком':'без лака'):''));row.dataset.productionWorkOperation=op.operation;if(op.hardwareSpec==='standard')add(work,'small','Стандартная фурнитура · состав по утверждённой спецификации');}
      if(line.work.needsReview.length)add(work,'small','Уточнить: '+line.work.needsReview.map(k=>workLabels[k]).join(', ')).dataset.productionWorkReview='';
      add(work,'small','Без назначения и начисления. Порядок операций требует подтверждения.');
      const material=add(item,'details');material.dataset.productionMaterials=line.itemId;
