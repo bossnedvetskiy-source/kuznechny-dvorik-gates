@@ -387,6 +387,22 @@ export function artGateSnapshot(article,dimensions={}){
  return {article,configuration,standard,referenceRub:standard?model.standardSnapshotRub:null,verified:false};
 }
 
+// Optional, explicitly selected coating for finished article gates. This is
+// configuration only; it is not a tariff or approval of a drawing.
+export function normalizeArtGatePaint(value){
+ if(value===undefined||value===null)return null;
+ if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['mode','color'].includes(k))||!['none','paint','lacquer'].includes(value.mode))throw Error('Проверьте покраску');
+ if(value.color!==undefined&&(typeof value.color!=='string'||value.color.length>80))throw Error('Проверьте цвет металла');
+ if(value.mode==='none'){if(value.color?.trim())throw Error('Цвет без покраски');return {mode:'none'}}
+ const color=value.color?.trim();
+ return {mode:value.mode,...(color?{color}:{})};
+}
+export function artGatePaintLabel(value){
+ const p=normalizeArtGatePaint(value);
+ if(!p)return '';
+ if(p.mode==='none')return 'Без покраски';
+ return (p.color||'Цвет уточнить')+' · '+(p.mode==='lacquer'?'с лаком':'без лака');
+}
 export const FORGED_FRAME_LABEL='Каркасы кованых ворот';
 export const FORGED_PRODUCT_LABELS=Object.freeze({set:'Ворота с калиткой',gate:'Только ворота',wicket:'Только калитка'});
 export const FORGED_HARDWARE_LABELS=Object.freeze({gateHinges:'Петли ворот',wicketHinges:'Петли калитки',lock:'Замок',closures:'Задние закрывашки'});
@@ -422,6 +438,7 @@ export function mountArtGateCatalog(root,{onBack,onLegacy,draft,onDraft,onQuote,
  let selected=ART_GATE_CATALOG.find(x=>x.article===draft?.article)||null;
  let dimensions={...ART_GATE_STANDARD,...draft?.dimensions};
  const fillState={fill:forged?(draft?.fill==='sheet'?'sheet':'open'):['sheet','open','other'].includes(draft?.fill)?draft.fill:'unknown',sheetSpec:draft?.sheetSpec};
+ let paintSpec=forged?null:normalizeArtGatePaint(draft?.paintSpec);
  let query='',options={installation:draft?.options?.installation===true,posts:draft?.options?.posts===true},revision=0;
  root.innerHTML='<section class="kd-product-editor" aria-label="Каталог кованых ворот"><button type="button" class="kd-v2-action" data-art-back>← К каталогу</button><h3>Кованые ворота и калитки</h3><p class="kd-v2-note">38 активных артикулов из каталога сайта. Справочные цены стандартного комплекта — снимок от 01.09.2026, без монтажа, столбов и доставки. Не актуальная смета.</p><div class="kd-v2-card" data-art-selection hidden></div><label><span>Поиск артикула</span><input data-art-search type="search" placeholder="Например, 6 или 17С" autocomplete="off"></label><div data-art-count class="kd-v2-note"></div><div class="kd-v2-grid two" data-art-list></div><div role="status"><button class="kd-v2-action" type="button" data-v2-action="measure">Перейти к действующему замеру</button><small>Старый калькулятор доступен в обычном приложении; в изолированной телефонной копии внешние калькуляторы отключены.</small></div></section>';
  if(forged){
@@ -449,11 +466,11 @@ export function mountArtGateCatalog(root,{onBack,onLegacy,draft,onDraft,onQuote,
   try{const q=artGateSnapshot(selected.article,dimensions);price.textContent=forged?'Цена каркаса не рассчитана: требуется утверждённая спецификация и тарифы.':q.standard?'Справочная цена: '+money(q.referenceRub)+' · не подтверждена на текущую дату':'Нестандартный размер: нужна актуальная формула расчёта. Цена не подставляется.';}
   catch(e){price.textContent=e.message;}
   const button=detail.querySelector('[data-art-calculate]');
-  if(button){try{artGateRequest(selected.article,dimensions,options);button.disabled=forged||!onQuote||fillState.fill!=='unknown'}catch{button.disabled=true}}
+  if(button){try{artGateRequest(selected.article,dimensions,options);button.disabled=forged||!onQuote||fillState.fill!=='unknown'||paintSpec!==null}catch{button.disabled=true}}
   detail.querySelector('[data-art-result]')?.replaceChildren();
   const live=detail.querySelector('[data-art-live-details]');
   if(live?.open)renderDimensions(live.querySelector('[data-art-live-sheet]'),{article:selected.article,dimensions,options,...currentFrame()});
-  onDraft?.({article:selected.article,dimensions:{...dimensions},options:{...options},...currentFrame(),...(fillState.fill==='unknown'?{}:{fill:fillState.fill}),...(fillState.fill==='sheet'&&fillState.sheetSpec?{sheetSpec:{...fillState.sheetSpec}}:{})});
+  onDraft?.({article:selected.article,dimensions:{...dimensions},options:{...options},...currentFrame(),...(paintSpec?{paintSpec:{...paintSpec}}:{}),...(fillState.fill==='unknown'?{}:{fill:fillState.fill}),...(fillState.fill==='sheet'&&fillState.sheetSpec?{sheetSpec:{...fillState.sheetSpec}}:{})});
  }
  function renderSelection(){
   detail.hidden=!selected;if(!selected)return;
@@ -505,15 +522,26 @@ export function mountArtGateCatalog(root,{onBack,onLegacy,draft,onDraft,onQuote,
   for(const [key,label] of [['installation','Монтаж'],['posts','Новые усиленные столбы']]){
    const l=document.createElement('label'),i=document.createElement('input'),s=document.createElement('span');l.className='kd-product-check';i.type='checkbox';i.dataset.artOption=key;i.checked=options[key];s.textContent=label;l.append(i,s);detail.append(l);
   }
+  if(!forged){
+   const label=document.createElement('label'),caption=document.createElement('span'),select=document.createElement('select');
+   caption.textContent='Покраска металла';select.dataset.artPaintMode='';
+   for(const [key,name] of [['unknown','Уточнить'],['none','Без покраски'],['paint','Без лака'],['lacquer','С лаком']])select.add(new Option(name,key));
+   select.value=paintSpec?.mode??'unknown';label.append(caption,select);detail.append(label);
+   const colorLabel=document.createElement('label'),colorCaption=document.createElement('span'),color=document.createElement('input');
+   colorCaption.textContent='Цвет металла';color.type='text';color.maxLength=80;color.dataset.artPaintColor='';color.value=paintSpec?.color??'';
+   colorLabel.hidden=!paintSpec||paintSpec.mode==='none';colorLabel.append(colorCaption,color);detail.append(colorLabel);
+   select.onchange=()=>{paintSpec=select.value==='unknown'?null:normalizeArtGatePaint({mode:select.value,...(select.value==='none'?{}:{color:color.value})});if(!paintSpec||paintSpec.mode==='none')color.value='';colorLabel.hidden=!paintSpec||paintSpec.mode==='none';renderPrice()};
+   color.oninput=()=>{if(paintSpec&&paintSpec.mode!=='none'){paintSpec=normalizeArtGatePaint({mode:paintSpec.mode,color:color.value});renderPrice()}};
+  }
   const label=document.createElement('label'),caption=document.createElement('span'),fill=document.createElement('select');caption.textContent='Заполнение · для комплектации';fill.dataset.artFill='';
   for(const [v,t] of (forged?[['open','Без заполнения'],['sheet','Профнастил']]:[['unknown','Уточнить'],['sheet','Профнастил'],['open','Без заполнения'],['other','Другое заполнение']]))fill.add(new Option(t,v));fill.value=fillState.fill;label.append(caption,fill);detail.append(label);
-  const note=document.createElement('small');note.textContent='Выбор заполнения сохраняется в черновике. Формула цены по этому выбору пока не подтверждена.';detail.append(note);
+  const note=document.createElement('small');note.textContent='Заполнение и явно выбранная покраска сохраняются в черновике. Формула цены по этим параметрам пока не подтверждена.';detail.append(note);
   const refreshSheetSpec=mountSheetSpecFields(detail,{kind:'artGates',state:fillState,onChange:renderPrice});
   fill.onchange=()=>{fillState.fill=fill.value;if(fillState.fill!=='sheet')delete fillState.sheetSpec;refreshSheetSpec();renderPrice()};
   const button=document.createElement('button');button.type='button';button.className='kd-v2-action primary';button.dataset.artCalculate='';button.textContent=forged?'Цена каркаса пока не подтверждена':onQuote?'Рассчитать по формуле':'Сервер расчёта не подключён';detail.append(button);
   const result=document.createElement('div');result.dataset.artResult='';result.setAttribute('role','status');detail.append(result);
   button.onclick=async()=>{
-   if(!onQuote||fillState.fill!=='unknown')return;
+   if(!onQuote||fillState.fill!=='unknown'||paintSpec!==null)return;
    const id=++revision;
    try{
     const request=artGateRequest(selected.article,dimensions,options);button.disabled=true;result.textContent='Расчёт…';
@@ -521,12 +549,12 @@ export function mountArtGateCatalog(root,{onBack,onLegacy,draft,onDraft,onQuote,
     if(id!==revision||!root.isConnected)return;
     result.textContent='Изделие: '+money(q.prices.product)+' · Монтаж: '+money(q.prices.installation)+' · Столбы: '+money(q.prices.posts)+' · Итого без доставки: '+money(q.prices.total);
    }catch(e){if(id===revision)result.textContent=e.message||'Расчёт недоступен'}
-   finally{if(id===revision)button.disabled=!onQuote||fillState.fill!=='unknown'}
+   finally{if(id===revision)button.disabled=!onQuote||fillState.fill!=='unknown'||paintSpec!==null}
   };
   renderPrice();
  }
  root.querySelector('[data-art-search]').oninput=e=>{query=e.target.value;renderList()};
- list.onclick=e=>{const button=e.target.closest('[data-art-article]');if(!button)return;if(selected?.article!==button.dataset.artArticle){fillState.fill=forged?'open':'unknown';delete fillState.sheetSpec}selected=ART_GATE_CATALOG.find(x=>x.article===button.dataset.artArticle);renderSelection();renderList();detail.scrollIntoView({block:'nearest'});};
+ list.onclick=e=>{const button=e.target.closest('[data-art-article]');if(!button)return;if(selected?.article!==button.dataset.artArticle){fillState.fill=forged?'open':'unknown';delete fillState.sheetSpec;paintSpec=null}selected=ART_GATE_CATALOG.find(x=>x.article===button.dataset.artArticle);renderSelection();renderList();detail.scrollIntoView({block:'nearest'});};
  detail.oninput=e=>{const option=e.target.dataset.artOption;if(Object.hasOwn(options,option)){options[option]=e.target.checked;renderPrice();return}const key=e.target.dataset.artField;if(!Object.hasOwn(ART_GATE_STANDARD,key))return;dimensions[key]=parseMetres(e.target.value);renderPrice();};
  root.querySelector('[data-art-back]').onclick=()=>onBack?.();
  renderSelection();renderList();

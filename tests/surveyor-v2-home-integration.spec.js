@@ -5097,3 +5097,36 @@ test('owner can download encrypted backup while surveyor cannot access full expo
  await page.locator('#profileBtn').click();
  await expect(page.locator('#backupExportPanel')).toBeHidden();
 });
+
+
+test('finished article gate coating survives draft recovery and reaches blocked work scope',async({page})=>{
+ await login(page,'admin');
+ const result=await page.evaluate(async()=>{
+  const {mountArtGateCatalog,normalizeArtGatePaint}=await import('./v2-art-gates.js');
+  const {normalizeBasketDraft,recoveryDraft}=await import('./v2-basket-input.js');
+  const {readBasket,basketLine}=await import('./v2-basket.js');
+  const {orderDrawingRequirements}=await import('./v2-order-draft.js');
+  const root=document.createElement('div');document.body.append(root);
+  let input;
+  const legacy={article:'Арт.6',options:{installation:true,posts:false},fill:'sheet',sheetSpec:{material:'profileSheet',color:'шоколад'}};
+  mountArtGateCatalog(root,{draft:legacy,onDraft:v=>{input=v}});
+  const mode=root.querySelector('[data-art-paint-mode]'),color=root.querySelector('[data-art-paint-color]');
+  mode.value='lacquer';mode.dispatchEvent(new Event('change'));
+  color.value='чёрный';color.dispatchEvent(new Event('input'));
+  const restored=recoveryDraft('artGates',input),items=readBasket([{id:'art-pilot',kind:'artGates',draft:restored}]);
+  const actor={id:'a',role:'owner'},order={id:'art-pilot-order',version:1,configurationRevision:1,contractStatus:'draft',productionStatus:'blocked',canIssueContract:false,canReleaseProduction:false,source:{items}};
+  const row=orderDrawingRequirements(order,actor).rows[0];
+  const noPaint=normalizeBasketDraft('artGates',{...legacy,paintSpec:{mode:'none'}});
+  const old=normalizeBasketDraft('artGates',legacy);
+  let rejected=false;try{normalizeArtGatePaint({mode:'lacquer',color:'black',price:1})}catch{rejected=true}
+  root.remove();
+  return {draft:items[0].draft,row,summary:basketLine('artGates',restored).summary,oldPreserved:!Object.hasOwn(old,'paintSpec'),noPaint,rejected};
+ });
+ expect(result.draft).toMatchObject({article:'Арт.6',dimensions:{gateWidthMm:3400,gateHeightMm:1800,wicketWidthMm:1000,wicketHeightMm:1800},options:{installation:true,posts:false},paintSpec:{mode:'lacquer',color:'чёрный'},fill:'sheet',sheetSpec:{material:'profileSheet',color:'шоколад'}});
+ expect(result.row.work.operations.map(x=>x.operation)).toEqual(['fabrication','painting','sheathing','installation']);
+ expect(result.row.work.operations.find(x=>x.operation==='painting')).toMatchObject({paintSpec:{mode:'lacquer',color:'чёрный'},amountKop:null,tariffRevision:null});
+ expect(result.row).toMatchObject({status:'drawingMissing',drawingId:null,canReleaseProduction:false,work:{canAssign:false,canAccrue:false}});
+ expect(result.summary).toContain('чёрный · с лаком');
+ expect(result.oldPreserved&&result.rejected).toBe(true);
+ expect(result.noPaint.paintSpec).toEqual({mode:'none'});
+});

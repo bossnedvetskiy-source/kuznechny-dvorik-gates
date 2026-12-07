@@ -110,7 +110,8 @@ function draftWorkScope(kind,d){
  switch(kind){
  case 'artGates':
   fabrication(['welder','master'],d.forgedFrame?.product??'set');
-  flag(d.forgedFrame?d.forgedFrame.paint:null,'painting',['painter']);
+  flag(d.forgedFrame?d.forgedFrame.paint:d.paintSpec?d.paintSpec.mode!=='none':null,'painting',['painter']);
+  if(d.paintSpec&&d.paintSpec.mode!=='none'){operations.find(op=>op.operation==='painting').paintSpec={...d.paintSpec};if(!d.paintSpec.color)needsReview.push('painting');}
   flag(filling(d.fill),'sheathing',['sheather'],d.fill??null);
   flag(d.options.installation,'installation',['contractor']);
   break;
