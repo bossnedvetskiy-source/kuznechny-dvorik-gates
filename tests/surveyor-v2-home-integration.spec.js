@@ -3895,7 +3895,7 @@ test('owner linked economics reads existing training sources and refreshes offli
   for(const [k,v] of Object.entries({revenue:'56000',otherMaterials:'12300',processing:'0',overhead:'1000',delivery:'0',other:'0'}))await board.locator('[data-linked-economics-input="'+k+'"]').fill(v);
   await board.locator('[data-linked-economics-use]').check();
   page.once('dialog',d=>d.accept());await board.locator('[data-linked-economics-save]').click();
-  await expect(metric('cost')).toHaveText(rub(22579));await expect(metric('result')).toHaveText(rub(33421));await expect(metric('processing')).toHaveText(rub(543));
+  await expect(metric('cost')).toHaveText(rub(22579));await expect(metric('result')).toHaveText(rub(33421));await expect(metric('processing')).toHaveText(rub(543));await expect(board).toContainText('Подрядная зашивка');
   await page.evaluate(async()=>{const t=window.trainingEconomicsTest;await t.step('correction','actualCost',{batchId:'batch',totalKop:684000,reason:'Учебная корректировка'})});
   await board.locator('[data-linked-economics-refresh]').click();await expect(metric('cost')).toHaveText(rub(22459));
   const result=await page.evaluate(async()=>{
