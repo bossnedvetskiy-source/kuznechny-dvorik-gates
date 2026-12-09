@@ -16,6 +16,9 @@ export function estimateRequest(items){
  if(!Array.isArray(items)||!rows.length||rows.length!==items.length)throw Error('Проверьте все позиции сметы');
  return {items:rows};
 }
+// Only the existing dimension-only Excel configuration is supported.
+// Normalized drafts omit unselected options; never silently discard selected ones.
+const unpricedArt=item=>item.kind==='artGates'&&['forgedFrame','fill','sheetSpec','paintSpec','hardwareSpec'].some(key=>Object.hasOwn(item.draft,key));
 const models={sliding:['sliding'],frames:['serialFrames','simpleSwing'],pickets:['picketSite'],profileFence:['profileFence'],artFences:['artSection'],canopy:['canopy']};
 function same(a,b){
  if(a===b)return true;
@@ -65,7 +68,7 @@ export function validateEstimateReply(items,reply){
   }
   if(row.status!=='calculated'||row.reason!==null)throw Error('Неизвестный расчётный модуль');
   if(item.kind!=='artGates')return validateLine(item,row);
-  if(item.draft.forgedFrame)throw Error('Цена готовых ворот неприменима к каркасу');
+  if(unpricedArt(item))throw Error('Комплектация пока не поддерживается расчётом');
   const request=artGateRequest(item.draft.article,item.draft.dimensions,item.draft.options);
   const q=artGateVerifiedQuote(request,{quote:row.quote});
   if(typeof row.importedAt!=='string'||!Number.isFinite(Date.parse(row.importedAt)))throw Error('Нет даты импорта');
@@ -79,11 +82,11 @@ export function validateEstimateReply(items,reply){
 export async function requestEstimate(items,provider){
  if(typeof provider!=='function')throw Error('Серверный расчёт пока не подключён');
  const request=estimateRequest(items);
- // Do not send unsupported forged frames to an older price provider.
- const eligible=request.items.filter(item=>!item.draft.forgedFrame);
+ // Do not send unsupported article configurations to an older price provider.
+ const eligible=request.items.filter(item=>!unpricedArt(item));
  if(eligible.length===request.items.length)return validateEstimateReply(request.items,await provider(request));
  const reply=eligible.length?await provider({items:eligible}):{estimate:{version:1,rows:[],totalRub:null,deliveryPending:true,canIssue:false,canReleaseProduction:false}};
  if(eligible.length)validateEstimateReply(eligible,reply);
- const blocked=request.items.filter(item=>item.draft.forgedFrame).map(item=>({id:item.id,kind:item.kind,status:'unavailable',reason:'configuration_not_priced',quote:null}));
+ const blocked=request.items.filter(unpricedArt).map(item=>({id:item.id,kind:item.kind,status:'unavailable',reason:'configuration_not_priced',quote:null}));
  return validateEstimateReply(request.items,{estimate:{...reply.estimate,rows:[...reply.estimate.rows,...blocked]}});
 }

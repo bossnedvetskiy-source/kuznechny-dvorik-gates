@@ -1275,6 +1275,29 @@ test('estimate reply validates every line, rejects changed configuration and nev
    x=>x.estimate.totalRub=94300,
    x=>x.estimate.rows.pop()
   ]){const copy=structuredClone(response);alter(copy);try{validateEstimateReply(rows,copy)}catch{rejected++}}
+  // Mixed estimates must retain the supported row, but never transmit or
+  // accept a standard price for selected filling, coating or hardware.
+  const extras=[{fill:'sheet'},{fill:'open'},{fill:'other'},{paintSpec:{mode:'none'}},{paintSpec:{mode:'lacquer',color:'Чёрный'}},{hardwareSpec:'standard'}];
+  let configurationChecks=0;
+  for(const [index,extra] of extras.entries()){
+   const unsupported={id:'extra-'+index,...basketLine('artGates',{...d,...extra})};
+   const mixed=[...rows,unsupported];
+   let calls=0;
+   const guarded=await requestEstimate(mixed,async input=>{
+    calls++;if(input.items.length!==2||input.items.some(x=>x.id===unsupported.id))throw Error('Unsupported article sent to provider');
+    return response;
+   });
+   const blocked=guarded.lines.find(x=>x.id===unsupported.id);
+   if(calls!==1||guarded.calculatedCount!==1||blocked?.priceRub!==null||blocked.status!=='unavailable'||guarded.canIssue)throw Error('Unsupported configuration not blocked');
+   const malicious=structuredClone(response);
+   malicious.estimate.rows.push({...structuredClone(response.estimate.rows[0]),id:unsupported.id});
+   let refused=false;try{validateEstimateReply(mixed,malicious)}catch{refused=true}
+   if(!refused)throw Error('Unsupported price reply accepted');
+   const alone=await requestEstimate([unsupported],()=>{throw Error('Provider must not be called')});
+   if(alone.unavailableCount!==1||alone.calculatedSubtotalRub!==null)throw Error('Unsupported standalone estimate');
+   configurationChecks++;
+  }
+  if(configurationChecks!==extras.length)throw Error('Missing configuration checks');
   const root=document.createElement('div');document.body.append(root);
   mountProposalPreparation(root,rows);
   const disabled=root.querySelector('[data-proposal-quote]').disabled;

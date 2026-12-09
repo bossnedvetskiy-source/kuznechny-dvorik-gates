@@ -254,6 +254,27 @@ foreach ([
 }
 fwrite(STDOUT,"Forged frame pricing guard: 6 marker variants and unchanged legacy quote passed\n");
 
+// Direct requests may bypass the editor. Reject selected or malformed markers
+// even when all Excel inputs and dimensions are otherwise valid.
+$extraCases=[
+    ['fill'=>'sheet'],['fill'=>'open'],['fill'=>'other'],['fill'=>null],['fill'=>'unknown'],
+    ['sheetSpec'=>[]],['sheetSpec'=>null],
+    ['paintSpec'=>['mode'=>'none']],['paintSpec'=>['mode'=>'lacquer','color'=>'Чёрный']],['paintSpec'=>null],
+    ['hardwareSpec'=>'standard'],['hardwareSpec'=>false],['hardwareSpec'=>null]
+];
+foreach ($extraCases as $index=>$extra) {
+    $mixed=$items;
+    $line=$items['items'][0];$line['id']='extra-'.$index;
+    $line['draft']=array_merge($line['draft'],$extra);
+    $mixed['items'][]=$line;
+    $reply=kd_surveyor_estimate_readonly_data($mixed,$catalog,$stored,$services);
+    if ($reply['rows'][2]['status']!=='unavailable'||$reply['rows'][2]['reason']!=='configuration_not_priced'||$reply['rows'][2]['quote']!==null||
+        $reply['rows'][0]['quote']['prices']['total']!==94300||$reply['totalRub']!==null||$reply['canIssue']||$reply['canReleaseProduction'])
+        throw new RuntimeException('Unsupported configuration was priced: '.$index);
+}
+fwrite(STDOUT,"Article configuration guard: ".count($extraCases)." direct requests blocked\n");
+
+
 
  // Pure server-side authorization matrix. No credentials, DB calls or real data.
  // The integration points above use the same policy for sync and quotes.
