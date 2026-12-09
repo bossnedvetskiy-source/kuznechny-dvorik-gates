@@ -3919,6 +3919,8 @@ test('owner linked economics reads existing training sources and refreshes offli
   await expect(snapshot).toContainText(rub(22579));
   await expect(snapshot).toContainText(rub(6960));
   await expect(snapshot).not.toContainText(rub(22459));
+  // Capture the complete saved monetary snapshot before relinking and reloading.
+  const confirmedSnapshotText=await snapshot.textContent();
   await expect(snapshot).toContainText(rub(0));
   expect(await snapshot.evaluate(el=>el.closest('dialog').scrollWidth<=el.closest('dialog').clientWidth)).toBe(true);
   await expect(board).toContainText('Сначала сверка текущей комплектации на складе.');
@@ -4001,8 +4003,11 @@ test('owner linked economics reads existing training sources and refreshes offli
   await expect(history).toHaveCount(2);
   for(const entry of await history.all())await entry.locator('summary').click();
   await expect(board.locator('[data-economics-snapshot-missing]')).toContainText('Исторические суммы не определены');
-  await expect(board.locator('[data-economics-snapshot]')).toContainText(rub(22813));
-  await expect(board.locator('[data-economics-snapshot]')).not.toContainText(rub(22693));
+  // Same confirmed filledSheathingService snapshot, not the live corrected cost.
+  await expect(board.locator('[data-economics-snapshot]')).toHaveCount(1);
+  await expect(board.locator('[data-economics-snapshot]')).toContainText(rub(22579));
+  await expect(board.locator('[data-economics-snapshot]')).not.toContainText(rub(22459));
+  expect(await board.locator('[data-economics-snapshot]').textContent()).toBe(confirmedSnapshotText);
   await expect(metric('revenue')).toHaveText(rub(56000));
   await expect(metric('cost')).toHaveText('Не определено');
  }finally{await context.setOffline(false)}
