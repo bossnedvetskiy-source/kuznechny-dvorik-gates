@@ -173,6 +173,66 @@ try {kd_surveyor_estimate_readonly_data($duplicate,$catalog,$stored,$services);}
 if (!$rejected)throw new RuntimeException('Duplicate estimate item accepted');
 fwrite(STDOUT,"Estimate source: verified import, explicit services, 5 rejected imports, missing provider and duplicate rejection passed\n");
 
+// Exercise the strict estimate transport, not the legacy fallback quote.
+// Standard totals are stored Excel references; custom cases are parity checks
+// against the existing calculation core, not independent Excel evidence.
+$strictMatrix = 0;
+$strictRevision = null;
+foreach ([
+    'standard'=>[],
+    'gate-width'=>['gateWidthMm'=>3800],
+    'gate-height'=>['gateHeightMm'=>2000],
+    'wicket-width'=>['wicketWidthMm'=>1100],
+    'wicket-height'=>['wicketHeightMm'=>2000],
+    'combined'=>['gateWidthMm'=>4000,'gateHeightMm'=>2000,'wicketWidthMm'=>1100,'wicketHeightMm'=>2000]
+] as $variant=>$patch) {
+    $matrixItems = [];
+    $matrixExpected = [];
+    foreach ($models as $article=>$model) {
+        $s=$model['standard']??null;
+        if (!is_array($s)) throw new RuntimeException('Missing Excel standard: '.$article);
+        $dimensions=[
+            'gateWidthMm'=>(int)round(1000*(float)$s['gate_width_m']),
+            'gateHeightMm'=>(int)round(1000*(float)$s['gate_height_m']),
+            'wicketWidthMm'=>(int)round(1000*(float)$s['wicket_width_m']),
+            'wicketHeightMm'=>(int)round(1000*(float)$s['wicket_height_m'])
+        ];
+        foreach ($patch as $field=>$value) {
+            // Ensure each targeted dimension actually changes from standard.
+            $dimensions[$field]=$dimensions[$field]===$value?$value+100:$value;
+        }
+        $id='matrix-'.count($matrixItems);
+        $options=['installation'=>false,'posts'=>false];
+        $matrixItems[]=['id'=>$id,'kind'=>'artGates','draft'=>['article'=>'Арт.'.$article,'dimensions'=>$dimensions,'options'=>$options]];
+        $expected=$variant==='standard'?(int)$s['total_round100']:kd_gate_calculate_product(
+            (string)$article,$dimensions['gateWidthMm']/1000,$dimensions['gateHeightMm']/1000,
+            $dimensions['wicketWidthMm']/1000,$dimensions['wicketHeightMm']/1000,$prices
+        );
+        $matrixExpected[$id]=['article'=>'Арт.'.$article,'configuration'=>array_merge($dimensions,$options),'price'=>$expected];
+    }
+    $matrixReply=kd_surveyor_estimate_readonly_data(['items'=>$matrixItems],$catalog,$stored,[]);
+    if (count($matrixReply['rows'])!==38||$matrixReply['totalRub']!==null||$matrixReply['deliveryPending']!==true||$matrixReply['canIssue']!==false||$matrixReply['canReleaseProduction']!==false)
+        throw new RuntimeException('Strict matrix estimate boundary: '.$variant);
+    foreach ($matrixReply['rows'] as $row) {
+        $e=$matrixExpected[$row['id']]??null;
+        $q=$row['quote']??null;
+        if (!$e||$row['kind']!=='artGates'||$row['status']!=='calculated'||$row['reason']!==null||
+            $row['importedAt']!==$stored['meta']['importedAt']||$q['article']!==$e['article']||
+            $q['configuration']!==$e['configuration']||
+            $q['prices']!==['product'=>$e['price'],'installation'=>0,'posts'=>0,'total'=>$e['price']]||
+            $q['deliveryPending']!==true||!preg_match('/^[a-f0-9]{64}$/D',$q['tariffRevision']))
+            throw new RuntimeException('Strict matrix quote mismatch: '.$variant.' '.$row['id']);
+        $strictRevision??=$q['tariffRevision'];
+        if ($q['tariffRevision']!==$strictRevision) throw new RuntimeException('Tariff revision changed with dimensions');
+        unset($matrixExpected[$row['id']]);
+        $strictMatrix++;
+    }
+    if ($matrixExpected) throw new RuntimeException('Strict matrix missing rows');
+}
+if ($strictMatrix!==228) throw new RuntimeException('Strict matrix coverage mismatch');
+fwrite(STDOUT,"Strict estimate: {$strictMatrix} standard and independent-dimension/combined parity checks across 38 models\n");
+
+
 // A forged-frame marker must never fall back to the finished-gate formula,
 // even if an old caller supplies a full-gate configuration and valid prices.
 foreach ([

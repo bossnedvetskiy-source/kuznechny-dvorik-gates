@@ -101,6 +101,8 @@ let matrixChecks = 0;
 const variants = [
   ['standard', {}],
   ['gate-width', { gateWidth: 3.8 }],
+  ['gate-height', { gateHeight: 2 }],
+  ['wicket-height', { wicketHeight: 2 }],
   ['height', { gateHeight: 2, wicketHeight: 2 }],
   ['wicket-width', { wicketWidth: 1.1 }],
   ['combined', { gateWidth: 4, gateHeight: 2, wicketWidth: 1.1, wicketHeight: 2 }],
