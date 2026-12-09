@@ -805,6 +805,45 @@ test('forged quote contract validates server amounts, options and changed dimens
   await expect(home.locator('[data-art-option="posts"]')).toBeChecked();
 });
 
+test('article reference demo is explicit, offline, exact-match and cannot issue a price for unknown dimensions',async({page,context})=>{
+ await login(page,'zamer','v2&artDemo=1');
+ const home=page.locator('#v2HomeScreen');
+ await expect(home).toBeVisible();
+ await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller)),{timeout:20000}).toBe(true);
+ await context.setOffline(true);
+ try{
+  await page.reload({waitUntil:'domcontentloaded'});
+  await expect(home).toBeVisible({timeout:20000});
+  await home.locator('[data-v2-action="catalog"]').click();
+  await home.locator('[data-v2-action="artGates"]').click();
+  await expect(home.locator('[data-art-reference-notice]')).toContainText('Не коммерческое предложение');
+  await home.locator('[data-art-article="Арт.6"]').click();
+  const field=home.locator('[data-art-field="gateWidthMm"]'),button=home.locator('[data-art-calculate]'),result=home.locator('[data-art-result]');
+  await button.click();
+  await expect(result).toContainText('56 600');
+  await expect(result).toContainText('Учебный эталон');
+  await field.fill('3.8');
+  await expect(result).toBeEmpty();
+  await button.click();await expect(result).toContainText('61 300');
+  await field.fill('3.81');await button.click();
+  await expect(result).toContainText('нет учебного эталона');
+  await expect(result).not.toContainText('61 300');
+  await field.fill('3.8');await home.locator('[data-art-option="installation"]').check();
+  await button.click();await expect(result).toContainText('Не задан тариф');
+  await home.locator('[data-art-option="installation"]').uncheck();
+  await home.locator('[data-artFill], [data-art-fill]').selectOption('open');
+  await expect(button).toBeDisabled();
+  await home.locator('[data-art-fill]').selectOption('unknown');
+  await button.click();await expect(result).toContainText('61 300');
+  const check=await page.evaluate(async()=>{
+   const {createArtGateQuoteProvider,makeArtReferenceEstimate}=await import('./v2-estimate-quote.js');
+   const {artGateRequest}=await import('./v2-art-gates.js');
+   let denied=false;try{await createArtGateQuoteProvider(makeArtReferenceEstimate)(artGateRequest('Арт.6'))}catch{denied=true}
+   return denied;
+  });expect(check).toBe(true);
+ }finally{await context.setOffline(false)}
+});
+
 test('forged fence measures sections and shared supports without inventing a catalogue or price',async({page})=>{
  await login(page,'zamer');
  const home=page.locator('#v2HomeScreen');

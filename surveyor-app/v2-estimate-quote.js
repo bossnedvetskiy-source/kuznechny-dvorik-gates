@@ -9,7 +9,8 @@ const reasons={
  calculation_unavailable:'Расчёт временно недоступен',
  scope_not_confirmed:'Уточните, входит ли монтаж',
  tariff_not_approved:'Нет утверждённого тарифа',
- configuration_not_priced:'Комплектация пока не поддерживается расчётом'
+ configuration_not_priced:'Комплектация пока не поддерживается расчётом',
+ reference_not_available:'Для этих размеров нет учебного эталона. Цена не подставляется.'
 };
 export function estimateRequest(items){
  const rows=readBasket(items);
@@ -93,7 +94,7 @@ export async function requestEstimate(items,provider){
 
 // The editor and estimate share the same strict, read-only transport.
 // No local price table, fallback quote or extra configuration is allowed.
-export function createArtGateQuoteProvider(estimateProvider){
+export function createArtGateQuoteProvider(estimateProvider,{referenceOnly=false}={}){
  if(typeof estimateProvider!=='function')return null;
  return async input=>{
   if(!input||typeof input!=='object'||Array.isArray(input))throw Error('Некорректный запрос');
@@ -101,12 +102,49 @@ export function createArtGateQuoteProvider(estimateProvider){
   if(!same(input,canonical))throw Error('Проверьте комплектацию и размеры');
   const {article,installation,posts,...dimensions}=canonical;
   const item={id:'art-editor',kind:'artGates',draft:{article,dimensions,options:{installation,posts}}};
-  const result=await requestEstimate([item],estimateProvider);
+  const result=await requestEstimate([item],async request=>{
+   const reply=await estimateProvider(request);
+   if((reply?.estimate?.referenceOnly===true)!==referenceOnly)throw Error('Источник расчёта не соответствует режиму');
+   return reply;
+  });
   const line=result.lines[0];
   if(line.status!=='calculated')throw Error(line.message||'Расчёт недоступен');
   return {quote:artGateVerifiedQuote(canonical,{quote:{
    version:1,kind:'artGate',article,configuration:{...dimensions,installation,posts},
    prices:line.prices,deliveryPending:true,tariffRevision:line.tariffRevision,calculatedAt:line.calculatedAt
-  }}),importedAt:line.importedAt};
+  }}),importedAt:line.importedAt,referenceOnly};
  };
+}
+
+// Historical sales-only control cases already in test-gate-calculator.mjs.
+// This is an exact-match acceptance fixture, not a current tariff or formula.
+const ART_REFERENCE_CASES=Object.freeze([
+ ['Арт.6',3400,1800,1000,1800,56600],['Арт.6',3800,1800,1000,1800,61300],
+ ['Арт.6',3400,2000,1000,2000,59300],['Арт.6',3400,1800,1100,1800,56900],
+ ['Арт.6',4000,2000,1100,2000,65400],
+ ['Арт.17С',3400,1800,1000,1800,90000],['Арт.17С',3800,1800,1000,1800,96700],
+ ['Арт.17С',3400,2000,1000,2000,93900],['Арт.17С',3400,1800,1100,1800,90300],
+ ['Арт.17С',4000,2000,1100,2000,102800],
+ ['Арт.38',3400,1800,1000,1800,76500],['Арт.38',3800,1800,1000,1800,82600],
+ ['Арт.38',3400,2000,1000,2000,80800],['Арт.38',3400,1800,1100,1800,76700],
+ ['Арт.38',4000,2000,1100,2000,88500],['Арт.9-3',3800,1800,900,1800,109400]
+].map(Object.freeze));
+export function makeArtReferenceEstimate(input){
+ const {items}=estimateRequest(input?.items);
+ const rows=items.map(item=>{
+  const base={id:item.id,kind:item.kind,status:'unavailable',reason:'pricing_not_connected',quote:null};
+  if(item.kind!=='artGates')return base;
+  if(unpricedArt(item))return {...base,reason:'configuration_not_priced'};
+  const d=item.draft,request=artGateRequest(d.article,d.dimensions,d.options);
+  if(request.installation||request.posts)return {...base,reason:'service_rate_missing'};
+  const match=ART_REFERENCE_CASES.find(([article,gw,gh,ww,wh])=>article===request.article&&gw===request.gateWidthMm&&gh===request.gateHeightMm&&ww===request.wicketWidthMm&&wh===request.wicketHeightMm);
+  if(!match)return {...base,reason:'reference_not_available'};
+  const {article,...configuration}=request,product=match[5];
+  // Fixed fixture metadata, never a claim of a live import or verified tariff.
+  return {...base,status:'calculated',reason:null,importedAt:'2026-09-01T00:00:00Z',quote:{
+   version:1,kind:'artGate',article,configuration,prices:{product,installation:0,posts:0,total:product},
+   deliveryPending:true,tariffRevision:'f'.repeat(64),calculatedAt:'2026-09-01T00:00:00Z'
+  }};
+ });
+ return {estimate:{version:1,rows,totalRub:null,deliveryPending:true,canIssue:false,canReleaseProduction:false,referenceOnly:true}};
 }

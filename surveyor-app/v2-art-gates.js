@@ -435,7 +435,7 @@ const money=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0}).format(n
 const img=name=>'../catalog/'+name;
 // Built site publishes /catalog; repository-only test server may expose /assets/catalog.
 function setArtPhoto(picture,name){picture.onerror=()=>{picture.onerror=null;picture.src='../assets/catalog/'+name};picture.src=img(name);}
-export function mountArtGateCatalog(root,{onBack,onLegacy,draft,onDraft,onQuote,renderDimensions,frameMode=false}={}){
+export function mountArtGateCatalog(root,{onBack,onLegacy,draft,onDraft,onQuote,renderDimensions,frameMode=false,referenceQuote=false}={}){
  const forged=frameMode||draft?.forgedFrame!==undefined;
  let frame=forged?normalizeForgedFrame(draft?.forgedFrame??{version:1,product:'set',paint:false,hardware:{}}):null;
  if(forged)onQuote=null;
@@ -453,6 +453,9 @@ export function mountArtGateCatalog(root,{onBack,onLegacy,draft,onDraft,onQuote,
   section.querySelector('h3').textContent=FORGED_FRAME_LABEL;
   section.querySelector('.kd-v2-note').textContent='38 дизайнов из общего каталога. Фото готового образца. Цена каркаса и производственная спецификация пока не подтверждены.';
   section.querySelector('[data-v2-action="measure"]')?.parentElement.remove();
+ }
+ if(referenceQuote&&!forged){
+  const notice=document.createElement('p');notice.className='kd-v2-note';notice.dataset.artReferenceNotice='';notice.textContent='Учебный режим: только 16 контрольных размеров, без монтажа, столбов и доставки. Не коммерческое предложение.';root.querySelector('[data-art-selection]').before(notice);
  }
  const list=root.querySelector('[data-art-list]'),detail=root.querySelector('[data-art-selection]');
  function renderList(){
@@ -553,16 +556,18 @@ export function mountArtGateCatalog(root,{onBack,onLegacy,draft,onDraft,onQuote,
   const note=document.createElement('small');note.textContent='Заполнение, покраска и фурнитура сохраняются в черновике. Формула цены по этим параметрам пока не подтверждена.';detail.append(note);
   const refreshSheetSpec=mountSheetSpecFields(detail,{kind:'artGates',state:fillState,onChange:renderPrice});
   fill.onchange=()=>{if(forged&&fill.value!=='open'){fill.value=fillState.fill;return}fillState.fill=fill.value;if(fillState.fill!=='sheet')delete fillState.sheetSpec;if(forged)fill.querySelector('option[value="sheet"]')?.remove();refreshSheetSpec();renderPrice()};
-  const button=document.createElement('button');button.type='button';button.className='kd-v2-action primary';button.dataset.artCalculate='';button.textContent=forged?'Цена каркаса пока не подтверждена':onQuote?'Рассчитать по формуле':'Сервер расчёта не подключён';detail.append(button);
+  const button=document.createElement('button');button.type='button';button.className='kd-v2-action primary';button.dataset.artCalculate='';button.textContent=forged?'Цена каркаса пока не подтверждена':onQuote?(referenceQuote?'Проверить учебный эталон':'Рассчитать по формуле'):'Сервер расчёта не подключён';detail.append(button);
   const result=document.createElement('div');result.dataset.artResult='';result.setAttribute('role','status');detail.append(result);
   button.onclick=async()=>{
    if(!onQuote||fillState.fill!=='unknown'||paintSpec!==null||hardwareSpec!==null)return;
    const id=++revision;
    try{
     const request=artGateRequest(selected.article,dimensions,options);button.disabled=true;result.textContent='Расчёт…';
-    const q=artGateVerifiedQuote(request,await onQuote(request));
+    const reply=await onQuote(request);
+    if((reply?.referenceOnly===true)!==referenceQuote)throw Error('Источник расчёта не соответствует режиму');
+    const q=artGateVerifiedQuote(request,reply);
     if(id!==revision||!root.isConnected)return;
-    result.textContent='Изделие: '+money(q.prices.product)+' · Монтаж: '+money(q.prices.installation)+' · Столбы: '+money(q.prices.posts)+' · Итого без доставки: '+money(q.prices.total);
+    result.textContent=(referenceQuote?'Учебный эталон · не коммерческое предложение. ':'')+'Изделие: '+money(q.prices.product)+' · Монтаж: '+money(q.prices.installation)+' · Столбы: '+money(q.prices.posts)+' · Итого без доставки: '+money(q.prices.total);
    }catch(e){if(id===revision)result.textContent=e.message||'Расчёт недоступен'}
    finally{if(id===revision)button.disabled=!onQuote||fillState.fill!=='unknown'||paintSpec!==null||hardwareSpec!==null}
   };

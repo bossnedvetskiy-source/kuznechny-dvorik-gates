@@ -697,6 +697,14 @@ async function saveV2SlidingQuote(input,targetId){
   }finally{v2QuoteSaving=false}
 }
 // Opt-in synthetic pricing and explicit save only in the isolated local preview.
+function artReferenceDemoEnabled(){return v2LocalPreviewEnabled()&&!API_ENABLED&&new URLSearchParams(location.search).get('artDemo')==='1';}
+async function requestArtReferenceDemo(input){
+  const user=currentUser;
+  if(!artReferenceDemoEnabled()||!user||!['owner','surveyor'].includes(user.role))throw Error('Учебный расчёт недоступен');
+  const {makeArtReferenceEstimate}=await import('./v2-estimate-quote.js');
+  if(currentUser!==user||!artReferenceDemoEnabled())throw Error('Учебный расчёт недоступен');
+  return makeArtReferenceEstimate(input);
+}
 function swingDemoEnabled(){return v2LocalPreviewEnabled()&&!API_ENABLED&&new URLSearchParams(location.search).get('swingDemo')==='1';}
 async function requestSwingDemo(input){
   if(!swingDemoEnabled()||!currentUser)throw new Error('Тестовый расчёт недоступен');
@@ -814,6 +822,8 @@ async function prepareV2Home() {
       listQuoteTargets:listV2QuoteTargets,
       saveQuote:saveV2SlidingQuote,
       saveBasket:saveV2Basket,listBasketClients:listV2BasketClients,
+      quoteEstimate:artReferenceDemoEnabled()?requestArtReferenceDemo:null,
+      quoteEstimateReference:artReferenceDemoEnabled(),
       quoteSwing:swingDemoEnabled()?requestSwingDemo:null,
       saveSwing:swingDemoEnabled()?saveSwingDemo:null,
       openSavedQuote:async id=>{switchScreen('surveys');await renderSurveys();await openSurveyDetails(id);showToast('Расчёт сохранён в замере');}
