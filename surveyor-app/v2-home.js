@@ -15,13 +15,14 @@ import {mountProfileFenceEditor} from './v2-profile-fence.js';
 import {mountPicketSiteEditor} from './v2-pickets.js';
 import {mountArtFenceEditor} from './v2-art-fences.js';
 import {mountArtGateCatalog} from './v2-art-gates.js';
+import {createArtGateQuoteProvider} from './v2-estimate-quote.js';
 import {mountArtDimensionSheet} from './v2-art-dimensions.js';
 import {mountFenceDimensionSheet} from './v2-fence-dimensions.js';
 import {mountSwingFrameEditor,SWING_DEFAULTS} from './v2-swing-frame.js';
 import {mountProductEditor,SLIDING_DEFAULTS} from './v2-product-editor.js';
 // Experimental shell. Only mounted by app.js on an explicitly opted-in local
 // preview with the existing real session. No data fetching or role mutation.
-export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTargets,saveQuote,saveBasket,listBasketClients,quoteSwing,saveSwing,quoteArtGate,openSavedQuote,salesContext,orderContext,productionContext,stockContext,financeContext,marketingContext,assistantContext}) {
+export function mountV2Home({role,userId,navigate,newSurvey,open3D,listQuoteTargets,saveQuote,saveBasket,listBasketClients,quoteSwing,saveSwing,quoteEstimate,openSavedQuote,salesContext,orderContext,productionContext,stockContext,financeContext,marketingContext,assistantContext}) {
   const owner=role==='owner';
   const tariffStore=owner?createScenarioTariffStore():null;
   let workspace=owner?'owner':'surveyor';
@@ -573,7 +574,7 @@ html.kd-v2-local{scroll-padding-bottom:calc(var(--kd-v2-nav-height,calc(86px + e
     }else if(productOpen==='artFences'){
       mountArtFenceEditor(body.querySelector('[data-product-editor-root]'),{draft:draftFor(artFenceDraft),renderDimensions:(root,draft)=>mountArtDimensionSheet(root,'artFences',draft,{live:true}),onDraft:value=>changeDraft(value=>{artFenceDraft=value},value),onReset:()=>resetDraft(value=>{artFenceDraft=value}),onBack:backToCatalogue});
     }else if(productOpen==='artGates'||productOpen==='artFrames'){
-      const frameMode=productOpen==='artFrames';mountArtGateCatalog(body.querySelector('[data-product-editor-root]'),{frameMode,draft:draftFor(frameMode?artFrameDraft:artDraft),renderDimensions:(root,draft)=>mountArtDimensionSheet(root,'artGates',draft,{live:true}),onDraft:value=>changeDraft(value=>{if(frameMode)artFrameDraft=value;else artDraft=value},value),onQuote:frameMode?null:quoteArtGate,onBack:backToCatalogue});
+      const frameMode=productOpen==='artFrames';mountArtGateCatalog(body.querySelector('[data-product-editor-root]'),{frameMode,draft:draftFor(frameMode?artFrameDraft:artDraft),renderDimensions:(root,draft)=>mountArtDimensionSheet(root,'artGates',draft,{live:true}),onDraft:value=>changeDraft(value=>{if(frameMode)artFrameDraft=value;else artDraft=value},value),onQuote:frameMode?null:createArtGateQuoteProvider(quoteEstimate),onBack:backToCatalogue});
     }else if(productOpen==='frames'){
       mountSwingFrameEditor(body.querySelector('[data-product-editor-root]'),{draft:draftFor(swingDraft),onDraft:value=>changeDraft(saveSwingDraft,value),onQuote:quoteSwing,onSave:saveSwing&&!editId&&!objectMode?async input=>{editorSaving=true;try{const id=await saveSwing(input);saveSwingDraft(null);persistRecovery('frames',null);productOpen=false;catalogOpen=false;render();await openSavedQuote?.(id)}finally{editorSaving=false}}:null,onReset:()=>resetDraft(saveSwingDraft),onBack:backToCatalogue});
     }else if(productOpen){

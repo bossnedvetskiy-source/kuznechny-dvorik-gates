@@ -1256,7 +1256,7 @@ test('estimate reply validates every line, rejects changed configuration and nev
  await login(page,'zamer');
  const result=await page.evaluate(async()=>{
   const {basketLine}=await import('./v2-basket.js');
-  const {estimateRequest,validateEstimateReply,requestEstimate}=await import('./v2-estimate-quote.js');
+  const {estimateRequest,validateEstimateReply,requestEstimate,createArtGateQuoteProvider}=await import('./v2-estimate-quote.js');
   const {mountProposalPreparation}=await import('./v2-proposal-preparation.js');
   const rows=[{id:'art-1',...basketLine('artGates',{article:'Арт.6',dimensions:{gateWidthMm:3800},options:{installation:true,posts:true}})},{id:'fence-1',...basketLine('pickets',{})}];
   const req=estimateRequest(rows);
@@ -1298,6 +1298,44 @@ test('estimate reply validates every line, rejects changed configuration and nev
    configurationChecks++;
   }
   if(configurationChecks!==extras.length)throw Error('Missing configuration checks');
+  // The card consumes the same strict estimate reply, not the legacy quote.
+  const {mountArtGateCatalog}=await import('./v2-art-gates.js');
+  const editorRequest={article:d.article,...d.dimensions,...d.options};
+  let editorCalls=0;
+  const strictProvider=async input=>{
+   editorCalls++;
+   const item=input.items[0];
+   if(input.items.length!==1||item.id!=='art-editor'||JSON.stringify(item.draft)!==JSON.stringify(d))throw Error('Editor request mismatch');
+   return {estimate:{...response.estimate,rows:[{...structuredClone(response.estimate.rows[0]),id:item.id}]}};
+  };
+  const editorProvider=createArtGateQuoteProvider(strictProvider);
+  if(createArtGateQuoteProvider(null)!==null)throw Error('Offline fallback enabled');
+  const editorQuote=await editorProvider(editorRequest);
+  if(editorQuote.quote.prices.total!==94300||Object.hasOwn(editorQuote.quote.prices,'privateCost')||editorQuote.importedAt!=='2026-11-20T00:00:00+00:00')throw Error('Editor price/source mismatch');
+  let editorRejected=0;
+  for(const input of [{...editorRequest,fill:'open'},{...editorRequest,gateWidthMm:'3800'},{...editorRequest,gateWidthMm:799}]){
+   try{await editorProvider(input)}catch{editorRejected++}
+  }
+  if(editorRejected!==3||editorCalls!==1)throw Error('Invalid editor request reached provider');
+  for(const mutation of [
+   r=>delete r.estimate.rows[0].importedAt,
+   r=>r.estimate.rows[0].quote.configuration.gateWidthMm=3500,
+   r=>r.estimate.rows[0].quote.prices.total=1,
+   r=>{r.estimate.rows[0]={id:'art-editor',kind:'artGates',status:'unavailable',reason:'excel_not_verified',quote:null}}
+  ]){
+   let refused=false;
+   try{await createArtGateQuoteProvider(async input=>{const r=await strictProvider(input);mutation(r);return r})(editorRequest)}catch{refused=true}
+   if(!refused)throw Error('Invalid strict reply accepted by editor');
+  }
+  const editorRoot=document.createElement('div');document.body.append(editorRoot);
+  mountArtGateCatalog(editorRoot,{draft:d,onQuote:editorProvider});
+  const calculate=editorRoot.querySelector('[data-art-calculate]');
+  if(!calculate||calculate.disabled)throw Error('Editor strict quote unavailable');
+  await calculate.onclick();
+  const expectedTotal=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0}).format(94300)+' ₽';
+  if(!editorRoot.querySelector('[data-art-result]').textContent.includes(expectedTotal))throw Error('Editor did not show validated quote');
+  editorRoot.remove();
+
   const root=document.createElement('div');document.body.append(root);
   mountProposalPreparation(root,rows);
   const disabled=root.querySelector('[data-proposal-quote]').disabled;

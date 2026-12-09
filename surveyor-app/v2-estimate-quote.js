@@ -90,3 +90,23 @@ export async function requestEstimate(items,provider){
  const blocked=request.items.filter(unpricedArt).map(item=>({id:item.id,kind:item.kind,status:'unavailable',reason:'configuration_not_priced',quote:null}));
  return validateEstimateReply(request.items,{estimate:{...reply.estimate,rows:[...reply.estimate.rows,...blocked]}});
 }
+
+// The editor and estimate share the same strict, read-only transport.
+// No local price table, fallback quote or extra configuration is allowed.
+export function createArtGateQuoteProvider(estimateProvider){
+ if(typeof estimateProvider!=='function')return null;
+ return async input=>{
+  if(!input||typeof input!=='object'||Array.isArray(input))throw Error('Некорректный запрос');
+  const canonical=artGateRequest(input.article,input,input);
+  if(!same(input,canonical))throw Error('Проверьте комплектацию и размеры');
+  const {article,installation,posts,...dimensions}=canonical;
+  const item={id:'art-editor',kind:'artGates',draft:{article,dimensions,options:{installation,posts}}};
+  const result=await requestEstimate([item],estimateProvider);
+  const line=result.lines[0];
+  if(line.status!=='calculated')throw Error(line.message||'Расчёт недоступен');
+  return {quote:artGateVerifiedQuote(canonical,{quote:{
+   version:1,kind:'artGate',article,configuration:{...dimensions,installation,posts},
+   prices:line.prices,deliveryPending:true,tariffRevision:line.tariffRevision,calculatedAt:line.calculatedAt
+  }}),importedAt:line.importedAt};
+ };
+}
