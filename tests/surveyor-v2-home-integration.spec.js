@@ -2696,6 +2696,34 @@ test('owner scenario recalculates revenue after costs change with explicit marku
 });
 
 
+test('finished article economics keeps the Excel sale independent and sheets reference-only',async({page})=>{
+ await login(page,'admin');
+ const result=await page.evaluate(async()=>{
+  const {mountOwnerEconomics}=await import('./v2-owner-economics.js');
+  const {basketMaterialQuantities,preliminarySheetProcurement}=await import('./v2-material-quantities.js');
+  const {ART_GATE_STANDARD}=await import('./v2-art-gates.js');
+  const draft={article:'Арт.6',dimensions:{...ART_GATE_STANDARD},options:{installation:false,posts:false},fill:'sheet',sheetSpec:{material:'profileSheet',profile:'С10',thicknessMm:0.5,color:'шоколад'},paintSpec:{mode:'lacquer',color:'чёрный'},hardwareSpec:'standard'};
+  const items=[{id:'art-test',kind:'artGates',draft}];
+  const rows=basketMaterialQuantities(items).lines[0].rows,procurement=preliminarySheetProcurement(items).rows;
+  const root=document.createElement('div');document.body.append(root);
+  mountOwnerEconomics(root,items,{role:'owner'});
+  const field=k=>root.querySelector('[data-economics-field="'+k+'"]');
+  const fill=(el,v)=>{el.value=v;el.dispatchEvent(new Event('input'))};
+  for(const k of ['materials','wages','processing','overhead','installation','delivery','other'])fill(field(k),'0');
+  fill(field('revenue'),'56600');fill(field('materials'),'1000');
+  const metric=k=>root.querySelector('[data-economics-total] [data-economics-metric="'+k+'"]').textContent;
+  const before=metric('revenue');
+  const price=root.querySelector('[data-use-price-scenario]'),wage=root.querySelector('[data-use-wage-scenario]');
+  // Simulate even a stale/forged checkbox state; the update path ignores it.
+  price.checked=true;wage.checked=true;fill(field('materials'),'2000');
+  const out={before,after:metric('revenue'),result:metric('result'),priceDisabled:price.disabled,wageDisabled:wage.disabled,revenueEditable:!field('revenue').disabled,policy:!!root.querySelector('[data-excel-price-policy]'),rateInputs:root.querySelectorAll('[data-material-scenario-rate]').length,sheets:rows.map(r=>({buy:r.buy,referenceOnly:r.referenceOnly})),procurement:procurement.map(r=>r.quantity),blocked:!basketMaterialQuantities(items).canReleaseProduction};
+  root.remove();return out;
+ });
+ expect(result.before).toBe(result.after);
+ expect(result.after).toMatch(/56\s*600,00/);expect(result.result).toMatch(/54\s*600,00/);
+ expect(result).toMatchObject({priceDisabled:true,wageDisabled:true,revenueEditable:true,policy:true,rateInputs:0,sheets:[{buy:4,referenceOnly:true}],procurement:[4],blocked:true});
+});
+
 test('owner explicitly selects compatible draft tariff without inventing a material match',async({page})=>{
  await login(page,'admin');
  const result=await page.evaluate(async()=>{

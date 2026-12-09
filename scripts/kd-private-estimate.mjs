@@ -3,12 +3,13 @@ import {privateSlidingQuote} from './kd-private-sliding.mjs';
 // server-side authorization and supply a trusted approved revision snapshot.
 // The public app must never send or receive the rate bundles.
 import {normalizeBasketDraft,BASKET_LIMIT} from '../surveyor-app/v2-basket-input.js';
-import {artGateRequest,artGateVerifiedQuote} from '../surveyor-app/v2-art-gates.js';
+import {artGateRequest,artGateVerifiedQuote,artGatePricingBasis} from '../surveyor-app/v2-art-gates.js';
 import {calculatePrivateSwing,calculatePrivatePickets} from './kd-private-pricing.mjs';
 import {serialFramePrivateQuote} from './kd-private-serial-frame.mjs';
 import {privateCanopyQuote} from './kd-private-canopy.mjs';
 import {privateProfileFenceQuote,privateArtFenceQuote} from './kd-private-fences.mjs';
 const plain=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+function same(a,b){if(a===b)return true;if(!plain(a)||!plain(b))return false;const keys=Object.keys(a);return keys.length===Object.keys(b).length&&keys.every(k=>Object.hasOwn(b,k)&&same(a[k],b[k]))}
 const unavailable=(item,reason)=>({id:item.id,kind:item.kind,status:'unavailable',reason,quote:null});
 function normalizeRequest(body){
  if(!plain(body)||!Array.isArray(body.items)||body.items.length<1||body.items.length>BASKET_LIMIT)throw Error('Нужно от 1 до 50 изделий');
@@ -47,12 +48,15 @@ export async function calculatePrivateEstimate(body,{principal,tariffs,artProvid
   const d=item.draft;
   if(['canopy','profileFence'].includes(item.kind)&&!d.installationScope){rows.push(unavailable(item,'scope_not_confirmed'));continue}
   if(item.kind==='artGates'){
+   const basis=artGatePricingBasis(d);
+   if(basis===null){rows.push(unavailable(item,'configuration_not_priced'));continue}
    if(typeof artProvider!=='function'){rows.push(unavailable(item,'pricing_not_connected'));continue}
    try{
-    const request=artGateRequest(d.article,d.dimensions,d.options),reply=await artProvider(request);
+    const request=artGateRequest(d.article,d.dimensions,d.options),reply=await artProvider(request,basis?structuredClone(d):undefined);
+    if((reply?.referenceOnly!==undefined&&reply.referenceOnly!==false)||!same(reply?.pricingBasis,basis))throw Error('Источник или комплектация расчёта не подтверждены');
     const q=artGateVerifiedQuote(request,reply);
     if(typeof reply.importedAt!=='string'||!Number.isFinite(Date.parse(reply.importedAt)))throw Error('Нет даты импорта');
-    rows.push({id:item.id,kind:item.kind,status:'calculated',reason:null,quote:q,importedAt:reply.importedAt});
+    rows.push({id:item.id,kind:item.kind,status:'calculated',reason:null,quote:q,importedAt:reply.importedAt,...(basis?{pricingBasis:basis}:{})});
    }catch{rows.push(unavailable(item,'calculation_unavailable'))}
    continue;
   }

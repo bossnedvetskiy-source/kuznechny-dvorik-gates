@@ -78,7 +78,14 @@ function project({kind,draft:d}){
   add('posts','Новые опоры','шт.',p.newPosts,p.newPosts);
   missing.push('Нет утверждённого состава секции по артикулу');break;
  }
- case 'artGates':missing.push('Нет утверждённой спецификации артикула');break;
+ case 'artGates':{
+  // Reuse the procurement projection. Display sheet demand here as reference
+  // only: its payable area/width and supplier tariff must not be inferred.
+  for(const s of finishedGateSheetPurchases(d))add(s.lineKey,'Профнастил · '+s.lengthMm+' мм · потребность (справочно)','шт.',null,s.quantity,true);
+  missing.push('Нет утверждённой спецификации артикула');
+  if(d.fill==='sheet'&&!d.forgedFrame)missing.push('Листы: проверить поставщика, характеристики и расчётную ширину; крепёж стандартного Арт.6 входит в услугу зашивки');
+  break;
+ }
  case 'sliding':{
   // Exactly the existing editor geometry. Nominal lengths are not finished
   // cut lengths or purchase quantities; the old ceil(total/6) is not nesting.

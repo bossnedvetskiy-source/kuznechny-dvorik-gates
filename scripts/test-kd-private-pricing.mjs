@@ -151,6 +151,34 @@ assert.deepEqual(pending.estimate.rows.map(x=>x.reason),['scope_not_confirmed','
 await assert.rejects(()=>calculatePrivateEstimate({items:allItems},{...ctx,principal:{role:'installer',id:'test'}}));
 await assert.rejects(()=>calculatePrivateEstimate({items:[allItems[0],allItems[0]]},ctx));
 await assert.rejects(()=>calculatePrivateEstimate({items:[{id:'bad',kind:'unknown',draft:{}}]},ctx));
+// The private orchestrator must not bypass the public standard-kit guard.
+{
+ const {artGatePricingBasis}=await import('../surveyor-app/v2-art-gates.js');
+ const draft={...allItems.find(x=>x.id==='artGate').draft,fill:'sheet',sheetSpec:{material:'profileSheet',profile:'С10',thicknessMm:0.5,color:'шоколад'},paintSpec:{mode:'lacquer',color:'чёрный'},hardwareSpec:'standard'};
+ const line={id:'selected-art',kind:'artGates',draft};
+ let calls=0;
+ const provider=async(req,selection)=>{
+  calls++;
+  assert.equal(selection.sheetSpec.thicknessMm,0.5);
+  return {...await ctx.artProvider(req),pricingBasis:artGatePricingBasis(selection),referenceOnly:false};
+ };
+ const run=(draft,artProvider=provider)=>calculatePrivateEstimate({items:[{...line,draft}]},{...ctx,artProvider});
+ const result=await run(draft);
+ assert.equal(result.estimate.rows[0].quote.prices.total,83000);
+ assert.equal(result.estimate.rows[0].pricingBasis.policy,'art6-standard-v1');
+ assert.equal(result.estimate.canIssue,false);
+ for(const patch of [{fill:'open'},{article:'Арт.18'},{paintSpec:{mode:'paint'}},{sheetSpec:{...draft.sheetSpec,thicknessMm:0.4}},{forgedFrame:{version:1,product:'set',paint:false,hardware:{}}}]){
+  const invalid={...draft,...patch};
+  // A forged frame cannot carry finished-product coating/hardware.
+  if(patch.forgedFrame){delete invalid.paintSpec;delete invalid.hardwareSpec;invalid.fill='open'}
+  assert.equal((await run(invalid)).estimate.rows[0].reason,'configuration_not_priced');
+ }
+ assert.equal(calls,1);
+ for(const modify of [r=>delete r.pricingBasis,r=>r.pricingBasis.sheetSpec.thicknessMm=0.4,r=>r.referenceOnly=true]){
+  const rejected=await run(draft,async(req,d)=>{const reply=await provider(req,d);modify(reply);return reply});
+  assert.equal(rejected.estimate.rows[0].reason,'calculation_unavailable');
+ }
+}
 console.log('Unified estimate: seven priced test lines, sliding unavailable, scopes and permissions enforced; no final total');
 
 const {privateSlidingQuote}=await import('./kd-private-sliding.mjs');

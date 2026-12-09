@@ -37,14 +37,15 @@ export function mountOwnerEconomics(root,items,{role,onEdit,tariffBook=null}={})
    const rows=items.map(item=>{
     const fields=records.get(item.id),costs=Object.fromEntries(COST_GROUPS.map(g=>[g.key,parseScenarioRub(fields[g.key].value)]));
     const s=scenarios.get(item.id);
+    const excelOnly=item.kind==='artGates'&&!item.draft.forgedFrame;
     const wages=wageScenario(s.wages.map(w=>({unit:w.unit.value,quantity100:parseScenarioRub(w.qty.value),rateKop:parseScenarioRub(w.rate.value)})));
     s.wageOutput.textContent='Зарплата по работам: '+money(wages.totalKop);
-    fields.wages.disabled=s.useWages.checked;if(s.useWages.checked)costs.wages=wages.totalKop;
+    fields.wages.disabled=!excelOnly&&s.useWages.checked;if(!excelOnly&&s.useWages.checked)costs.wages=wages.totalKop;
     const values=Object.values(costs),sum=values.every(v=>v!==null)?values.reduce((a,b)=>a+b,0):null;
-    const p=priceScenario(sum,parseScenarioRub(s.markup.value),parseScenarioRub(s.discount.value),s.rounding.value===''?null:Number(s.rounding.value));
-    s.priceOutput.textContent='До скидки: '+money(p.beforeDiscountKop)+' · После округления: '+money(p.priceKop);
-    fields.revenue.disabled=s.usePrice.checked;
-    return {id:item.id,kind:item.kind,configurationKey:economicsConfigurationKey(item),planned:{revenue:s.usePrice.checked?p.priceKop:parseScenarioRub(fields.revenue.value),costs,sourceRevision:'manual-scenario-v1'}};
+    const p=excelOnly?null:priceScenario(sum,parseScenarioRub(s.markup.value),parseScenarioRub(s.discount.value),s.rounding.value===''?null:Number(s.rounding.value));
+    s.priceOutput.textContent=excelOnly?'Цена готового комплекта — только по Excel.':('До скидки: '+money(p.beforeDiscountKop)+' · После округления: '+money(p.priceKop));
+    fields.revenue.disabled=!excelOnly&&s.usePrice.checked;
+    return {id:item.id,kind:item.kind,configurationKey:economicsConfigurationKey(item),planned:{revenue:!excelOnly&&s.usePrice.checked?p.priceKop:parseScenarioRub(fields.revenue.value),costs,sourceRevision:'manual-scenario-v1'}};
    });
    const calc=calculateBasketEconomics(items,rows);display(total,calc.planned);
    for(const l of calc.lines)display(outputs.get(l.id),l.planned);error.textContent='';
@@ -54,6 +55,8 @@ export function mountOwnerEconomics(root,items,{role,onEdit,tariffBook=null}={})
   const section=add(root,'details');section.className='kd-v2-card';section.dataset.economicsItem=item.id;
   add(section,'summary',(i+1)+'. '+PRODUCT_TYPES.find(p=>p.id===item.kind).label);
   add(section,'p',basketLine(item.kind,item.draft).summary);
+  const excelOnly=item.kind==='artGates'&&!item.draft.forgedFrame;
+  if(excelOnly){const note=add(section,'p','Продажная цена готовых кованых ворот — по утверждённому Excel. Введите её для сценария вручную; затраты не изменяют цену. Зашивку с крепежом учитывайте в сторонних услугах, не в зарплатах.');note.className='kd-v2-note';note.dataset.excelPricePolicy='';}
   if(onEdit){const b=add(section,'button','Изменить размеры');b.type='button';b.className='kd-v2-action';b.onclick=()=>onEdit(item.id)}
   const material=add(section,'details');add(material,'summary','Материалы · расход / закупка');
   const data=view.lines.find(l=>l.id===item.id);
@@ -112,6 +115,9 @@ export function mountOwnerEconomics(root,items,{role,onEdit,tariffBook=null}={})
   for(const [v,t] of [['','Выберите'],['1','До копейки'],['100','До рубля'],['10000','До 100 ₽']]){const o=add(rounding,'option',t);o.value=v}rounding.onchange=update;
   const priceOutput=add(helpers,'p');priceOutput.dataset.priceScenarioTotal='';
   const usePrice=check('Использовать сценарную цену как выручку','usePriceScenario');
+  // Finished-gate wage and selling policies have separate verified private
+  // inputs; do not offer the generic cost-plus or mixed wage calculator.
+  if(excelOnly){helpers.hidden=true;useWages.disabled=true;usePrice.disabled=true;}
   scenarios.set(item.id,{wages,wageOutput,useWages,markup,discount,rounding,priceOutput,usePrice});
   const output=add(section,'div');output.dataset.economicsLineResult='';outputs.set(item.id,output);
  }
