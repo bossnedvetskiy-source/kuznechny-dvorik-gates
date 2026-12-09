@@ -1,5 +1,5 @@
 import {readBasket} from './v2-basket.js';
-import {artGateRequest,artGateVerifiedQuote} from './v2-art-gates.js';
+import {artGateRequest,artGateVerifiedQuote,artGatePricingBasis} from './v2-art-gates.js';
 // Read-only transport boundary. The caller must supply an authenticated provider.
 // No live transport, prices or permissions are stored in this module.
 const reasons={
@@ -17,9 +17,8 @@ export function estimateRequest(items){
  if(!Array.isArray(items)||!rows.length||rows.length!==items.length)throw Error('Проверьте все позиции сметы');
  return {items:rows};
 }
-// Only the existing dimension-only Excel configuration is supported.
-// Normalized drafts omit unselected options; never silently discard selected ones.
-const unpricedArt=item=>item.kind==='artGates'&&['forgedFrame','fill','sheetSpec','paintSpec','hardwareSpec'].some(key=>Object.hasOwn(item.draft,key));
+// Complete versioned pilot only; never discard unsupported explicit options.
+const unpricedArt=item=>item.kind==='artGates'&&artGatePricingBasis(item.draft)===null;
 const models={sliding:['sliding'],frames:['serialFrames','simpleSwing'],pickets:['picketSite'],profileFence:['profileFence'],artFences:['artSection'],canopy:['canopy']};
 function same(a,b){
  if(a===b)return true;
@@ -71,10 +70,12 @@ export function validateEstimateReply(items,reply,{referenceOnly=false}={}){
   if(row.status!=='calculated'||row.reason!==null)throw Error('Неизвестный расчётный модуль');
   if(item.kind!=='artGates')return validateLine(item,row);
   if(unpricedArt(item))throw Error('Комплектация пока не поддерживается расчётом');
+  const basis=artGatePricingBasis(item.draft);
+  if(!same(row.pricingBasis,basis))throw Error('Комплектация ответа не совпадает с запросом');
   const request=artGateRequest(item.draft.article,item.draft.dimensions,item.draft.options);
   const q=artGateVerifiedQuote(request,{quote:row.quote});
   if(typeof row.importedAt!=='string'||!Number.isFinite(Date.parse(row.importedAt)))throw Error('Нет даты импорта');
-  return {id:item.id,kind:item.kind,status:'calculated',priceRub:q.prices.total,prices:q.prices,tariffRevision:q.tariffRevision,importedAt:row.importedAt,calculatedAt:q.calculatedAt};
+  return {id:item.id,kind:item.kind,status:'calculated',priceRub:q.prices.total,prices:q.prices,tariffRevision:q.tariffRevision,importedAt:row.importedAt,calculatedAt:q.calculatedAt,...(basis?{pricingBasis:basis}:{})};
  });
  const known=lines.filter(x=>x.status==='calculated');
  const subtotal=known.reduce((n,x)=>n+x.priceRub,0);
@@ -97,19 +98,26 @@ export async function requestEstimate(items,provider,{referenceOnly=false}={}){
 // No local price table, fallback quote or extra configuration is allowed.
 export function createArtGateQuoteProvider(estimateProvider,{referenceOnly=false}={}){
  if(typeof estimateProvider!=='function')return null;
- return async input=>{
+ return async (input,selection)=>{
   if(!input||typeof input!=='object'||Array.isArray(input))throw Error('Некорректный запрос');
   const canonical=artGateRequest(input.article,input,input);
   if(!same(input,canonical))throw Error('Проверьте комплектацию и размеры');
   const {article,installation,posts,...dimensions}=canonical;
-  const item={id:'art-editor',kind:'artGates',draft:{article,dimensions,options:{installation,posts}}};
+  const base={article,dimensions,options:{installation,posts}};
+  const item={id:'art-editor',kind:'artGates',draft:base};
+  if(selection!==undefined){
+   if(!artGatePricingBasis(selection)||!same(selection.article,article)||!same(selection.dimensions,dimensions)||!same(selection.options,base.options))throw Error('Проверьте комплектацию и размеры');
+   const normalized=estimateRequest([{...item,draft:selection}]).items[0].draft;
+   if(!same(normalized,selection))throw Error('Проверьте комплектацию и размеры');
+   item.draft=normalized;
+  }
   const result=await requestEstimate([item],estimateProvider,{referenceOnly});
   const line=result.lines[0];
   if(line.status!=='calculated')throw Error(line.message||'Расчёт недоступен');
   return {quote:artGateVerifiedQuote(canonical,{quote:{
    version:1,kind:'artGate',article,configuration:{...dimensions,installation,posts},
    prices:line.prices,deliveryPending:true,tariffRevision:line.tariffRevision,calculatedAt:line.calculatedAt
-  }}),importedAt:line.importedAt,referenceOnly};
+  }}),importedAt:line.importedAt,referenceOnly,...(line.pricingBasis?{pricingBasis:line.pricingBasis}:{})};
  };
 }
 
@@ -136,9 +144,9 @@ export function makeArtReferenceEstimate(input){
   if(request.installation||request.posts)return {...base,reason:'service_rate_missing'};
   const match=ART_REFERENCE_CASES.find(([article,gw,gh,ww,wh])=>article===request.article&&gw===request.gateWidthMm&&gh===request.gateHeightMm&&ww===request.wicketWidthMm&&wh===request.wicketHeightMm);
   if(!match)return {...base,reason:'reference_not_available'};
-  const {article,...configuration}=request,product=match[5];
+  const {article,...configuration}=request,product=match[5],basis=artGatePricingBasis(d);
   // Fixed fixture metadata, never a claim of a live import or verified tariff.
-  return {...base,status:'calculated',reason:null,importedAt:'2026-09-01T00:00:00Z',quote:{
+  return {...base,status:'calculated',reason:null,importedAt:'2026-09-01T00:00:00Z',...(basis?{pricingBasis:basis}:{}),quote:{
    version:1,kind:'artGate',article,configuration,prices:{product,installation:0,posts:0,total:product},
    deliveryPending:true,tariffRevision:'f'.repeat(64),calculatedAt:'2026-09-01T00:00:00Z'
   }};

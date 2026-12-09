@@ -835,6 +835,23 @@ test('article reference demo is explicit, offline, exact-match and cannot issue 
   await expect(button).toBeDisabled();
   await home.locator('[data-art-fill]').selectOption('unknown');
   await button.click();await expect(result).toContainText('61 300');
+  await home.locator('[data-art-standard-kit]').click();
+  await expect(home.locator('[data-art-fill]')).toHaveValue('sheet');
+  await expect(home.locator('[data-art-hardware-spec]')).toHaveValue('standard');
+  await expect(home.locator('[data-art-paint-mode]')).toHaveValue('lacquer');
+  await expect(home.locator('[data-sheet-spec-field="profile"]')).toHaveValue('С10');
+  await expect(home.locator('[data-sheet-spec-field="thicknessMm"]')).toHaveValue('0.5');
+  await home.locator('[data-art-paint-color]').fill('чёрный');
+  await home.locator('[data-sheet-spec-field="color"]').fill('шоколад');
+  await button.click();await expect(result).toContainText('61 300');
+  await home.locator('[data-sheet-spec-field="thicknessMm"]').fill('0.4');
+  await expect(button).toBeDisabled();await expect(result).toBeEmpty();
+  await home.locator('[data-sheet-spec-field="thicknessMm"]').fill('0.5');
+  await button.click();await expect(result).toContainText('61 300');
+  await home.locator('[data-art-paint-mode]').selectOption('paint');
+  await expect(button).toBeDisabled();
+  await home.locator('[data-art-paint-mode]').selectOption('lacquer');
+  await button.click();await expect(result).toContainText('61 300');
   const check=await page.evaluate(async()=>{
    const {createArtGateQuoteProvider,makeArtReferenceEstimate,requestEstimate,validateEstimateReply}=await import('./v2-estimate-quote.js');
    const {artGateRequest,buildArtGateCalculation,ART_GATE_STANDARD}=await import('./v2-art-gates.js');
@@ -844,6 +861,14 @@ test('article reference demo is explicit, offline, exact-match and cannot issue 
    const safe=await requestEstimate(items,makeArtReferenceEstimate,{referenceOnly:true});
    let denied=0;
    for(const fn of [()=>createArtGateQuoteProvider(makeArtReferenceEstimate)(input),()=>requestEstimate(items,makeArtReferenceEstimate),()=>validateEstimateReply(items,fixture),()=>buildArtGateCalculation(input,reference,'test')]){try{await fn()}catch{denied++}}
+   const kit={fill:'sheet',sheetSpec:{material:'profileSheet',profile:'С10',thicknessMm:0.5,color:'шоколад'},paintSpec:{mode:'lacquer',color:'чёрный'},hardwareSpec:'standard'};
+   const selected={...items[0].draft,...kit},selectedItems=[{...items[0],draft:selected}];
+   const selectedQuote=await createArtGateQuoteProvider(makeArtReferenceEstimate,{referenceOnly:true})(input,selected);
+   if(selectedQuote.quote.prices.total!==56600||selectedQuote.pricingBasis?.policy!=='art6-standard-v1')return false;
+   for(const mutate of [r=>delete r.estimate.rows[0].pricingBasis,r=>r.estimate.rows[0].pricingBasis.sheetSpec.thicknessMm=0.4]){
+    let rejected=false;try{const r=makeArtReferenceEstimate({items:selectedItems});mutate(r);validateEstimateReply(selectedItems,r,{referenceOnly:true})}catch{rejected=true}
+    if(!rejected)return false;
+   }
    return denied===4&&safe.referenceOnly===true&&safe.calculatedSubtotalRub===56600&&!safe.canIssue;
   });expect(check).toBe(true);
  }finally{await context.setOffline(false)}

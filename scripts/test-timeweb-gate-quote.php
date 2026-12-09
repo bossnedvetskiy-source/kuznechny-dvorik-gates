@@ -274,6 +274,31 @@ foreach ($extraCases as $index=>$extra) {
 }
 fwrite(STDOUT,"Article configuration guard: ".count($extraCases)." direct requests blocked\n");
 
+$standardKit=['fill'=>'sheet','sheetSpec'=>['material'=>'profileSheet','profile'=>'С10','thicknessMm'=>0.5,'color'=>'шоколад'],'paintSpec'=>['mode'=>'lacquer','color'=>'чёрный'],'hardwareSpec'=>'standard'];
+foreach ([[],['gateWidthMm'=>3400],['gateHeightMm'=>2000],['wicketWidthMm'=>1100],['wicketHeightMm'=>2000]] as $patch) {
+    $line=$items['items'][0];
+    $line['draft']['dimensions']=array_replace($line['draft']['dimensions'],$patch);
+    $dimensionOnly=kd_surveyor_estimate_readonly_data(['items'=>[$line]],$catalog,$stored,$services)['rows'][0];
+    $line['draft']=array_merge($line['draft'],$standardKit);
+    $actual=kd_surveyor_estimate_readonly_data(['items'=>[$line]],$catalog,$stored,$services)['rows'][0];
+    if($actual['status']!=='calculated'||$actual['quote']['prices']!==$dimensionOnly['quote']['prices']||$actual['pricingBasis']!==['policy'=>'art6-standard-v1',...$standardKit])throw new RuntimeException('Standard Art.6 selected kit changed the Excel price');
+}
+foreach ([
+ ['article'=>'Арт.18'],['fill'=>'open'],['hardwareSpec'=>null],
+ ['paintSpec'=>['mode'=>'paint']],['paintSpec'=>['mode'=>'lacquer','color'=>'RAL 9999']],
+ ['sheetSpec'=>array_replace($standardKit['sheetSpec'],['profile'=>'С20'])],
+ ['sheetSpec'=>array_replace($standardKit['sheetSpec'],['thicknessMm'=>0.4])],
+ ['sheetSpec'=>array_replace($standardKit['sheetSpec'],['thicknessMm'=>'0.5'])],
+ ['sheetSpec'=>array_replace($standardKit['sheetSpec'],['coating'=>'unknown'])],
+ ['sheetSpec'=>array_replace($standardKit['sheetSpec'],['color'=>'неизвестный'])]
+] as $patch) {
+    $line=$items['items'][0];$line['draft']=array_replace($line['draft'],$standardKit,$patch);
+    $actual=kd_surveyor_estimate_readonly_data(['items'=>[$line]],$catalog,$stored,$services)['rows'][0];
+    if($actual['status']!=='unavailable'||$actual['reason']!=='configuration_not_priced'||$actual['quote']!==null)throw new RuntimeException('Nonstandard kit accepted');
+}
+fwrite(STDOUT,"Art.6 standard kit: 5 unchanged dimensional prices, 10 incompatible configurations denied\n");
+
+
 
 
  // Pure server-side authorization matrix. No credentials, DB calls or real data.

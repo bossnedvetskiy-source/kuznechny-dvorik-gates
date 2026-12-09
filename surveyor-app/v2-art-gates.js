@@ -1,4 +1,4 @@
-import {mountSheetSpecFields} from './v2-sheet-spec.js';
+import {mountSheetSpecFields,normalizeSheetSpec} from './v2-sheet-spec.js';
 import {formatMetres,parseMetres,dimensionInputAttrs,displayDimension,readDimension,measuredMetres,measuredSize} from './v2-dimension-units.js';
 const METRE_FIELDS=["gateWidthMm","gateHeightMm","wicketWidthMm","wicketHeightMm"];
 // Read-only snapshot of the active repository catalog (prices.js 18b0bf225ae115e0c77f7a5b9d77c9a900b4c054).
@@ -374,6 +374,7 @@ export function artGateVerifiedQuote(request,reply){
 // Not an authorization token: the future persistence endpoint must recheck it server-side.
 export function buildArtGateCalculation(request,reply,id,now=new Date().toISOString()){
  if(reply?.referenceOnly!==undefined&&reply.referenceOnly!==false)throw Error('Учебный эталон нельзя сохранить как расчёт');
+ if(Object.hasOwn(reply??{},'pricingBasis'))throw Error('Для выбранной комплектации требуется сохранение полной спецификации');
  const q=artGateVerifiedQuote(request,reply),c=q.configuration;
  return {id,type:'artGate',title:'Кованые ворота · '+q.article,total:q.prices.total,
    summary:q.article+' · ворота '+measuredSize(c.gateWidthMm,c.gateHeightMm)+' · калитка '+measuredSize(c.wicketWidthMm,c.wicketHeightMm),
@@ -403,6 +404,20 @@ export function normalizeArtGateHardware(value){
  if(value===undefined||value===null)return null;
  if(value!=='standard')throw Error('Проверьте фурнитуру готовых ворот');
  return value;
+}
+// Versioned Art.6 pilot. Only the complete matching standard kit shares
+// the existing dimension-only Excel price; no alternate formula is introduced.
+export function artGatePricingBasis(draft){
+ const markers=['forgedFrame','fill','sheetSpec','paintSpec','hardwareSpec'];
+ if(!draft||typeof draft!=='object'||Array.isArray(draft))return null;
+ if(!markers.some(k=>Object.hasOwn(draft,k)))return undefined;
+ if(draft.article!=='Арт.6'||Object.hasOwn(draft,'forgedFrame')||draft.fill!=='sheet'||draft.hardwareSpec!=='standard')return null;
+ const s=draft.sheetSpec,p=draft.paintSpec,object=v=>v&&typeof v==='object'&&!Array.isArray(v);
+ if(!object(s)||Object.keys(s).some(k=>!['material','profile','thicknessMm','color'].includes(k))||s.material!=='profileSheet'||typeof s.profile!=='string'||!/^[СC]10$/iu.test(s.profile)||s.thicknessMm!==0.5)return null;
+ if(Object.hasOwn(s,'color')&&(typeof s.color!=='string'||!/^шоколад$/iu.test(s.color)))return null;
+ if(!object(p)||Object.keys(p).some(k=>!['mode','color'].includes(k))||p.mode!=='lacquer')return null;
+ if(Object.hasOwn(p,'color')&&(typeof p.color!=='string'||!/^(?:ч[её]рный|шоколад)$/iu.test(p.color)))return null;
+ return {policy:'art6-standard-v1',fill:'sheet',sheetSpec:{material:s.material,profile:s.profile,thicknessMm:s.thicknessMm,...(Object.hasOwn(s,'color')?{color:s.color}:{})},paintSpec:{mode:p.mode,...(Object.hasOwn(p,'color')?{color:p.color}:{})},hardwareSpec:'standard'};
 }
 export function artGatePaintLabel(value){
  const p=normalizeArtGatePaint(value);
@@ -471,13 +486,20 @@ export function mountArtGateCatalog(root,{onBack,onLegacy,draft,onDraft,onQuote,
    b.append(picture,title,price);list.append(b);
   }
  }
+ function pricingDraft(){
+  const request=artGateRequest(selected.article,dimensions,options),{article,installation,posts,...size}=request;
+  const out={article,dimensions:size,options:{installation,posts},...currentFrame(),...(paintSpec?{paintSpec:{...paintSpec}}:{}),...(hardwareSpec?{hardwareSpec}:{}),...(fillState.fill==='unknown'?{}:{fill:fillState.fill})};
+  if(fillState.fill==='sheet'&&fillState.sheetSpec){const spec=normalizeSheetSpec(fillState.sheetSpec,'profileSheet');if(spec)out.sheetSpec=spec;}
+  return out;
+ }
+ function quoteAllowed(){try{return !forged&&!!onQuote&&artGatePricingBasis(pricingDraft())!==null}catch{return false}}
  function renderPrice(){
   revision++;
   const price=detail.querySelector('[data-art-price]');
   try{const q=artGateSnapshot(selected.article,dimensions);price.textContent=forged?'Цена каркаса не рассчитана: требуется утверждённая спецификация и тарифы.':q.standard?'Справочная цена: '+money(q.referenceRub)+' · не подтверждена на текущую дату':'Нестандартный размер: нужна актуальная формула расчёта. Цена не подставляется.';}
   catch(e){price.textContent=e.message;}
   const button=detail.querySelector('[data-art-calculate]');
-  if(button){try{artGateRequest(selected.article,dimensions,options);button.disabled=forged||!onQuote||fillState.fill!=='unknown'||paintSpec!==null||hardwareSpec!==null}catch{button.disabled=true}}
+  if(button)button.disabled=!quoteAllowed();
   detail.querySelector('[data-art-result]')?.replaceChildren();
   const live=detail.querySelector('[data-art-live-details]');
   if(live?.open)renderDimensions(live.querySelector('[data-art-live-sheet]'),{article:selected.article,dimensions,options,...currentFrame()});
@@ -534,6 +556,16 @@ export function mountArtGateCatalog(root,{onBack,onLegacy,draft,onDraft,onQuote,
    const l=document.createElement('label'),i=document.createElement('input'),s=document.createElement('span');l.className='kd-product-check';i.type='checkbox';i.dataset.artOption=key;i.checked=options[key];s.textContent=label;l.append(i,s);detail.append(l);
   }
   if(!forged){
+   if(selected.article==='Арт.6'){
+    const preset=document.createElement('button');preset.type='button';preset.className='kd-v2-action';preset.dataset.artStandardKit='';preset.textContent='Стандартный комплект Excel · С10 0,5 мм, с лаком';detail.append(preset);
+    const explanation=document.createElement('small');explanation.textContent='Заменяет заполнение, покраску и фурнитуру на стандартные; совместимые цвета сохраняются. Размеры и услуги не меняются.';detail.append(explanation);
+    preset.onclick=()=>{
+     const sheetColor=typeof fillState.sheetSpec?.color==='string'&&/^шоколад$/iu.test(fillState.sheetSpec.color)?fillState.sheetSpec.color:null;
+     const metalColor=typeof paintSpec?.color==='string'&&/^(?:ч[её]рный|шоколад)$/iu.test(paintSpec.color)?paintSpec.color:null;
+     fillState.fill='sheet';fillState.sheetSpec={material:'profileSheet',profile:'С10',thicknessMm:0.5,...(sheetColor?{color:sheetColor}:{})};
+     paintSpec={mode:'lacquer',...(metalColor?{color:metalColor}:{})};hardwareSpec='standard';renderSelection();
+    };
+   }
    const hardwareLabel=document.createElement('label'),hardwareCaption=document.createElement('span'),hardware=document.createElement('select');
    hardwareCaption.textContent='Фурнитура';hardware.dataset.artHardwareSpec='';
    hardware.add(new Option('Уточнить','unknown'));hardware.add(new Option('Стандартный комплект','standard'));
@@ -554,23 +586,24 @@ export function mountArtGateCatalog(root,{onBack,onLegacy,draft,onDraft,onQuote,
    // Preserve the saved value for review, but do not offer it for new forged frames.
    if(forged&&fillState.fill==='sheet'){const legacy=new Option('Профнастил · прежняя комплектация','sheet');legacy.disabled=true;fill.add(legacy);}
    fill.value=fillState.fill;label.append(caption,fill);detail.append(label);
-  const note=document.createElement('small');note.textContent='Заполнение, покраска и фурнитура сохраняются в черновике. Формула цены по этим параметрам пока не подтверждена.';detail.append(note);
+  const note=document.createElement('small');note.textContent=!forged&&selected.article==='Арт.6'?'Цена Excel доступна для стандартного комплекта. Другие характеристики сохраняются, но требуют отдельной проверки цены.':'Заполнение, покраска и фурнитура сохраняются в черновике. Формула цены по этим параметрам пока не подтверждена.';detail.append(note);
   const refreshSheetSpec=mountSheetSpecFields(detail,{kind:'artGates',state:fillState,onChange:renderPrice});
   fill.onchange=()=>{if(forged&&fill.value!=='open'){fill.value=fillState.fill;return}fillState.fill=fill.value;if(fillState.fill!=='sheet')delete fillState.sheetSpec;if(forged)fill.querySelector('option[value="sheet"]')?.remove();refreshSheetSpec();renderPrice()};
   const button=document.createElement('button');button.type='button';button.className='kd-v2-action primary';button.dataset.artCalculate='';button.textContent=forged?'Цена каркаса пока не подтверждена':onQuote?(referenceQuote?'Проверить учебный эталон':'Рассчитать по формуле'):'Сервер расчёта не подключён';detail.append(button);
   const result=document.createElement('div');result.dataset.artResult='';result.setAttribute('role','status');detail.append(result);
   button.onclick=async()=>{
-   if(!onQuote||fillState.fill!=='unknown'||paintSpec!==null||hardwareSpec!==null)return;
+   if(!quoteAllowed())return;
    const id=++revision;
    try{
-    const request=artGateRequest(selected.article,dimensions,options);button.disabled=true;result.textContent='Расчёт…';
-    const reply=await onQuote(request);
+    const request=artGateRequest(selected.article,dimensions,options),draft=pricingDraft(),basis=artGatePricingBasis(draft);button.disabled=true;result.textContent='Расчёт…';
+    const reply=await onQuote(request,basis?draft:undefined);
+    if(JSON.stringify(reply?.pricingBasis)!==JSON.stringify(basis))throw Error('Комплектация ответа не совпадает с запросом');
     if((reply?.referenceOnly===true)!==referenceQuote)throw Error('Источник расчёта не соответствует режиму');
     const q=artGateVerifiedQuote(request,reply);
     if(id!==revision||!root.isConnected)return;
     result.textContent=(referenceQuote?'Учебный эталон · не коммерческое предложение. ':'')+'Изделие: '+money(q.prices.product)+' · Монтаж: '+money(q.prices.installation)+' · Столбы: '+money(q.prices.posts)+' · Итого без доставки: '+money(q.prices.total);
    }catch(e){if(id===revision)result.textContent=e.message||'Расчёт недоступен'}
-   finally{if(id===revision)button.disabled=!onQuote||fillState.fill!=='unknown'||paintSpec!==null||hardwareSpec!==null}
+   finally{if(id===revision)button.disabled=!quoteAllowed()}
   };
   renderPrice();
  }

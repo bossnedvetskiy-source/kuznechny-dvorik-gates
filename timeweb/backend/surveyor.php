@@ -671,6 +671,19 @@ function kd_surveyor_art_price_source(mixed $saved): array
     $validated=kd_gate_validate_excel_payload($saved);
     return ['prices'=>$validated['prices'],'importedAt'=>$date];
 }
+// Match the versioned standard-kit scope, not the price formula.
+function kd_surveyor_art_pricing_basis(array $draft): array|false|null
+{
+    $markers=['forgedFrame','fill','sheetSpec','paintSpec','hardwareSpec'];
+    if (!array_intersect($markers,array_keys($draft))) return null;
+    if (($draft['article']??null)!=='Арт.6'||array_key_exists('forgedFrame',$draft)||($draft['fill']??null)!=='sheet'||($draft['hardwareSpec']??null)!=='standard') return false;
+    $s=$draft['sheetSpec']??null;$p=$draft['paintSpec']??null;
+    if (!is_array($s)||array_diff(array_keys($s),['material','profile','thicknessMm','color'])||($s['material']??null)!=='profileSheet'||!is_string($s['profile']??null)||!preg_match('/^[СC]10$/iuD',$s['profile'])||(!is_int($s['thicknessMm']??null)&&!is_float($s['thicknessMm']??null))||(float)$s['thicknessMm']!==0.5) return false;
+    if (array_key_exists('color',$s)&&(!is_string($s['color'])||!preg_match('/^шоколад$/iuD',$s['color']))) return false;
+    if (!is_array($p)||array_diff(array_keys($p),['mode','color'])||($p['mode']??null)!=='lacquer') return false;
+    if (array_key_exists('color',$p)&&(!is_string($p['color'])||!preg_match('/^(?:ч[её]рный|шоколад)$/iuD',$p['color']))) return false;
+    return ['policy'=>'art6-standard-v1','fill'=>'sheet','sheetSpec'=>$s,'paintSpec'=>$p,'hardwareSpec'=>'standard'];
+}
 function kd_surveyor_estimate_readonly_data(array $body, array $catalog, mixed $saved, mixed $serviceRates): array
 {
     $items=$body['items']??null;
@@ -684,9 +697,8 @@ function kd_surveyor_estimate_readonly_data(array $body, array $catalog, mixed $
         $row=['id'=>$id,'kind'=>$kind,'status'=>'unavailable','reason'=>'pricing_not_connected','quote'=>null];
         if ($kind!=='artGates') {$rows[]=$row;continue;}
         $draft=$item['draft'];
-        // Match the dimension-only editor: selected or malformed extra options
-        // must never be silently priced as the unmodified Excel configuration.
-        if (array_intersect(['forgedFrame','fill','sheetSpec','paintSpec','hardwareSpec'],array_keys($draft))) {$row['reason']='configuration_not_priced';$rows[]=$row;continue;}
+        $basis=kd_surveyor_art_pricing_basis($draft);
+        if ($basis===false) {$row['reason']='configuration_not_priced';$rows[]=$row;continue;}
         if (!is_array($draft['dimensions']??null)||!is_array($draft['options']??null)) throw new InvalidArgumentException('Некорректные размеры или комплектация');
         $request=['article'=>$draft['article']??null];
         foreach (['gateWidthMm','gateHeightMm','wicketWidthMm','wicketHeightMm'] as $key)$request[$key]=$draft['dimensions'][$key]??null;
@@ -712,6 +724,7 @@ function kd_surveyor_estimate_readonly_data(array $body, array $catalog, mixed $
         try {
             $quote=kd_surveyor_art_quote_data($request,$safeCatalog,$source['prices']);
             $row=['id'=>$id,'kind'=>$kind,'status'=>'calculated','reason'=>null,'quote'=>$quote,'importedAt'=>$source['importedAt']];
+            if ($basis!==null)$row['pricingBasis']=$basis;
         } catch (InvalidArgumentException $e) {throw $e;}
         catch (Throwable $e) {$row['reason']='calculation_unavailable';}
         $rows[]=$row;
