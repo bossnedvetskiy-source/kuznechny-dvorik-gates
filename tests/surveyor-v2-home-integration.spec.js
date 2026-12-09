@@ -871,6 +871,43 @@ test('article reference demo is explicit, offline, exact-match and cannot issue 
    }
    return denied===4&&safe.referenceOnly===true&&safe.calculatedSubtotalRub===56600&&!safe.canIssue;
   });expect(check).toBe(true);
+  await home.locator('[data-basket-add]').click();
+  await home.locator('[data-basket-save]').click();
+  const dialog=page.locator('#surveyDetailsDialog');
+  await expect(dialog).toBeVisible();
+  await dialog.getByText('Комплектация',{exact:true}).click();
+  const proposal=dialog.locator('[data-basket-proposal]');
+  await expect(proposal).toContainText('Профиль листа: С10');
+  await expect(proposal).toContainText('Толщина листа: 0,5 мм');
+  await expect(proposal).toContainText('Цвет листа: шоколад');
+  await expect(proposal).toContainText('чёрный · с лаком');
+  await expect(proposal).toContainText('Фурнитура: Стандартный комплект');
+  await expect(proposal).toContainText('Стандартный комплект Excel');
+  await proposal.locator('[data-proposal-quote]').click();
+  await expect(proposal.locator('[data-proposal-price]')).toContainText('Учебный эталон: 61 300');
+  await expect(proposal.locator('[data-proposal-quote-status]')).toContainText('Общий итог не утверждён');
+  await expect(dialog).toContainText('Итог сметы не рассчитан');
+  await dialog.locator('[data-restore-basket]').click();
+  await home.locator('[data-basket-edit]').first().click();
+  await expect(home.locator('[data-art-field="gateWidthMm"]')).toHaveValue('3.8');
+  await expect(home.locator('[data-sheet-spec-field="color"]')).toHaveValue('шоколад');
+  await home.locator('[data-art-field="gateWidthMm"]').fill('3.81');
+  await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByText('Комплектация',{exact:true}).click();
+  await proposal.locator('[data-proposal-quote]').click();
+  await expect(proposal.locator('[data-proposal-price]')).toContainText('нет учебного эталона');
+  await expect(proposal.locator('[data-proposal-price]')).not.toContainText('61 300');
+  const persisted=await page.evaluate(async()=>{
+   const db=await new Promise((resolve,reject)=>{const q=indexedDB.open('kd-surveyor-stage1');q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});
+   const rows=await new Promise((resolve,reject)=>{const q=db.transaction('surveys').objectStore('surveys').getAll();q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});
+   db.close();return rows;
+  });
+  expect(persisted).toHaveLength(1);
+  expect(persisted[0].configuration.basketDraft.items[0].draft.dimensions.gateWidthMm).toBe(3810);
+  expect(persisted[0].configuration.basketDraft.items[0].draft.sheetSpec.color).toBe('шоколад');
+  expect(JSON.stringify(persisted[0].configuration)).not.toContain('61300');
+  expect(persisted[0].status).toBe('draft');
  }finally{await context.setOffline(false)}
 });
 

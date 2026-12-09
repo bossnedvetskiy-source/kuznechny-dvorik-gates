@@ -2072,7 +2072,14 @@ async function openSurveyDetails(id, {openExtra=false} = {}) {
     }
     const prep=document.createElement('details');prep.className='details-section';const title=document.createElement('summary');title.textContent='Комплектация';const content=document.createElement('div');content.dataset.basketProposal='';prep.append(title,content);root.querySelector('.kd-v2-saved').append(prep);
     const {mountProposalPreparation}=await import('./v2-proposal-preparation.js');
-    mountProposalPreparation(content,survey.configuration.basketDraft.items);
+    const reference=artReferenceDemoEnabled()&&Boolean(currentUser)&&['owner','surveyor'].includes(currentUser.role)&&!survey.archived&&survey.status==='draft'&&(survey.createdBy===currentUser.id||currentUser.role==='owner');
+    const quoteActor=currentUser;
+    mountProposalPreparation(content,survey.configuration.basketDraft.items,{referenceOnly:reference,quoteProvider:reference?async input=>{
+      if(currentUser!==quoteActor||!content.isConnected)throw Error('Черновик недоступен');
+      const latest=await idbGet('surveys',survey.id);
+      if(currentUser!==quoteActor||!content.isConnected||!latest||latest.updatedAt!==survey.updatedAt||latest.archived||latest.status!=='draft'||(latest.createdBy!==quoteActor.id&&quoteActor.role!=='owner'))throw Error('Черновик изменился. Откройте сохранённую версию.');
+      return requestArtReferenceDemo(input);
+    }:null});
 
     $('#surveyDetailsDialog').showModal();return;
   }

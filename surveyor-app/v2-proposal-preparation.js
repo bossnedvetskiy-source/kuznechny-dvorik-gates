@@ -3,7 +3,8 @@ import {requestEstimate} from './v2-estimate-quote.js';
 import {basketLine,readBasket} from './v2-basket.js';
 import {PRODUCT_TYPES,SLIDING_ROLLBACK_LABELS} from './v2-product-editor.js';
 import {SERIAL_PURPOSE_LABELS,swingFramePlan} from './v2-swing-frame.js';
-import {ART_GATE_CATALOG,FORGED_FRAME_LABEL,FORGED_PRODUCT_LABELS,FORGED_HARDWARE_LABELS,FORGED_MODE_LABELS} from './v2-art-gates.js';
+import {ART_GATE_CATALOG,FORGED_FRAME_LABEL,FORGED_PRODUCT_LABELS,FORGED_HARDWARE_LABELS,FORGED_MODE_LABELS,artGatePaintLabel,artGatePricingBasis} from './v2-art-gates.js';
+import {finishedGateSheetPurchases} from './v2-sheet-spec.js';
 // Internal preparation only. Contract approval and release are NOT implemented here.
 const yn=v=>v?'Да':'Нет';
 const scope=v=>v==='included'?'С монтажом':v==='excluded'?'Без монтажа':'Уточнить';
@@ -19,9 +20,23 @@ const openingDetails=(d,suffix='')=>{
 const supportDetails=(d,suffix='')=>[['Предусмотреть новые опоры забора'+suffix,yn(d.includeNewPosts)],['Готовые опоры забора (ввод)'+suffix,String(d.existingPostsCount)]];
 const fillNames={none:'Без заполнения',sheet:'Профнастил',single:'Односторонний штакетник',chess:'Штакетник шахматка',vertical:'Вертикальный штакетник',horizontal:'Горизонтальный штакетник',prof:'Профнастил',jalousie:'Жалюзи'};
 const fill=v=>fillNames[v]||v;
+function finishedArticleDetails(d){
+ const rows=[['Артикул',d.article],['Ворота',size(d.dimensions.gateWidthMm,d.dimensions.gateHeightMm)],['Калитка',size(d.dimensions.wicketWidthMm,d.dimensions.wicketHeightMm)]];
+ rows.push(['Заполнение',({sheet:'Профнастил',open:'Без заполнения',other:'Другое заполнение'})[d.fill]||'Уточнить']);
+ if(d.fill==='sheet'){
+  const s=d.sheetSpec||{};
+  rows.push(['Профиль листа',s.profile||'Уточнить'],['Толщина листа',s.thicknessMm===undefined?'Уточнить':String(s.thicknessMm).replace('.',',')+' мм'],['Цвет листа',s.color||'Уточнить'],['Покрытие листа',s.coating||'Уточнить']);
+  const sheets=finishedGateSheetPurchases(d);
+  if(sheets.length)rows.push(['Предварительная потребность в листах',sheets.map(r=>r.quantity+' шт. × '+measuredMetres(r.lengthMm)+' м').join('; ')+' · не заказ поставщику']);
+ }
+ rows.push(['Покраска металла',artGatePaintLabel(d.paintSpec)||'Уточнить'],['Фурнитура',d.hardwareSpec==='standard'?'Стандартный комплект':'Уточнить']);
+ if(artGatePricingBasis(d)?.policy==='art6-standard-v1')rows.push(['Расчётная комплектация','Стандартный комплект Excel']);
+ rows.push(['Новые усиленные столбы',yn(d.options.posts)],['Монтаж',yn(d.options.installation)]);
+ return rows;
+}
 function specs(kind,d){
  switch(kind){
- case 'artGates':if(d.forgedFrame){const f=d.forgedFrame;return [['Артикул',d.article],['Изделие',FORGED_PRODUCT_LABELS[f.product]],...(f.product!=='wicket'?[['Ворота',size(d.dimensions.gateWidthMm,d.dimensions.gateHeightMm)]]:[]),...(f.product!=='gate'?[['Калитка',size(d.dimensions.wicketWidthMm,d.dimensions.wicketHeightMm)]]:[]),['Покраска',yn(f.paint)],['Заполнение',d.fill==='sheet'?'Профнастил':'Без заполнения'],...Object.entries(f.hardware).map(([k,v])=>[FORGED_HARDWARE_LABELS[k],FORGED_MODE_LABELS[v]]),['Новые усиленные столбы',yn(d.options.posts)],['Монтаж',yn(d.options.installation)]]}return [['Артикул',d.article],['Ворота',size(d.dimensions.gateWidthMm,d.dimensions.gateHeightMm)],['Калитка',size(d.dimensions.wicketWidthMm,d.dimensions.wicketHeightMm)],['Новые усиленные столбы',yn(d.options.posts)],['Монтаж',yn(d.options.installation)]];
+ case 'artGates':if(d.forgedFrame){const f=d.forgedFrame;return [['Артикул',d.article],['Изделие',FORGED_PRODUCT_LABELS[f.product]],...(f.product!=='wicket'?[['Ворота',size(d.dimensions.gateWidthMm,d.dimensions.gateHeightMm)]]:[]),...(f.product!=='gate'?[['Калитка',size(d.dimensions.wicketWidthMm,d.dimensions.wicketHeightMm)]]:[]),['Покраска',yn(f.paint)],['Заполнение',d.fill==='sheet'?'Профнастил':'Без заполнения'],...Object.entries(f.hardware).map(([k,v])=>[FORGED_HARDWARE_LABELS[k],FORGED_MODE_LABELS[v]]),['Новые усиленные столбы',yn(d.options.posts)],['Монтаж',yn(d.options.installation)]]}return finishedArticleDetails(d);
  case 'artFences':return [['Модель',d.article||'Не выбрана'],['Секции',d.count+' × '+size(d.sectionWidthMm,d.heightMm)],['Заполнение',d.fill==='sheet'?'Профнастил':'Открытая ковка'],['Опоры',({existing:'Готовые',new:'Новые',mixed:'Смешанные'})[d.supportMode]],...(d.supportMode!=='existing'?[['Сечение новых опор',d.postSizeMm+' × '+d.postSizeMm+' мм']]:[]),...(d.supportMode==='mixed'?[['Новые опоры (ввод)',String(d.manualNewPosts)]]:[]),['Покраска',yn(d.paint)],['Монтаж',yn(d.install)]];
  case 'frames':{
   const built=d.wicketType==='builtIn';
@@ -46,7 +61,7 @@ export function prepareProposal(items){
  });
  return {version:1,status:'internalDraft',lines,totalRub:null,canIssue:false,canReleaseProduction:false,checks:['Подтвердить цену каждого изделия по действующим тарифам','Уточнить цвет, покрытие и направление открывания, где применимо','Проверить общие опоры, монтаж и доставку','Согласовать размеры и комплектацию с клиентом','Заключить договор и зафиксировать его версию перед выпуском ТЗ']};
 }
-export function mountProposalPreparation(root,items,{quoteProvider}={}){
+export function mountProposalPreparation(root,items,{quoteProvider,referenceOnly=false}={}){
  root.replaceChildren();
  let p;try{p=prepareProposal(items)}catch(e){root.textContent=e.message;return}
  const intro=document.createElement('p');intro.textContent='Внутренняя комплектация';root.append(intro);
@@ -62,24 +77,24 @@ export function mountProposalPreparation(root,items,{quoteProvider}={}){
  for(const check of p.checks){const row=document.createElement('p');row.textContent='• '+check;summary.append(row)}
  const status=document.createElement('p');status.dataset.proposalStatus='';status.textContent='Выпуск КП и ТЗ заблокирован.';summary.append(status);root.append(summary);
  const controls=document.createElement('div'),button=document.createElement('button'),message=document.createElement('p');
- button.type='button';button.className='kd-v2-action';button.dataset.proposalQuote='';button.textContent='Проверить цены по тарифам';button.disabled=typeof quoteProvider!=='function';
- message.dataset.proposalQuoteStatus='';message.setAttribute('role','status');message.textContent=button.disabled?'Серверный расчёт пока не подключён.':'Цена пересчитывается по сохранённой комплектации.';
+ button.type='button';button.className='kd-v2-action';button.dataset.proposalQuote='';button.textContent=referenceOnly?'Проверить учебные эталоны':'Проверить цены по тарифам';button.disabled=typeof quoteProvider!=='function';
+ message.dataset.proposalQuoteStatus='';message.setAttribute('role','status');message.textContent=button.disabled?'Серверный расчёт пока не подключён.':referenceOnly?'Учебные эталоны · не коммерческое предложение. Цены не сохраняются.':'Цена пересчитывается по сохранённой комплектации.';
  controls.append(button,message);root.append(controls);
  const snapshot=structuredClone(items),prices=new Map([...root.querySelectorAll('[data-proposal-price]')].map(el=>[el.dataset.proposalPrice,el]));
  const money=n=>new Intl.NumberFormat('ru-RU').format(n)+' ₽';
  button.onclick=async()=>{
   if(button.disabled)return;
-  button.disabled=true;message.textContent='Проверка тарифов…';
+  button.disabled=true;message.textContent=referenceOnly?'Проверка учебных эталонов…':'Проверка тарифов…';
   for(const el of prices.values())el.textContent='Цена не подтверждена';
   try{
-   const q=await requestEstimate(snapshot,quoteProvider);
+   const q=await requestEstimate(snapshot,quoteProvider,{referenceOnly});
    if(!button.isConnected)return;
    for(const line of q.lines){
     const el=prices.get(line.id);
     if(!el)continue;
-    el.textContent=line.status==='calculated'?'Расчёт по импортированным тарифам: '+money(line.priceRub)+' (без доставки; требуется утверждение)'+(line.importedAt?' · импорт '+line.importedAt.slice(0,10):'')+(line.engineeringPending?' · требуется инженерная проверка':''):line.message;
+    el.textContent=line.status==='calculated'?(referenceOnly?'Учебный эталон: ':'Расчёт по импортированным тарифам: ')+money(line.priceRub)+(referenceOnly?' · не коммерческое предложение':' (без доставки; требуется утверждение)'+(line.importedAt?' · импорт '+line.importedAt.slice(0,10):'')+(line.engineeringPending?' · требуется инженерная проверка':'')):line.message;
    }
-   message.textContent='Рассчитано '+q.calculatedCount+' из '+q.lines.length+'. '+(q.calculatedSubtotalRub===null?'Нет рассчитанных цен.':'Сумма рассчитанных позиций: '+money(q.calculatedSubtotalRub)+'. ')+'Общий итог не утверждён.';
+   message.textContent=(referenceOnly?'Учебный режим. ':'')+'Рассчитано '+q.calculatedCount+' из '+q.lines.length+'. '+(q.calculatedSubtotalRub===null?'Нет рассчитанных цен.':(referenceOnly?'Сумма учебных эталонов: ':'Сумма рассчитанных позиций: ')+money(q.calculatedSubtotalRub)+'. ')+'Общий итог не утверждён.';
   }catch(e){if(button.isConnected)message.textContent=e.message||'Расчёт недоступен'}
   finally{if(button.isConnected)button.disabled=false}
  };
