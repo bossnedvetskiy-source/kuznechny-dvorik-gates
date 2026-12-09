@@ -671,6 +671,13 @@ console.log('Complete forged planning: core/fill/paint, exact sum, missing compo
  assert.equal(p.fillSupplyPolicy,'subcontractor-fasteners-included-v1');assert(!p.missing.includes('fillFasteners'));
  assert(!JSON.stringify(p).includes('DO_NOT_EXPORT'));
  for(const patch of [{hardwareSpec:undefined},{forgedFrame:{}},{options:{posts:true}},{dimensions:{...d.dimensions,gateWidthMm:3500}}])assert.equal(projectFinishedArticleMaterials(data,{...d,...patch}).status,'needsVerification');
+ for(const thicknessMm of [0.4,0.6,1]){
+  const incompatible={...d,sheetSpec:{...d.sheetSpec,thicknessMm}};
+  const no=projectFinishedArticleMaterials(data,incompatible);
+  assert.equal(no.reason,'unsupportedSheetThickness');assert.deepEqual(no.rows,[]);assert(!no.canPurchase&&!no.canReleaseProduction);
+ }
+ const {thicknessMm,...unknownSpec}=d.sheetSpec;
+ assert.equal(projectFinishedArticleMaterials(data,{...d,sheetSpec:unknownSpec}).reason,'sheetSpecificationMissing');
  assert.equal(projectFinishedArticleMaterials(null,d).reason,'privateSourceMissing');
  const one={schema:'kd-forged-private-card-v1',status:'privateDraft',card};
  const recovered=projectFinishedArticleMaterials(one,d);
@@ -721,6 +728,8 @@ console.log('Finished Art.6 material projection: shared core, distinct kerf, C10
  }
  const zeroWages=calculateFinishedArticlePartialScenario(one,d,{...full,entries:full.entries.map(x=>wageEntries.some(e=>e.code===x.code)?{...x,rateKop:0}:x)});
  assert.equal(zeroWages.weldPayKop,0);assert.equal(zeroWages.fillPayKop,0);assert.equal(zeroWages.directKop,null);
+ const unsupported=calculateFinishedArticlePartialScenario(one,{...d,sheetSpec:{...d.sheetSpec,thicknessMm:0.4}},full);
+ assert.equal(unsupported.status,'needsVerification');assert.equal(unsupported.reason,'unsupportedSheetThickness');assert.equal(unsupported.knownDirectKop,null);assert.deepEqual(unsupported.lines,[]);assert(!unsupported.canPost&&!unsupported.canReleaseProduction);
  const changedFill=calculateFinishedArticlePartialScenario(one,d,{...full,entries:full.entries.map(x=>x.code==='finished-fill-6-set'?{...x,rateKop:90000}:x)});
  assert.equal(changedFill.weldPayKop,w.weldPayKop);assert.equal(changedFill.fillPayKop,90000);
 }

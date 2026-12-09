@@ -444,7 +444,10 @@ export function projectFinishedArticleMaterials(transfer,draft){
  const x=draft.dimensions;
  if(x?.gateWidthMm!==3400||x.gateHeightMm!==1800||x.wicketWidthMm!==1000||x.wicketHeightMm!==1800)return unavailable('nonstandardOpening');
  const spec=normalizeSheetSpec(draft.sheetSpec,'profileSheet'),purchases=finishedGateSheetPurchases(draft);
- if(!spec||!purchases.length)return unavailable('sheetSpecificationMissing');
+ if(!spec||!purchases.length||spec.thicknessMm===undefined)return unavailable('sheetSpecificationMissing');
+ // The private finished-kit card and fixed subcontracted service are scoped
+ // to the confirmed C10 0.5 mm standard product, not another sheet thickness.
+ if(spec.thicknessMm!==0.5)return unavailable('unsupportedSheetThickness');
  const hardware={gateHinges:'installed',wicketHinges:'installed',lock:'installed',closures:'installed'};
  if(!transfer)return unavailable('privateSourceMissing');
  // A trusted private caller may supply one recovered reference card without

@@ -56,7 +56,7 @@ export function mountOwnerEconomics(root,items,{role,onEdit,tariffBook=null}={})
   add(section,'summary',(i+1)+'. '+PRODUCT_TYPES.find(p=>p.id===item.kind).label);
   add(section,'p',basketLine(item.kind,item.draft).summary);
   const excelOnly=item.kind==='artGates'&&!item.draft.forgedFrame;
-  if(excelOnly){const note=add(section,'p','Продажная цена готовых кованых ворот — по утверждённому Excel. Введите её для сценария вручную; затраты не изменяют цену. Зашивку с крепежом учитывайте в сторонних услугах, не в зарплатах.');note.className='kd-v2-note';note.dataset.excelPricePolicy='';}
+  if(excelOnly){const note=add(section,'p','Продажная цена готовых кованых ворот — по утверждённому Excel. Введите её для сценария вручную; затраты не изменяют цену. Для утверждённого стандартного Арт.6 зашивку с крепежом учитывайте в сторонних услугах, не в зарплатах; другие комплектации требуют проверки.');note.className='kd-v2-note';note.dataset.excelPricePolicy='';}
   if(onEdit){const b=add(section,'button','Изменить размеры');b.type='button';b.className='kd-v2-action';b.onclick=()=>onEdit(item.id)}
   const material=add(section,'details');add(material,'summary','Материалы · расход / закупка');
   const data=view.lines.find(l=>l.id===item.id);
