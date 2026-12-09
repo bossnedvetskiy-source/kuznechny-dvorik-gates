@@ -51,8 +51,9 @@ function validateLine(item,row){
  }
  return out;
 }
-export function validateEstimateReply(items,reply){
+export function validateEstimateReply(items,reply,{referenceOnly=false}={}){
  const request=estimateRequest(items),data=reply?.estimate;
+ if(typeof referenceOnly!=='boolean'||(referenceOnly?data?.referenceOnly!==true:data?.referenceOnly!==undefined&&data.referenceOnly!==false))throw Error('Источник расчёта не соответствует режиму');
  if(data?.version!==1||!Array.isArray(data.rows)||data.rows.length!==request.items.length||
     data.totalRub!==null||data.deliveryPending!==true||data.canIssue!==false||data.canReleaseProduction!==false)throw Error('Некорректный ответ расчёта сметы');
  const byId=new Map();
@@ -78,18 +79,18 @@ export function validateEstimateReply(items,reply){
  const known=lines.filter(x=>x.status==='calculated');
  const subtotal=known.reduce((n,x)=>n+x.priceRub,0);
  if(!Number.isSafeInteger(subtotal))throw Error('Слишком большая сумма');
- return {version:1,lines,calculatedCount:known.length,unavailableCount:lines.length-known.length,calculatedSubtotalRub:known.length?subtotal:null,totalRub:null,deliveryPending:true,canIssue:false,canReleaseProduction:false};
+ return {version:1,lines,calculatedCount:known.length,unavailableCount:lines.length-known.length,calculatedSubtotalRub:known.length?subtotal:null,totalRub:null,deliveryPending:true,canIssue:false,canReleaseProduction:false,...(referenceOnly?{referenceOnly:true}:{})};
 }
-export async function requestEstimate(items,provider){
+export async function requestEstimate(items,provider,{referenceOnly=false}={}){
  if(typeof provider!=='function')throw Error('Серверный расчёт пока не подключён');
  const request=estimateRequest(items);
  // Do not send unsupported article configurations to an older price provider.
  const eligible=request.items.filter(item=>!unpricedArt(item));
- if(eligible.length===request.items.length)return validateEstimateReply(request.items,await provider(request));
- const reply=eligible.length?await provider({items:eligible}):{estimate:{version:1,rows:[],totalRub:null,deliveryPending:true,canIssue:false,canReleaseProduction:false}};
- if(eligible.length)validateEstimateReply(eligible,reply);
+ if(eligible.length===request.items.length)return validateEstimateReply(request.items,await provider(request),{referenceOnly});
+ const reply=eligible.length?await provider({items:eligible}):{estimate:{version:1,rows:[],totalRub:null,deliveryPending:true,canIssue:false,canReleaseProduction:false,...(referenceOnly?{referenceOnly:true}:{})}};
+ if(eligible.length)validateEstimateReply(eligible,reply,{referenceOnly});
  const blocked=request.items.filter(unpricedArt).map(item=>({id:item.id,kind:item.kind,status:'unavailable',reason:'configuration_not_priced',quote:null}));
- return validateEstimateReply(request.items,{estimate:{...reply.estimate,rows:[...reply.estimate.rows,...blocked]}});
+ return validateEstimateReply(request.items,{estimate:{...reply.estimate,rows:[...reply.estimate.rows,...blocked]}},{referenceOnly});
 }
 
 // The editor and estimate share the same strict, read-only transport.
@@ -102,11 +103,7 @@ export function createArtGateQuoteProvider(estimateProvider,{referenceOnly=false
   if(!same(input,canonical))throw Error('Проверьте комплектацию и размеры');
   const {article,installation,posts,...dimensions}=canonical;
   const item={id:'art-editor',kind:'artGates',draft:{article,dimensions,options:{installation,posts}}};
-  const result=await requestEstimate([item],async request=>{
-   const reply=await estimateProvider(request);
-   if((reply?.estimate?.referenceOnly===true)!==referenceOnly)throw Error('Источник расчёта не соответствует режиму');
-   return reply;
-  });
+  const result=await requestEstimate([item],estimateProvider,{referenceOnly});
   const line=result.lines[0];
   if(line.status!=='calculated')throw Error(line.message||'Расчёт недоступен');
   return {quote:artGateVerifiedQuote(canonical,{quote:{

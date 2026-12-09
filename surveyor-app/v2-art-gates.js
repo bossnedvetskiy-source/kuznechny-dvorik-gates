@@ -373,6 +373,7 @@ export function artGateVerifiedQuote(request,reply){
 // Build an allowlisted customer-only draft from an exact, validated server reply.
 // Not an authorization token: the future persistence endpoint must recheck it server-side.
 export function buildArtGateCalculation(request,reply,id,now=new Date().toISOString()){
+ if(reply?.referenceOnly!==undefined&&reply.referenceOnly!==false)throw Error('Учебный эталон нельзя сохранить как расчёт');
  const q=artGateVerifiedQuote(request,reply),c=q.configuration;
  return {id,type:'artGate',title:'Кованые ворота · '+q.article,total:q.prices.total,
    summary:q.article+' · ворота '+measuredSize(c.gateWidthMm,c.gateHeightMm)+' · калитка '+measuredSize(c.wicketWidthMm,c.wicketHeightMm),

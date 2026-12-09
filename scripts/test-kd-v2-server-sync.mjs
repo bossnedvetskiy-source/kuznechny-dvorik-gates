@@ -133,6 +133,64 @@ HTML;
  const workerToken=await login('worker'),otherToken=await login('other'),painterToken=await login('painter'),contractorToken=await login('contractor'),masterToken=await login('master'),sheatherToken=await login('sheather');
  check([owner,first,second].every(t=>typeof t==='string'&&t.length>=40)&&new Set([owner,first,second]).size===3,'distinct authenticated sessions');
  eq((await request('surveyor/me',first)).user.name,'Synthetic first','authenticated identity');
+ // Exercise the real read-only Excel HTTP route with the disposable database.
+ const dimensions={gateWidthMm:3800,gateHeightMm:1800,wicketWidthMm:1000,wicketHeightMm:1800};
+ const artItem={id:'article-ci',kind:'artGates',draft:{article:'Арт.6',dimensions,options:{installation:false,posts:false}}};
+ const estimate=items=>({items});
+ const priceRoute='surveyor/estimate-quote';
+ const assertBlocked=(reply,reason)=>{
+  eq(reply.estimate.rows[0].reason,reason,'strict estimate unavailable reason');
+  eq(reply.estimate.rows[0].quote,null,'no fallback quote');
+  check(reply.estimate.totalRub===null&&!reply.estimate.canIssue&&!reply.estimate.canReleaseProduction,'no commercial authority');
+ };
+ noDisclosure(await request(priceRoute,null,estimate([artItem]),401),'anonymous estimate denied');
+ assertBlocked(await request(priceRoute,first,estimate([artItem])),'excel_not_verified');
+ const seedQuote=String.raw`
+require $argv[1].'/backend/bootstrap.php';
+require $argv[1].'/backend/excel-quote-validation.php';
+if(kd_db()->query('SELECT DATABASE()')->fetchColumn()!=='kd_ci_synthetic')throw new RuntimeException('Wrong database');
+if(kd_setting_get('gate_excel_prices',null)!==null)throw new RuntimeException('Unexpected prior fixture');
+$prices=kd_gate_normalize_price_inputs(kd_defaults()['gateCalcPrices'],true);
+$standards=kd_gate_standard_prices($prices);
+kd_setting_set('gate_excel_prices',['version'=>2,'prices'=>$prices,'standardPrices'=>$standards,'meta'=>['importedAt'=>'2026-09-01T00:00:00Z']],'synthetic-ci');
+`;
+ execFileSync('php',['-r',seedQuote,dist],{env,stdio:['ignore','pipe','pipe'],timeout:30000});
+ const sale=await request(priceRoute,first,estimate([artItem]));
+ const q=sale.estimate.rows[0].quote;
+ eq(q.prices,{product:61300,installation:0,posts:0,total:61300},'exact historical Excel control via authenticated HTTP');
+ eq(Object.keys(q).sort(),['article','calculatedAt','configuration','deliveryPending','kind','prices','tariffRevision','version'].sort(),'customer-only quote fields');
+ eq(q.configuration,{...dimensions,installation:false,posts:false},'exact requested dimensions');
+ eq(sale.estimate.rows[0].importedAt,'2026-09-01T00:00:00Z','quote source revision date');
+ check(sale.estimate.totalRub===null&&!sale.estimate.canIssue&&!sale.estimate.canReleaseProduction,'successful quote is still internal');
+ const ownerQuote=await request(priceRoute,owner,estimate([artItem]));
+ eq(ownerQuote.estimate.rows[0].quote.prices,q.prices,'owner and surveyor same retail price');
+ assertBlocked(await request(priceRoute,first,estimate([{...artItem,draft:{...artItem.draft,options:{installation:true,posts:false}}}])),'service_rate_missing');
+ assertBlocked(await request(priceRoute,first,estimate([{...artItem,draft:{...artItem.draft,fill:'open'}}])),'configuration_not_priced');
+ noDisclosure(await request(priceRoute,first,estimate([{...artItem,draft:{...artItem.draft,dimensions:{...dimensions,gateWidthMm:799}}}]),400),'invalid dimensions denied');
+ // Exercise the actual browser adapter against the same PHP route, not a mock.
+ const quoteBrowser=await chromium.launch();
+ try{
+  const page=await quoteBrowser.newPage({serviceWorkers:'block',viewport:{width:390,height:844}});
+  await page.goto(origin+'/__kd-ci-production.html');
+  const customer=await page.evaluate(async({token,dimensions})=>{
+   const {createArtGateQuoteProvider}=await import('/surveyor-app/v2-estimate-quote.js');
+   const {artGateRequest}=await import('/surveyor-app/v2-art-gates.js');
+   const provider=createArtGateQuoteProvider(async input=>{
+    const response=await fetch('/local-api.php?__route=surveyor%2Festimate-quote',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify(input)});
+    if(!response.ok)throw Error('HTTP '+response.status);
+    return response.json();
+   });
+   return provider(artGateRequest('Арт.6',dimensions));
+  },{token:first,dimensions});
+  eq(customer.quote.prices,q.prices,'browser strict adapter and authenticated PHP agree');
+  eq(customer.referenceOnly,false,'real server quote not a reference demo');
+ }finally{await quoteBrowser.close()}
+ // Remove the test import so unrelated backup and role tests retain the
+ // original fixture. This command can only access the disposable CI schema.
+ execFileSync('php',['-r',"require $argv[1].'/backend/bootstrap.php';if(kd_db()->query('SELECT DATABASE()')->fetchColumn()!=='kd_ci_synthetic')throw new RuntimeException('Wrong database');kd_db()->exec(\"DELETE FROM site_settings WHERE \`key\`='gate_excel_prices'\");",dist],{env,stdio:['ignore','pipe','pipe'],timeout:10000});
+ assertBlocked(await request(priceRoute,first,estimate([artItem])),'excel_not_verified');
+ console.log('Authenticated strict Excel HTTP and browser adapter: historical sale reference, roles, absent import, services, rejected configuration and dimensions verified.');
+
  noDisclosure(await sync(null,[],[],401),'anonymous denied');
  const A=client('client-a-0001','SYNTHETIC_A'),B=client('client-b-0001','SYNTHETIC_B');
  const SA=survey('survey-a-0001',A.id),SB=survey('survey-b-0001',B.id);

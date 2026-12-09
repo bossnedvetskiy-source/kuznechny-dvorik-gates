@@ -836,10 +836,15 @@ test('article reference demo is explicit, offline, exact-match and cannot issue 
   await home.locator('[data-art-fill]').selectOption('unknown');
   await button.click();await expect(result).toContainText('61 300');
   const check=await page.evaluate(async()=>{
-   const {createArtGateQuoteProvider,makeArtReferenceEstimate}=await import('./v2-estimate-quote.js');
-   const {artGateRequest}=await import('./v2-art-gates.js');
-   let denied=false;try{await createArtGateQuoteProvider(makeArtReferenceEstimate)(artGateRequest('Арт.6'))}catch{denied=true}
-   return denied;
+   const {createArtGateQuoteProvider,makeArtReferenceEstimate,requestEstimate,validateEstimateReply}=await import('./v2-estimate-quote.js');
+   const {artGateRequest,buildArtGateCalculation,ART_GATE_STANDARD}=await import('./v2-art-gates.js');
+   const input=artGateRequest('Арт.6'),items=[{id:'ref',kind:'artGates',draft:{article:input.article,dimensions:{...ART_GATE_STANDARD},options:{installation:false,posts:false}}}];
+   const fixture=makeArtReferenceEstimate({items});
+   const reference=await createArtGateQuoteProvider(makeArtReferenceEstimate,{referenceOnly:true})(input);
+   const safe=await requestEstimate(items,makeArtReferenceEstimate,{referenceOnly:true});
+   let denied=0;
+   for(const fn of [()=>createArtGateQuoteProvider(makeArtReferenceEstimate)(input),()=>requestEstimate(items,makeArtReferenceEstimate),()=>validateEstimateReply(items,fixture),()=>buildArtGateCalculation(input,reference,'test')]){try{await fn()}catch{denied++}}
+   return denied===4&&safe.referenceOnly===true&&safe.calculatedSubtotalRub===56600&&!safe.canIssue;
   });expect(check).toBe(true);
  }finally{await context.setOffline(false)}
 });
