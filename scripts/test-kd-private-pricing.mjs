@@ -837,3 +837,50 @@ console.log('Finished Art.6 paint costing: explicit area, separate coats and all
 }
 console.log('Finished Art.6 shop costing: comparable workload, exact separate pool allocations, missing/zero, duplicate source and release locks passed');
 
+
+
+// Parameterized arc/infill review, using synthetic geometry only.
+function runArcTests(project,assert){
+ const input={article:'Арт.15',side:'gate',outerWidthMm:1500,innerWidthMm:1450,edgeHeightMm:1700};
+ const rule={article:input.article,side:'gate',revision:'synthetic-arc-1',arcType:'double',termination:'upper',referenceWidthMm:1500,referenceRiseMm:200,barMm:20,gapMm:140,firstGapMm:140,direction:'centreToHinge',arcClearGapMm:150};
+ const q=project(input,rule);
+ assert.equal(q.status,'reviewOnly');assert.equal(q.maxOuterHeightMm,1900);
+ assert.equal(q.layout.countPerLeaf,9);assert.equal(q.layout.remainderMm,10);
+ assert.deepEqual(q.layout.startEdgesMm,[140,300,460,620,780,940,1100,1260,1420]);
+ assert.deepEqual(q.blankGroups.map(g=>[g.kind,g.count,g.lengthMm]),[['main',18,null],['insert',18,null]]);
+ assert.equal(project(input,{...rule,termination:'lower'}).blankGroups.length,1);
+ assert.equal(project(input,{...rule,arcType:'top'}).blankGroups[0].termination,'upper');
+ assert.equal(project({...input,outerWidthMm:1800,innerWidthMm:1740},rule).maxOuterHeightMm,1940);
+ assert.equal(project({...input,edgeHeightMm:1800},rule).maxOuterHeightMm,2000);
+ for(const [patch,reason] of [[{firstGapMm:null},'spacingRuleMissing'],[{termination:null},'verticalTerminationMissing'],[{direction:null},'layoutDirectionMissing'],[{arcType:'lowered'},'arcContourNeedsReview'],[{arcClearGapMm:null},'arcClearGapMissing'],[{article:'Арт.28'},'articleRuleMissing'],[{referenceWidthMm:0},'riseReferenceMissing']]){
+  const v=project(input,{...rule,...patch});assert.equal(v.reason,reason);assert.equal(v.blankGroups,null);assert.equal(v.layout,null);
+ }
+ assert.equal(project({...input,innerWidthMm:1440},rule).reason,'edgeGapNeedsReview');
+ assert.equal(project({...input,innerWidthMm:1439},rule).reason,'edgeGapNeedsReview');
+ for(const patch of [{innerWidthMm:0},{outerWidthMm:1},{innerWidthMm:1500},{edgeHeightMm:NaN},{innerWidthMm:'1450'},{side:'unknown'}])assert.throws(()=>project({...input,...patch},rule));
+ const wicket={...input,side:'wicket'};
+ assert.equal(project(wicket,{...rule,side:'wicket'}).reason,'layoutDirectionMissing');
+ const wk=project(wicket,{...rule,side:'wicket',direction:'lockToHinge'});
+ assert.equal(wk.layout.totalCount,9);assert.equal(wk.layout.leaves,null);
+ assert.equal(project(wicket,{...rule,side:'wicket',direction:'hingeToLock'}).layout.remainderSide,'lock');
+ let cases=0,accepted=0;
+ for(let width=1;width<6000;width++){
+  const v=project({...input,outerWidthMm:width+1,innerWidthMm:width},rule);
+  const n=Math.floor(width/160),rem=width-n*160;
+  const valid=n>=1&&rem>0&&rem<=140;
+  assert.equal(v.status,valid?'reviewOnly':'needsVerification');
+  for(const key of ['canPurchase','canQuote','canIssue','canReleaseProduction'])assert.equal(v[key],false);
+  if(valid){
+   accepted++;
+   const l=v.layout;assert.equal(l.countPerLeaf,n);assert.equal(l.remainderMm,rem);
+   assert.equal(l.firstGapMm+n*l.barMm+(n-1)*l.gapMm+l.remainderMm,width);
+   for(let i=1;i<n;i++)assert.equal(l.startEdgesMm[i]-l.startEdgesMm[i-1],160);
+   assert.deepEqual(l.leaves[0].leftEdgesMm,l.leaves[1].leftEdgesMm.map(x=>width-x-20).reverse());
+   assert.equal(v.blankGroups[0].lengthMm,null);
+  }
+  cases++;
+ }
+ return {cases,accepted,blocked:cases-accepted};
+}
+const {projectForgedArcInfillLayout}=await import('./kd-private-pricing.mjs');
+console.log('Arc infill review:',runArcTests(projectForgedArcInfillLayout,assert));

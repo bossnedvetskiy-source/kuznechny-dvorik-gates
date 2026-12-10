@@ -583,3 +583,37 @@ export function calculateFinishedArticlePartialScenario(transfer,draft,book,sett
  const missing=[...new Set([...unresolved,...lines.filter(x=>x.costKop===null).map(x=>x.code),...(fillPlan===undefined?['sheetRateBinding']:[]),...baseMissing,...(baseMissing.length?['finishedWageBasis']:[]),...shopScenario.missing,...paintMissing,...(draft.options?.installation===true?['installationRate']:[])])];
  return {...identity,status:'partialScenario',tariffRevision:book.revision,wagePolicy:'finished-weld-85-separate-fixed-fill-v2',fillSupplyPolicy:p.fillSupplyPolicy,weldingBasisKop,weldPayKop,fillPayKop,fillServiceKop:fillPayKop,fillMaterialSourceRevision,paintScenario,shopScenario,lines,missing,knownDirectKop,directKop:null,materialKop:null,wagesKop:null,profitKop:null,...blocked};
 }
+
+
+// Private review only: explicit per-article geometry rules from trusted private
+// source. No embedded business dimensions, no cutting/price/release clearance.
+export function projectForgedArcInfillLayout(input,rule){
+ const plain=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+ const integer=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
+ const identity={article:input?.article??null,side:input?.side??null,ruleRevision:rule?.revision??null};
+ const locks={canPurchase:false,canQuote:false,canIssue:false,canReleaseProduction:false};
+ const blocked=reason=>({version:1,...identity,status:'needsVerification',reason,layout:null,blankGroups:null,...locks});
+ if(!plain(input)||!/^Арт\.[0-9]+(?:-[0-9]+|[А-ЯA-Z])?$/u.test(input.article)||!['gate','wicket'].includes(input.side)||Object.keys(input).some(k=>!['article','side','outerWidthMm','innerWidthMm','edgeHeightMm'].includes(k))||!integer(input.outerWidthMm,1,6000)||!integer(input.innerWidthMm,1,input.outerWidthMm-1)||!integer(input.edgeHeightMm,1,6000))throw Error('Проверьте габариты полотна');
+ if(!plain(rule)||rule.article!==input.article||rule.side!==input.side||typeof rule.revision!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(rule.revision))return blocked('articleRuleMissing');
+ if(!['top','double'].includes(rule.arcType))return blocked('arcContourNeedsReview');
+ if(!['upper','lower'].includes(rule.termination)||rule.arcType==='top'&&rule.termination!=='upper')return blocked('verticalTerminationMissing');
+ if(!integer(rule.referenceWidthMm,1,6000)||!integer(rule.referenceRiseMm,1,6000))return blocked('riseReferenceMissing');
+ if(!integer(rule.barMm,1,100)||!integer(rule.gapMm,1,1000)||!integer(rule.firstGapMm,1,rule.gapMm))return blocked('spacingRuleMissing');
+ if(input.side==='gate'?rule.direction!=='centreToHinge':!['lockToHinge','hingeToLock'].includes(rule.direction))return blocked('layoutDirectionMissing');
+ if(rule.arcType==='double'&&!integer(rule.arcClearGapMm,1,1000))return blocked('arcClearGapMissing');
+ const pitchMm=rule.barMm+rule.gapMm;
+ const count=Math.floor((input.innerWidthMm-rule.firstGapMm+rule.gapMm)/pitchMm);
+ const remainderMm=input.innerWidthMm-(rule.firstGapMm+count*rule.barMm+(count-1)*rule.gapMm);
+ if(count<1||remainderMm<=0||remainderMm>rule.gapMm)return blocked('edgeGapNeedsReview');
+ const riseMm=Math.floor((2*input.outerWidthMm*rule.referenceRiseMm+rule.referenceWidthMm)/(2*rule.referenceWidthMm));
+ const maxOuterHeightMm=input.edgeHeightMm+riseMm;
+ if(riseMm<=0||maxOuterHeightMm>6000)return blocked('heightNeedsReview');
+ const startEdgesMm=Array.from({length:count},(_,i)=>rule.firstGapMm+i*pitchMm);
+ // Gate coordinates are measured from the left inner face of each leaf.
+ // Left leaf starts at the centre-facing edge and runs in reverse.
+ const leaves=input.side==='gate'?[{position:'left',leftEdgesMm:startEdgesMm.map(x=>input.innerWidthMm-x-rule.barMm).reverse()},{position:'right',leftEdgesMm:startEdgesMm.slice()}]:null;
+ const total=count*(input.side==='gate'?2:1);
+ const blankGroups=[{kind:'main',termination:rule.arcType==='double'?'lower':'upper',count:total,lengthMm:null}];
+ if(rule.arcType==='double'&&rule.termination==='upper')blankGroups.push({kind:'insert',termination:'upper',count:total,lengthMm:null});
+ return {version:1,...identity,status:'reviewOnly',riseMm,maxOuterHeightMm,arcType:rule.arcType,arcClearGapMm:rule.arcType==='double'?rule.arcClearGapMm:null,layout:{direction:rule.direction,innerWidthMm:input.innerWidthMm,barMm:rule.barMm,gapMm:rule.gapMm,firstGapMm:rule.firstGapMm,pitchMm,countPerLeaf:count,totalCount:total,remainderMm,remainderSide:rule.direction==='hingeToLock'?'lock':'hinge',startEdgesMm,leaves},blankGroups,missing:['verifiedBlankLengths','approvedDrawing','decorLayout'],...locks};
+}
