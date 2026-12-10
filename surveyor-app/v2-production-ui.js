@@ -309,6 +309,7 @@ export function mountPersonalProductionQueue(root,{store,actor,isActive,online=(
     if(g.costGroup==='wages'){
      add(row,'small','Аванс: '+g.advanceDate+' · расчёт: '+g.finalDate);
     }
+    if(g.costGroup==='processing'||g.costGroup==='installation')add(row,'small',g.costGroup==='processing'?'Расчёт ежемесячно за принятые работы':'Расчёт раз в неделю за принятые работы');
     add(row,'p','Выплачено и остаток: не подтверждены');
    }
   }
