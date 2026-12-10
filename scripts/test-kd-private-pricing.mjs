@@ -789,3 +789,36 @@ console.log('Finished Art.6 sheet economics: explicit billing units, subcontract
  const noRate=run(plan,{...book,entries:book.entries.filter(x=>x.code!=='paint-lacquer')});assert.equal(noRate.paintScenario.paintTotalKop,null);assert(noRate.missing.includes('paint-lacquer'));
 }
 console.log('Finished Art.6 paint costing: explicit area, separate coats and allocations, plan vs actual, no quote/release passed');
+
+// The shop pools use the existing allocation arithmetic, with explicit period
+// and workload. Neither actual expenditure nor the unused pool is added twice.
+{
+ const {calculateFinishedArticlePartialScenario,projectFinishedArticleMaterials}=await import('./kd-private-pricing.mjs');
+ const card={...forgedCard,article:'Арт.6',dimensions:{leafMm:1665,wicketMm:940,heightMm:1800}};
+ const one={schema:'kd-forged-private-card-v1',status:'privateDraft',card};
+ const d={article:'Арт.6',dimensions:{gateWidthMm:3400,gateHeightMm:1800,wicketWidthMm:1000,wicketHeightMm:1800},options:{installation:false,posts:false},hardwareSpec:'standard',fill:'sheet',sheetSpec:{material:'profileSheet',profile:'С10',thicknessMm:0.5,color:'synthetic'},paintSpec:{mode:'lacquer',color:'synthetic'}};
+ const p=projectFinishedArticleMaterials(one,d),book={version:1,status:'draft',revision:17,entries:[]};
+ const weld={poolId:'wire-gas-abrasives',sourceRevision:'fixture-weld-month',period:'2026-11',workloadUnit:'weldingMinutes',capacity:900,loaded:100,normalPoolKop:100000,actualLotKop:13000};
+ const overhead={poolId:'shop-electric-maintenance',sourceRevision:'fixture-shop-month',period:'2026-11',workloadUnit:'comparableWorkUnits',capacity:7,loaded:2,normalPoolKop:30000};
+ const plan={version:1,cardRevision:card.revision,article:p.article,quantity:1,scope:'exclusive-of-item-and-paint-costs',weldingConsumables:weld,shopOverhead:overhead};
+ const run=(shopPlan=plan,settings={})=>calculateFinishedArticlePartialScenario(one,d,book,{...settings,shopPlan});
+ const result=run();
+ assert.equal(result.knownDirectKop,19682);
+ assert.equal(result.shopScenario.pools[0].plannedKop,11111);assert.equal(result.shopScenario.pools[0].remainingPoolKop,88889);assert.equal(result.shopScenario.pools[0].varianceKop,1889);
+ assert.equal(result.shopScenario.pools[1].plannedKop,8571);assert.equal(result.shopScenario.pools[1].remainingPoolKop,21429);
+ assert.equal(result.lines.find(x=>x.code==='finished-shop-weldingConsumables').group,'materials');
+ assert.equal(result.lines.find(x=>x.code==='finished-shop-shopOverhead').group,'overhead');
+ assert(!result.missing.includes('weldingConsumables')&&!result.missing.includes('shopOverheadAllocation'));
+ assert.equal(result.directKop,null);assert.equal(result.profitKop,null);assert(!result.canPost&&!result.canQuote&&!result.canReleaseProduction);
+ const {shopOverhead,...partial}=plan;
+ assert.equal(run(partial).knownDirectKop,11111);assert(run(partial).missing.includes('shopOverheadAllocation'));
+ const unknown=run({...plan,weldingConsumables:{...weld,normalPoolKop:null}});
+ assert.equal(unknown.knownDirectKop,8571);assert(unknown.missing.includes('weldingConsumables'));
+ assert.equal(run({...plan,weldingConsumables:{...weld,normalPoolKop:0},shopOverhead:{...overhead,normalPoolKop:0}}).knownDirectKop,0);
+ for(const patch of [{quantity:2},{cardRevision:'wrong'},{scope:'whole-shop-including-paint'}, {weldingConsumables:{...weld,period:'2026-13'}},{weldingConsumables:{...weld,workloadUnit:'pieces'}},{weldingConsumables:{...weld,loaded:901}},{weldingConsumables:{...weld,poolId:overhead.poolId}},{weldingConsumables:{...weld,normalPoolKop:-1}}])assert.throws(()=>run({...plan,...patch}));
+ const paintPlan={version:1,sourceRevision:'fixture-area',cardRevision:p.cardRevision,article:p.article,product:p.product,quantity:p.quantity,hardware:p.hardware,areaMilliM2:8000,finish:'powderAndLacquer',paintSpec:d.paintSpec,allocation:{gasAllocation:{poolId:weld.poolId,sourceRevision:'fixture-paint-gas',normalPoolKop:1000,capacity:2}}};
+ assert.throws(()=>run(plan,{paintPlan}),/отдельного источника/);
+ assert.equal(calculateFinishedArticlePartialScenario(one,d,book).knownDirectKop,null);
+}
+console.log('Finished Art.6 shop costing: comparable workload, exact separate pool allocations, missing/zero, duplicate source and release locks passed');
+

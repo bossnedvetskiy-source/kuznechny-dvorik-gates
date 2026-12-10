@@ -468,8 +468,32 @@ export function projectFinishedArticleMaterials(transfer,draft){
 // Never include the frame wage or separate standard hardware jobs in the
 // finished-gate wage. Filling is a distinct subcontracted service including
 // its fasteners; it is neither employee payroll nor a separate purchase.
+// Optional owner-private evidence for shop expenses. Only mutually exclusive
+// cost pools and explicitly measured comparable workload, never a count of
+// arbitrary finished products. The source must be reconciled by the owner;
+// this is not an approved allocation policy or an accounting posting.
+function finishedShopAllocation(p,plan,paintScenario){
+ const names=['weldingConsumables','shopOverhead'];
+ const missing=[],pools=[];
+ if(plan===undefined)return {pools,missing:['weldingConsumables','shopOverheadAllocation'],canPost:false};
+ const validCode=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(v);
+ const keys=['version','cardRevision','article','quantity','scope','weldingConsumables','shopOverhead'];
+ if(!plan||typeof plan!=='object'||Array.isArray(plan)||Object.keys(plan).some(k=>!keys.includes(k))||plan.version!==1||plan.cardRevision!==p.cardRevision||plan.article!==p.article||plan.quantity!==p.quantity||plan.scope!=='exclusive-of-item-and-paint-costs')throw Error('Проверьте источник распределения цеховых расходов');
+ const ids=new Set((paintScenario?.allocation?.pools??[]).map(row=>row.poolId).filter(Boolean));
+ for(const name of names){
+  const row=plan[name],missingKey=name==='shopOverhead'?'shopOverheadAllocation':name;
+  if(row===undefined){missing.push(missingKey);continue}
+  const keys=['poolId','sourceRevision','period','workloadUnit','capacity','loaded','normalPoolKop','actualLotKop'];
+  if(!row||typeof row!=='object'||Array.isArray(row)||Object.keys(row).some(k=>!keys.includes(k))||!validCode(row.poolId)||ids.has(row.poolId)||!validCode(row.sourceRevision)||typeof row.period!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(row.period)||!['weldingMinutes','comparableWorkUnits'].includes(row.workloadUnit))throw Error('Нет отдельного источника и сопоставимой нагрузки');
+  ids.add(row.poolId);
+  const a=capacityCostScenario({capacity:row.capacity,loaded:row.loaded,normalPoolKop:row.normalPoolKop,actualLotKop:row.actualLotKop});
+  if(a.plannedKop===null)missing.push(missingKey);
+  pools.push({name,poolId:row.poolId,sourceRevision:row.sourceRevision,period:row.period,workloadUnit:row.workloadUnit,capacity:row.capacity,loaded:row.loaded,...a});
+ }
+ return {pools,missing,canPost:false};
+}
 export function calculateFinishedArticlePartialScenario(transfer,draft,book,settings={}){
- if(!settings||typeof settings!=='object'||Array.isArray(settings)||Object.keys(settings).some(k=>!['fillPlan','paintPlan'].includes(k)))throw Error('Проверьте параметры расчёта');
+ if(!settings||typeof settings!=='object'||Array.isArray(settings)||Object.keys(settings).some(k=>!['fillPlan','paintPlan','shopPlan'].includes(k)))throw Error('Проверьте параметры расчёта');
  const p=projectFinishedArticleMaterials(transfer,draft);
  const blocked={canPurchase:false,canPost:false,canQuote:false,canIssue:false,canReleaseProduction:false};
  const identity={article:p.article,cardRevision:p.cardRevision??null,sheetPolicy:p.sheetPolicy??null,configuration:structuredClone(draft)};
@@ -547,9 +571,15 @@ export function calculateFinishedArticlePartialScenario(transfer,draft,book,sett
   if(!paint)paintMissing.push('paintSelection');
   else if(!paint.color)paintMissing.push('paintColor');
  }
+ const shopScenario=finishedShopAllocation(p,settings.shopPlan,paintScenario);
+ for(const pool of shopScenario.pools){
+  const code='finished-shop-'+pool.name;
+  if(seen.has(code))throw Error('Повторная позиция материала или операции');
+  seen.add(code);lines.push({code,group:pool.name==='weldingConsumables'?'materials':'overhead',unit:'job',quantity:1,costKop:pool.plannedKop,sourceRevision:pool.sourceRevision});
+ }
  const known=lines.filter(x=>x.costKop!==null);
  let knownDirectKop=known.length?0:null;
  for(const line of known){knownDirectKop+=line.costKop;if(!Number.isSafeInteger(knownDirectKop))throw Error('Сумма превышает допустимую точность')}
- const missing=[...new Set([...unresolved,...lines.filter(x=>x.costKop===null).map(x=>x.code),...(fillPlan===undefined?['sheetRateBinding']:[]),...baseMissing,...(baseMissing.length?['finishedWageBasis']:[]),'weldingConsumables',...paintMissing,...(draft.options?.installation?['installationRate']:[])])];
- return {...identity,status:'partialScenario',tariffRevision:book.revision,wagePolicy:'finished-weld-85-separate-fixed-fill-v2',fillSupplyPolicy:p.fillSupplyPolicy,weldingBasisKop,weldPayKop,fillPayKop,fillServiceKop:fillPayKop,fillMaterialSourceRevision,paintScenario,lines,missing,knownDirectKop,directKop:null,materialKop:null,wagesKop:null,profitKop:null,...blocked};
+ const missing=[...new Set([...unresolved,...lines.filter(x=>x.costKop===null).map(x=>x.code),...(fillPlan===undefined?['sheetRateBinding']:[]),...baseMissing,...(baseMissing.length?['finishedWageBasis']:[]),...shopScenario.missing,...paintMissing,...(draft.options?.installation?['installationRate']:[])])];
+ return {...identity,status:'partialScenario',tariffRevision:book.revision,wagePolicy:'finished-weld-85-separate-fixed-fill-v2',fillSupplyPolicy:p.fillSupplyPolicy,weldingBasisKop,weldPayKop,fillPayKop,fillServiceKop:fillPayKop,fillMaterialSourceRevision,paintScenario,shopScenario,lines,missing,knownDirectKop,directKop:null,materialKop:null,wagesKop:null,profitKop:null,...blocked};
 }
