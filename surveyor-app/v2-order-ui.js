@@ -9,7 +9,7 @@ function amount(v){
  if(!Number.isSafeInteger(n)||n<=0)throw Error('Проверьте сумму платежа');
  return n;
 }
-export function mountOrderBoard(dialog,{store,actor,initialId=null}){
+export function mountOrderBoard(dialog,{store,actor,initialId=null,openSection}){
  const add=(p,t,s)=>{const e=document.createElement(t);if(s!==undefined)e.textContent=s;p.append(e);return e};
  const button=(p,s,key,fn)=>{const e=add(p,'button',s);e.type='button';e.className='kd-v2-action';e.dataset[key]='';e.onclick=fn;return e};
  const root=add(dialog,'div');root.className='sheet kd-v2-sales';root.dataset.orderBoard='';
@@ -44,6 +44,15 @@ export function mountOrderBoard(dialog,{store,actor,initialId=null}){
    sourceNotice.textContent=({current:'На момент проверки исходный замер соответствует комплектации.',sourceChanged:'Исходный замер изменён. Обновите комплектацию; показана предыдущая версия.',orderChanged:'Заказ изменён. Откройте его заново.'})[result]||'Актуальность исходного замера не подтверждена.';
   }).catch(()=>{if(current(t))sourceNotice.textContent='Исходный замер недоступен. Актуальность комплектации не подтверждена.'});
   else sourceNotice.textContent='Актуальность исходного замера не проверена.';
+  if(actor.role==='owner'&&typeof openSection==='function'){
+   const section=add(body,'section');section.className='kd-v2-card';section.dataset.orderWorkflow=order.id;
+   add(section,'h4','Работа по этому заказу');
+   const links=add(section,'div');links.className='kd-v2-grid two';
+   for(const [key,label] of [['production','Цех и ТЗ'],['stock','Материалы'],['sheets','Заказные листы'],['delivery','Выдача и монтаж'],['plans','Платежи']]){
+    const b=button(links,label,'orderOpenSection',()=>{if(!busy&&(!dirty||confirm('Перейти без сохранения изменений?')))openSection(key,order.id)});b.dataset.orderOpenSection=key;
+   }
+   add(section,'small','По сохранённой комплектации. Фактические начисления, закупки, оплаты и прибыль по заказу пока не подтверждены.');
+  }
   const numbering=add(body,'details');numbering.className='kd-v2-card';numbering.dataset.orderNumbering='';numbering.open=actor.role==='owner'&&!order.numbering;add(numbering,'summary','Номер договора · '+(order.numbering?.number||'не назначен')+(actor.role==='owner'&&order.numbering?' · Изменить':''));
   add(numbering,'p','Предварительный номер заказа и договора. Дата не подтверждает подписание.');
   if(actor.role==='owner'){

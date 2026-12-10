@@ -4,22 +4,22 @@ import {preliminarySheetProcurement} from './v2-material-quantities.js';
 import {PRODUCT_TYPES} from './v2-product-editor.js';
 const actions={count:'Инвентаризация',plan:'Запланировать закупку',receive:'Принять поставку',reserve:'Создать резерв',release:'Снять резерв',issue:'Выдать в цех',return:'Вернуть на склад'};
 const quantity=(n,unit)=>n===null?'Не определено':new Intl.NumberFormat('ru-RU',{maximumFractionDigits:6}).format(n)+' '+unit;
-export function mountStockBoard(dialog,{store,orderStore,actor,openOrder,initialTab='demand'}){
+export function mountStockBoard(dialog,{store,orderStore,actor,openOrder,initialTab='demand',orderId=null}){
  if(actor?.role!=='owner')throw Error('Склад недоступен');
  const add=(p,t,s)=>{const e=document.createElement(t);if(s!==undefined)e.textContent=s;p.append(e);return e};
  const button=(p,s,key,fn)=>{const e=add(p,'button',s);e.type='button';e.className='kd-v2-action';e.dataset[key]='';e.onclick=fn;return e};
  const root=add(dialog,'div');root.className='sheet kd-v2-sales';root.dataset.stockBoard='';
  const head=add(root,'header');head.className='sheet-head';add(head,'h2','Склад и закупки');
- let state=null,inputs=null,sheetTraining=null,demand=[],orders=[],sheetOrders=null,sheetQuery='',sheetFilter='all',busy=false,epoch=0,identities=new Map(),materialId=TRAINING_MATERIALS[0].id,tab=initialTab;
- const close=()=>{if(!busy)dialog.close()};
- button(head,'Закрыть','stockClose',close);dialog.addEventListener('cancel',e=>{e.preventDefault();close()});
+ let state=null,inputs=null,sheetTraining=null,demand=[],orders=[],sheetOrders=null,sheetQuery='',sheetFilter='all',busy=false,epoch=0,identities=new Map(),materialId=TRAINING_MATERIALS[0].id,tab=orderId&&initialTab!=='sheets'?'demand':initialTab;
+ const close=()=>{if(!busy){if(orderId&&openOrder)openOrder(orderId);else dialog.close()}};
+ button(head,orderId?'К заказу':'Закрыть','stockClose',close);dialog.addEventListener('cancel',e=>{e.preventDefault();close()});
  add(root,'p','DEV · предварительная потребность и отдельный учебный склад. Реальные остатки и движения не подтверждены.').className='kd-v2-note';
  const status=add(root,'p');status.dataset.stockStatus='';status.setAttribute('role','status');
  const body=add(root,'div');
  const current=t=>dialog.isConnected&&t===epoch;
  async function load(){
   const t=++epoch;busy=true;body.replaceChildren();status.textContent='Загрузка…';
-  try{const [saved,currentOrders,savedInputs]=await Promise.all([store.load(),orderStore.list(),store.loadInputs()]);if(!current(t))return;state=saved;inputs=savedInputs;orders=currentOrders;sheetOrders=null;demand=preliminaryOrderDemand(orders,actor);identities=orderIdentityLabels(orders);busy=false;if(tab==='sheets')await loadSheets();else if(tab==='sheetTraining')await loadSheetTraining();else{render();status.textContent=''}}
+  try{const [saved,currentOrders,savedInputs]=await Promise.all([orderId?null:store.load(),orderStore.list(),orderId?null:store.loadInputs()]);if(!current(t))return;state=saved;inputs=savedInputs;orders=orderId?currentOrders.filter(o=>o.id===orderId):currentOrders;if(orderId&&orders.length!==1)throw Error('Заказ недоступен');sheetOrders=null;demand=preliminaryOrderDemand(orders,actor);identities=orderIdentityLabels(currentOrders);busy=false;if(tab==='sheets')await loadSheets();else if(tab==='sheetTraining')await loadSheetTraining();else{render();status.textContent=''}}
   catch(e){if(current(t)){busy=false;status.textContent=e.message;button(body,'Повторить','stockRetry',load)}}
  }
  async function commit(fn,target='legacy'){
@@ -120,7 +120,7 @@ export function mountStockBoard(dialog,{store,orderStore,actor,openOrder,initial
      if(r.material==='polycarbonate')add(line,'p','Тип: '+(r.polyType||'Уточнить'));
      for(const m of r.missing)add(line,'small',m);
     }
-    if(typeof openOrder==='function')button(card,'Открыть заказ','sheetOpenOrder',()=>{if(!busy)openOrder(item.orderId)});
+    if(!orderId&&typeof openOrder==='function')button(card,'Открыть заказ','sheetOpenOrder',()=>{if(!busy)openOrder(item.orderId)});
    }
    if(!visible)add(list,'p','Нет позиций по выбранным условиям');
   }
@@ -209,12 +209,12 @@ export function mountStockBoard(dialog,{store,orderStore,actor,openOrder,initial
  function render(){
   body.replaceChildren();
   const tabs=add(body,'div');tabs.className='kd-v2-grid two';
-  for(const [key,label] of [['demand','Потребность'],['simple','Материалы и закупки'],['sheets','Заказные листы']]){
+  for(const [key,label] of [['demand','Потребность'],...(!orderId?[['simple','Материалы и закупки']]:[]),['sheets','Заказные листы']]){
    const b=button(tabs,label,'stockTab',()=>{if(!busy){tab=key;status.textContent='';if(tab==='sheets')loadSheets();else render()}});b.dataset.stockTab=key;b.setAttribute('aria-pressed',String(tab===key));if(tab===key)b.classList.add('primary');
   }
-  if(typeof store.loadSheetTraining==='function'){const b=button(tabs,'Стоимость партий · учебная','stockTab',()=>{if(!busy){tab='sheetTraining';loadSheetTraining()}});b.dataset.stockTab='sheetTraining';b.setAttribute('aria-pressed',String(tab==='sheetTraining'));if(tab==='sheetTraining')b.classList.add('primary')}
-  const advanced=add(body,'details');add(advanced,'summary','Дополнительный учебный сценарий');
-  const legacy=button(advanced,'Учебный склад','stockTab',()=>{if(!busy){tab='training';status.textContent='';render()}});legacy.dataset.stockTab='training';legacy.setAttribute('aria-pressed',String(tab==='training'));if(tab==='training')advanced.open=true;
+  if(!orderId&&typeof store.loadSheetTraining==='function'){const b=button(tabs,'Стоимость партий · учебная','stockTab',()=>{if(!busy){tab='sheetTraining';loadSheetTraining()}});b.dataset.stockTab='sheetTraining';b.setAttribute('aria-pressed',String(tab==='sheetTraining'));if(tab==='sheetTraining')b.classList.add('primary')}
+  if(!orderId){const advanced=add(body,'details');add(advanced,'summary','Дополнительный учебный сценарий');
+  const legacy=button(advanced,'Учебный склад','stockTab',()=>{if(!busy){tab='training';status.textContent='';render()}});legacy.dataset.stockTab='training';legacy.setAttribute('aria-pressed',String(tab==='training'));if(tab==='training')advanced.open=true;}
 
   if(tab==='sheetTraining'){renderSheetTraining();return}
   if(tab==='sheets'){renderSheets();return}
@@ -224,7 +224,7 @@ export function mountStockBoard(dialog,{store,orderStore,actor,openOrder,initial
    add(body,'p','Расход и закупочное количество — предварительные. Номенклатура не сопоставлена, резерв и закупка заблокированы.');
    if(!demand.length)add(body,'p','Нет сохранённых заказов. Создайте черновик в CRM.');
    for(const order of demand){
-    const c=add(body,'details');c.className='kd-v2-card';c.dataset.stockDemandOrder=order.orderId;
+    const c=add(body,'details');c.className='kd-v2-card';c.dataset.stockDemandOrder=order.orderId;c.open=Boolean(orderId);
     add(c,'summary',(identities.get(order.orderId)||'Заказ '+order.orderId)+' · версия '+order.configurationRevision+' · '+order.lines.length+' изделий').dataset.orderIdentity='';
     if(order.error)add(c,'p',order.error);
     for(const line of order.lines){
@@ -234,7 +234,7 @@ export function mountStockBoard(dialog,{store,orderStore,actor,openOrder,initial
      for(const r of line.rows){const row=add(item,'div');row.dataset.stockDemandRow=r.rowKey;add(row,'b',r.label);add(row,'p','Чистый расход: '+quantity(r.used,r.unit));add(row,'p','Закупка: '+quantity(r.buy,r.unit))}
      for(const missing of line.missing)add(item,'small',missing);
     }
-    if(typeof openOrder==='function')button(c,'Открыть заказ','stockOpenOrder',()=>{if(!busy)openOrder(order.orderId)});
+    if(!orderId&&typeof openOrder==='function')button(c,'Открыть заказ','stockOpenOrder',()=>{if(!busy)openOrder(order.orderId)});
    }
    return;
   }
