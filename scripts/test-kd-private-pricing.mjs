@@ -1046,3 +1046,28 @@ function runHorizontalStackTests(project,assert){
  return {cases,accepted,blocked:cases-accepted};
 }
 console.log('Horizontal stack review:',runHorizontalStackTests(projectForgedArcInfillLayout,assert));
+
+
+// Centred decorative band, synthetic rules only.
+function runCenteredPatternTests(project,assert){
+ const base={article:'Арт.6',side:'gate',ruleRevision:'synthetic-centre-1',bottomInnerMm:20,hingeTopInnerMm:1580,clearGapMm:220,lowerFaceMm:20,upperFaceMm:20};
+ const q=project(base);assert.equal(q.status,'reviewOnly');assert.equal(q.centreMm,800);assert.deepEqual(q.band,{fromMm:690,toMm:910,clearGapMm:220,lower:{bottomMm:670,topMm:690},upper:{bottomMm:910,topMm:930}});
+ assert.equal(project({...base,hingeTopInnerMm:1581}).centreMm,800.5);
+ assert.equal(project({...base,hingeTopInnerMm:280}).reason,'patternClearanceNeedsReview');
+ assert.equal(project({...base,hingeTopInnerMm:282}).status,'reviewOnly');
+ assert.equal(project({...base,hingeTopInnerMm:null}).reason,'patternSurfacesNeedReview');
+ assert.equal(project({...base,clearGapMm:0}).reason,'patternSurfacesNeedReview');
+ assert.throws(()=>project({...base,side:'other'}));
+ let count=0,accepted=0;
+ for(const article of ['Арт.6','Арт.18'])for(const side of ['gate','wicket'])for(const height of [200,260,261,262,600,1000,1300,1700,2200,2700,3001])for(const face of [15,20,30])for(const gap of [180,220,280]){
+  const i={...base,article,side,bottomInnerMm:face,hingeTopInnerMm:height-face,lowerFaceMm:face,upperFaceMm:face,clearGapMm:gap};
+  const v=project(i),valid=height>gap+4*face;
+  assert.equal(v.status,valid?'reviewOnly':'needsVerification');
+  for(const k of ['canPurchase','canQuote','canIssue','canReleaseProduction'])assert.equal(v[k],false);
+  if(valid){accepted++;assert.equal(v.centreMm,height/2);assert.equal(v.band.toMm-v.band.fromMm,gap);assert.equal(v.band.fromMm-i.bottomInnerMm,i.hingeTopInnerMm-v.band.toMm);assert.equal(v.band.lower.topMm-v.band.lower.bottomMm,face);assert.equal(v.band.upper.topMm-v.band.upper.bottomMm,face);}
+  count++;
+ }
+ return {cases:count,accepted,blocked:count-accepted};
+}
+const {projectCenteredPatternBand}=await import('./kd-private-pricing.mjs');
+console.log('Centred pattern band review:',runCenteredPatternTests(projectCenteredPatternBand,assert));

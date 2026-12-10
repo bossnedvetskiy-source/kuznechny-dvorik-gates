@@ -663,3 +663,18 @@ export function projectForgedArcInfillLayout(input,rule){
  }
  return {version:1,...identity,status:'reviewOnly',riseMm,maxOuterHeightMm,arcStartHeightMm,arcType:rule.arcType,arcClearGapMm:rule.arcType==='double'?rule.arcClearGapMm:null,layout:{direction:rule.direction,innerWidthMm:input.innerWidthMm,barMm:rule.barMm,gapMm:even?evenGap:rule.gapMm,maxGapMm:rule.gapMm,firstGapMm,pitchMm,countPerLeaf:count,totalCount:total,remainderMm:symmetric||even?unfilledMm:endGapMm,remainderSide:symmetric||even?'both':rule.direction==='hingeToLock'?'lock':'hinge',edgeGapsMm:{startMm:firstGapMm,endMm:endGapMm},startEdgesMm,leaves,donutGapReview},blankGroups,missing:['verifiedBlankLengths','approvedDrawing','decorLayout'],...locks};
 }
+
+
+// Private geometric review using explicit inside-face datums. No real business norms.
+export function projectCenteredPatternBand(input){
+ const integer=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
+ const locks={canPurchase:false,canQuote:false,canIssue:false,canReleaseProduction:false};
+ const blocked=reason=>({version:1,status:'needsVerification',reason,band:null,...locks});
+ if(!input||typeof input!=='object'||Array.isArray(input)||!['gate','wicket'].includes(input.side)||typeof input.article!=='string'||!/^Арт\.[0-9]+(?:-[0-9]+|[А-ЯA-Z])?$/u.test(input.article)||typeof input.ruleRevision!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(input.ruleRevision)||Object.keys(input).some(k=>!['article','side','ruleRevision','bottomInnerMm','hingeTopInnerMm','clearGapMm','lowerFaceMm','upperFaceMm'].includes(k)))throw Error('Проверьте параметры орнамента');
+ if(!integer(input.bottomInnerMm,0,6000)||!integer(input.hingeTopInnerMm,1,6000)||!integer(input.clearGapMm,1,3000)||!integer(input.lowerFaceMm,1,100)||!integer(input.upperFaceMm,1,100))return blocked('patternSurfacesNeedReview');
+ const centreMm=(input.bottomInnerMm+input.hingeTopInnerMm)/2;
+ const fromMm=centreMm-input.clearGapMm/2,toMm=centreMm+input.clearGapMm/2;
+ const lower={bottomMm:fromMm-input.lowerFaceMm,topMm:fromMm},upper={bottomMm:toMm,topMm:toMm+input.upperFaceMm};
+ if(lower.bottomMm<=input.bottomInnerMm||upper.topMm>=input.hingeTopInnerMm)return blocked('patternClearanceNeedsReview');
+ return {version:1,status:'reviewOnly',article:input.article,side:input.side,ruleRevision:input.ruleRevision,centreMm,band:{fromMm,toMm,clearGapMm:input.clearGapMm,lower,upper},missing:['verifiedHingeSurfaces','articleMemberMapping','hardwareClearance','approvedDrawing'],...locks};
+}
