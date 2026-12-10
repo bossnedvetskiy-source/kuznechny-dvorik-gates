@@ -208,6 +208,34 @@ for(const entry of ART_GATE_CATALOG){
 }
 console.log('Forged frame matrix: '+frameChecks+' scenarios across '+ART_GATE_CATALOG.length+' articles; category/options/source invariants, not approved fabrication prices.');
 
+
+ // Exercise the same field across draft recovery, order drawing and proposal.
+ {
+ const {normalizePatternPosition,artGatePricingBasis}=await import('../surveyor-app/v2-art-gates.js');
+ const {artGateDimensionModel}=await import('../surveyor-app/v2-art-dimensions.js');
+ for(const article of ['Арт.6','Арт.18'])for(const product of ['finished','set','gate','wicket']){
+  const base={article,dimensions:{...ART_GATE_STANDARD},options:{posts:false,installation:false},...(product==='finished'?{}:{fill:'open',forgedFrame:{version:1,product,paint:false,hardware:{}}})};
+  const old=basketLine('artGates',base).draft;
+  assert.deepEqual(basketLine('artGates',{...base,patternPosition:'standard'}).draft,old);
+  const line=basketLine('artGates',{...base,patternPosition:'center-v1'});
+  assert.equal(line.draft.patternPosition,'center-v1');assert.ok(line.summary.includes('узор по центру'));
+  assert.equal(artGatePricingBasis(line.draft),null);
+  const item={id:'center-pattern',kind:'artGates',draft:line.draft};
+  assert.deepEqual(recoveryDraft('artGates',line.draft),line.draft);
+  assert.deepEqual(readBasket([item]),[item]);
+  const m=artGateDimensionModel(line.draft);
+  assert.equal(m.patternPosition,'center-v1');assert.equal(m.canReleaseProduction,false);
+  assert.equal(m.envelopes.length,product==='gate'||product==='wicket'?1:2);
+  const proposal=prepareProposal([item]);assert.ok(new Map(proposal.lines[0].details).has('Расположение узора'));assert.equal(proposal.canIssue,false);
+  const order={id:'center-pattern-order',version:1,configurationRevision:1,contractStatus:'draft',productionStatus:'blocked',canIssueContract:false,canReleaseProduction:false,source:{items:[item]}};
+  const requirement=orderDrawingRequirements(order,owner).rows[0];assert.equal(requirement.patternPosition,'center-v1');assert.equal(requirement.canReleaseProduction,false);
+  assert.equal(requirement.materials.canPurchase,false);
+ }
+ for(const article of ART_GATE_CATALOG.map(x=>x.article).filter(a=>!['Арт.6','Арт.18'].includes(a)))assert.throws(()=>normalizePatternPosition(article,'center-v1'));
+ for(const value of [null,true,'center','bogus',{}])assert.throws(()=>normalizePatternPosition('Арт.6',value));
+ console.log('Centered ornament configuration: recovery, basket, drawing, proposal, legacy identity and release locks');
+ }
+
 const correctedRegressions = [
   ['9-3','Ворота 3,8; калитка 0,9',3.8,1.8,0.9,1.8,109400],
 ];

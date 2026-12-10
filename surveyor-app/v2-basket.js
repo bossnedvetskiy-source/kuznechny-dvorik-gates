@@ -41,7 +41,8 @@ export function basketLine(kind,input){
    summary=f?[draft.article,FORGED_PRODUCT_LABELS[f.product],...(f.product!=='wicket'?[dims(draft.dimensions.gateWidthMm,draft.dimensions.gateHeightMm)]:[]),...(f.product!=='gate'?['калитка '+dims(draft.dimensions.wicketWidthMm,draft.dimensions.wicketHeightMm)]:[]),f.paint?'С покраской':'Без покраски',draft.fill==='sheet'?'Профнастил':'Без заполнения'].join(' · '):draft.article+' · '+dims(draft.dimensions.gateWidthMm,draft.dimensions.gateHeightMm)+' · калитка '+dims(draft.dimensions.wicketWidthMm,draft.dimensions.wicketHeightMm);
    if(draft.paintSpec)summary+=' · '+artGatePaintLabel(draft.paintSpec);
    if(draft.hardwareSpec==='standard')summary+=' · стандартная фурнитура';
-   if(f)warning='Каркас: цена и производственная спецификация не подтверждены';break;
+   if(f)warning='Каркас: цена и производственная спецификация не подтверждены';
+   if(draft.patternPosition==='center-v1'){summary+=' · узор по центру';warning=[warning,'Индивидуальный чертёж и цена требуют проверки'].filter(Boolean).join(' · ')}break;
   }
   case 'artFences':q=artFencePlan(draft);summary=Number(draft.count)+' секц. · '+dims(draft.sectionWidthMm,draft.heightMm)+(draft.article?' · '+draft.article:'');if(!draft.article.trim())warning='Уточнить модель секции';break;
   case 'pickets':q=picketSitePlan(draft.sides,draft.corners);summary=Object.keys(draft.sides).length+' сторон · '+measuredMetres(Object.values(draft.sides).reduce((n,s)=>n+Number(s.lengthMm),0))+' м';if(q.summary&&!q.summary.approved)warning='Подтвердить раскладку без подрезки';break;

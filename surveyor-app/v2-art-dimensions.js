@@ -1,6 +1,6 @@
 import {measuredMetres,measuredSize} from './v2-dimension-units.js';
 
-import {artGateRequest,ART_GATE_CATALOG,normalizeForgedFrame} from './v2-art-gates.js';
+import {artGateRequest,ART_GATE_CATALOG,normalizeForgedFrame,normalizePatternPosition} from './v2-art-gates.js';
 import {artFencePlan} from './v2-art-fences.js';
 
 // Coordinates in mm. These are nominal envelopes, not manufacturing outlines.
@@ -8,7 +8,8 @@ export function artGateDimensionModel(draft={}){
  const q=artGateRequest(draft.article,draft.dimensions,draft.options);
  const entry=ART_GATE_CATALOG.find(x=>x.article===q.article);
  const product=draft.forgedFrame===undefined?'set':normalizeForgedFrame(draft.forgedFrame).product;
- return {version:1,unit:'mm',status:'preliminary',kind:'artGates',article:q.article,imageName:entry.images[0],canReleaseProduction:false,installationVerified:false,ornamentVerified:false,
+ const patternPosition=normalizePatternPosition(q.article,draft.patternPosition);
+ return {version:1,unit:'mm',status:'preliminary',kind:'artGates',article:q.article,imageName:entry.images[0],canReleaseProduction:false,installationVerified:false,ornamentVerified:false,...(patternPosition?{patternPosition}:{}),
   envelopes:[{kind:'gate',widthMm:q.gateWidthMm,heightMm:q.gateHeightMm},{kind:'wicket',widthMm:q.wicketWidthMm,heightMm:q.wicketHeightMm}].filter(e=>product==='set'||e.kind===product)};
 }
 export function artFenceDimensionModel(draft={}){
@@ -56,6 +57,7 @@ export function mountArtDimensionSheet(root,kind,draft,{live=false}={}){
    img.onerror=()=>{img.onerror=null;img.hidden=true;caption.textContent='Фото образца отсутствует в локальном кеше. Размеры доступны.'};
    img.src='../catalog/'+m.imageName;
    }
+   if(m.patternPosition==='center-v1')row(root,'pattern-position','Расположение узора','По центру внутренней высоты у петель · на каждом полотне. Точные координаты требуют проверки.');
    for(const e of m.envelopes)drawEnvelope(root,e.kind==='gate'?'Ворота':'Калитка',e.widthMm,e.heightMm);
   }else{
    drawEnvelope(root,'Секция',m.sectionWidthMm,m.heightMm);

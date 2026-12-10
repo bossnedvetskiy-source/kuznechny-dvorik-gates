@@ -22,6 +22,7 @@ const fillNames={none:'Без заполнения',sheet:'Профнастил'
 const fill=v=>fillNames[v]||v;
 function finishedArticleDetails(d){
  const rows=[['Артикул',d.article],['Ворота',size(d.dimensions.gateWidthMm,d.dimensions.gateHeightMm)],['Калитка',size(d.dimensions.wicketWidthMm,d.dimensions.wicketHeightMm)]];
+ if(d.patternPosition==='center-v1')rows.push(['Расположение узора','По центру внутренней высоты у петель']);
  rows.push(['Заполнение',({sheet:'Профнастил',open:'Без заполнения',other:'Другое заполнение'})[d.fill]||'Уточнить']);
  if(d.fill==='sheet'){
   const s=d.sheetSpec||{};
@@ -36,7 +37,7 @@ function finishedArticleDetails(d){
 }
 function specs(kind,d){
  switch(kind){
- case 'artGates':if(d.forgedFrame){const f=d.forgedFrame;return [['Артикул',d.article],['Изделие',FORGED_PRODUCT_LABELS[f.product]],...(f.product!=='wicket'?[['Ворота',size(d.dimensions.gateWidthMm,d.dimensions.gateHeightMm)]]:[]),...(f.product!=='gate'?[['Калитка',size(d.dimensions.wicketWidthMm,d.dimensions.wicketHeightMm)]]:[]),['Покраска',yn(f.paint)],['Заполнение',d.fill==='sheet'?'Профнастил':'Без заполнения'],...Object.entries(f.hardware).map(([k,v])=>[FORGED_HARDWARE_LABELS[k],FORGED_MODE_LABELS[v]]),['Новые усиленные столбы',yn(d.options.posts)],['Монтаж',yn(d.options.installation)]]}return finishedArticleDetails(d);
+ case 'artGates':if(d.forgedFrame){const f=d.forgedFrame;return [['Артикул',d.article],['Изделие',FORGED_PRODUCT_LABELS[f.product]],...(f.product!=='wicket'?[['Ворота',size(d.dimensions.gateWidthMm,d.dimensions.gateHeightMm)]]:[]),...(f.product!=='gate'?[['Калитка',size(d.dimensions.wicketWidthMm,d.dimensions.wicketHeightMm)]]:[]),...(d.patternPosition==='center-v1'?[['Расположение узора','По центру внутренней высоты у петель']]:[]),['Покраска',yn(f.paint)],['Заполнение',d.fill==='sheet'?'Профнастил':'Без заполнения'],...Object.entries(f.hardware).map(([k,v])=>[FORGED_HARDWARE_LABELS[k],FORGED_MODE_LABELS[v]]),['Новые усиленные столбы',yn(d.options.posts)],['Монтаж',yn(d.options.installation)]]}return finishedArticleDetails(d);
  case 'artFences':return [['Модель',d.article||'Не выбрана'],['Секции',d.count+' × '+size(d.sectionWidthMm,d.heightMm)],['Заполнение',d.fill==='sheet'?'Профнастил':'Открытая ковка'],['Опоры',({existing:'Готовые',new:'Новые',mixed:'Смешанные'})[d.supportMode]],...(d.supportMode!=='existing'?[['Сечение новых опор',d.postSizeMm+' × '+d.postSizeMm+' мм']]:[]),...(d.supportMode==='mixed'?[['Новые опоры (ввод)',String(d.manualNewPosts)]]:[]),['Покраска',yn(d.paint)],['Монтаж',yn(d.install)]];
  case 'frames':{
   const built=d.wicketType==='builtIn';

@@ -181,7 +181,7 @@ export function orderDrawingRequirements(order,actor){
   const material=byId.get(id);
   if(!material||material.kind!==kind)throw Error('Ведомость не соответствует позиции заказа');
   const materials={configurationRevision:order.configurationRevision,itemId:id,status:'preliminary',rows:material.rows,missing:material.missing,sheets:sheets.rows.filter(r=>r.itemId===id),complete:false,canPurchase:false};
-  return {itemId:id,category,article,variant,summary,source,status,drawingId:null,drawingRevision:null,work,materials,canReleaseProduction:false};
+  return {itemId:id,category,article,variant,summary,source,status,...(kind==='artGates'&&d.patternPosition==='center-v1'?{patternPosition:d.patternPosition}:{}),drawingId:null,drawingRevision:null,work,materials,canReleaseProduction:false};
  });
  return {version:1,orderId:order.id,configurationRevision:order.configurationRevision,rows,canReleaseProduction:false};
 }

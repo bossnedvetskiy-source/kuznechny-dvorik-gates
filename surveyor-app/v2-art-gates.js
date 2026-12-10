@@ -407,9 +407,18 @@ export function normalizeArtGateHardware(value){
 }
 // Versioned Art.6 pilot. Only the complete matching standard kit shares
 // the existing dimension-only Excel price; no alternate formula is introduced.
+export function supportsPatternPosition(article){return ['Арт.6','Арт.18'].includes(article)}
+export function normalizePatternPosition(article,value){
+ if(value===undefined||value==='standard')return undefined;
+ if(value==='center-v1'&&supportsPatternPosition(article))return value;
+ throw Error('Расположение узора не подходит артикулу');
+}
+
 export function artGatePricingBasis(draft){
  const markers=['forgedFrame','fill','sheetSpec','paintSpec','hardwareSpec'];
  if(!draft||typeof draft!=='object'||Array.isArray(draft))return null;
+ // An unreviewed alternate geometry must not be quoted as the standard drawing.
+ if(draft.patternPosition!==undefined&&draft.patternPosition!=='standard')return null;
  if(!markers.some(k=>Object.hasOwn(draft,k)))return undefined;
  if(draft.article!=='Арт.6'||Object.hasOwn(draft,'forgedFrame')||draft.fill!=='sheet'||draft.hardwareSpec!=='standard')return null;
  const s=draft.sheetSpec,p=draft.paintSpec,object=v=>v&&typeof v==='object'&&!Array.isArray(v);
@@ -459,6 +468,8 @@ export function mountArtGateCatalog(root,{onBack,onLegacy,draft,onDraft,onQuote,
  const showGate=()=>!forged||frame.product!=='wicket',showWicket=()=>!forged||frame.product!=='gate';
  let selected=ART_GATE_CATALOG.find(x=>x.article===draft?.article)||null;
  let dimensions={...ART_GATE_STANDARD,...draft?.dimensions};
+ let patternPosition=selected?normalizePatternPosition(selected.article,draft?.patternPosition):undefined;
+ const currentPattern=()=>patternPosition?{patternPosition}:{};
  const fillState={fill:forged?(draft?.fill==='sheet'?'sheet':'open'):['sheet','open','other'].includes(draft?.fill)?draft.fill:'unknown',sheetSpec:draft?.sheetSpec};
  let paintSpec=forged?null:normalizeArtGatePaint(draft?.paintSpec);
  let hardwareSpec=forged?null:normalizeArtGateHardware(draft?.hardwareSpec);
@@ -488,7 +499,7 @@ export function mountArtGateCatalog(root,{onBack,onLegacy,draft,onDraft,onQuote,
  }
  function pricingDraft(){
   const request=artGateRequest(selected.article,dimensions,options),{article,installation,posts,...size}=request;
-  const out={article,dimensions:size,options:{installation,posts},...currentFrame(),...(paintSpec?{paintSpec:{...paintSpec}}:{}),...(hardwareSpec?{hardwareSpec}:{}),...(fillState.fill==='unknown'?{}:{fill:fillState.fill})};
+  const out={article,dimensions:size,options:{installation,posts},...currentFrame(),...currentPattern(),...(paintSpec?{paintSpec:{...paintSpec}}:{}),...(hardwareSpec?{hardwareSpec}:{}),...(fillState.fill==='unknown'?{}:{fill:fillState.fill})};
   if(fillState.fill==='sheet'&&fillState.sheetSpec){const spec=normalizeSheetSpec(fillState.sheetSpec,'profileSheet');if(spec)out.sheetSpec=spec;}
   return out;
  }
@@ -498,12 +509,13 @@ export function mountArtGateCatalog(root,{onBack,onLegacy,draft,onDraft,onQuote,
   const price=detail.querySelector('[data-art-price]');
   try{const q=artGateSnapshot(selected.article,dimensions);price.textContent=forged?'Цена каркаса не рассчитана: требуется утверждённая спецификация и тарифы.':q.standard?'Справочная цена: '+money(q.referenceRub)+' · не подтверждена на текущую дату':'Нестандартный размер: нужна актуальная формула расчёта. Цена не подставляется.';}
   catch(e){price.textContent=e.message;}
+  if(patternPosition==='center-v1')price.textContent+=' · Узор по центру: индивидуальный чертёж и цена требуют проверки. Формула Excel не изменена.';
   const button=detail.querySelector('[data-art-calculate]');
   if(button)button.disabled=!quoteAllowed();
   detail.querySelector('[data-art-result]')?.replaceChildren();
   const live=detail.querySelector('[data-art-live-details]');
-  if(live?.open)renderDimensions(live.querySelector('[data-art-live-sheet]'),{article:selected.article,dimensions,options,...currentFrame()});
-  onDraft?.({article:selected.article,dimensions:{...dimensions},options:{...options},...currentFrame(),...(paintSpec?{paintSpec:{...paintSpec}}:{}),...(hardwareSpec?{hardwareSpec}:{}),...(fillState.fill==='unknown'?{}:{fill:fillState.fill}),...(fillState.fill==='sheet'&&fillState.sheetSpec?{sheetSpec:{...fillState.sheetSpec}}:{})});
+  if(live?.open)renderDimensions(live.querySelector('[data-art-live-sheet]'),{article:selected.article,dimensions,options,...currentFrame(),...currentPattern()});
+  onDraft?.({article:selected.article,dimensions:{...dimensions},options:{...options},...currentFrame(),...currentPattern(),...(paintSpec?{paintSpec:{...paintSpec}}:{}),...(hardwareSpec?{hardwareSpec}:{}),...(fillState.fill==='unknown'?{}:{fill:fillState.fill}),...(fillState.fill==='sheet'&&fillState.sheetSpec?{sheetSpec:{...fillState.sheetSpec}}:{})});
  }
  function renderSelection(){
   detail.hidden=!selected;if(!selected)return;
@@ -530,11 +542,20 @@ export function mountArtGateCatalog(root,{onBack,onLegacy,draft,onDraft,onQuote,
    const l=document.createElement('label'),s=document.createElement('span'),i=document.createElement('input');s.textContent=label.replace('мм','м');i.type='text';i.maxLength=18;i.inputMode='decimal';i.dataset.dimensionUnit='m';i.dataset.artField=key;i.value=formatMetres(dimensions[key]);l.append(s,i);grid.append(l);
   }
   detail.append(grid);
+  if(supportsPatternPosition(selected.article)){
+   const label=document.createElement('label'),caption=document.createElement('span'),select=document.createElement('select');
+   caption.textContent='Расположение узора';select.dataset.artPatternPosition='';
+   select.add(new Option('Стандартное','standard'));select.add(new Option('По центру','center-v1'));
+   select.value=patternPosition??'standard';label.append(caption,select);detail.append(label);
+   const note=document.createElement('small');note.dataset.artPatternNote='';
+   note.textContent='По внутренней высоте у петель, на воротах и калитке. Чертёж варианта требует проверки.';detail.append(note);
+   select.onchange=()=>{patternPosition=normalizePatternPosition(selected.article,select.value);renderPrice()};
+  }
   if(renderDimensions){
    const live=document.createElement('details');live.dataset.artLiveDetails='';
    const summary=document.createElement('summary');summary.textContent='Размерный чертёж';
    const sheet=document.createElement('div');sheet.dataset.artLiveSheet='';live.append(summary,sheet);detail.append(live);
-   live.addEventListener('toggle',()=>{if(live.open)renderDimensions(sheet,{article:selected.article,dimensions,options,...currentFrame()});else sheet.replaceChildren()});
+   live.addEventListener('toggle',()=>{if(live.open)renderDimensions(sheet,{article:selected.article,dimensions,options,...currentFrame(),...currentPattern()});else sheet.replaceChildren()});
   }
   const price=document.createElement('p');price.dataset.artPrice='';price.setAttribute('aria-live','polite');detail.append(price);
   if(forged){
@@ -608,7 +629,7 @@ export function mountArtGateCatalog(root,{onBack,onLegacy,draft,onDraft,onQuote,
   renderPrice();
  }
  root.querySelector('[data-art-search]').oninput=e=>{query=e.target.value;renderList()};
- list.onclick=e=>{const button=e.target.closest('[data-art-article]');if(!button)return;if(selected?.article!==button.dataset.artArticle){fillState.fill=forged?'open':'unknown';delete fillState.sheetSpec;paintSpec=null;hardwareSpec=null}selected=ART_GATE_CATALOG.find(x=>x.article===button.dataset.artArticle);renderSelection();renderList();detail.scrollIntoView({block:'nearest'});};
+ list.onclick=e=>{const button=e.target.closest('[data-art-article]');if(!button)return;if(selected?.article!==button.dataset.artArticle){fillState.fill=forged?'open':'unknown';delete fillState.sheetSpec;paintSpec=null;hardwareSpec=null;patternPosition=undefined}selected=ART_GATE_CATALOG.find(x=>x.article===button.dataset.artArticle);renderSelection();renderList();detail.scrollIntoView({block:'nearest'});};
  detail.oninput=e=>{const option=e.target.dataset.artOption;if(Object.hasOwn(options,option)){options[option]=e.target.checked;renderPrice();return}const key=e.target.dataset.artField;if(!Object.hasOwn(ART_GATE_STANDARD,key))return;dimensions[key]=parseMetres(e.target.value);renderPrice();};
  root.querySelector('[data-art-back]').onclick=()=>onBack?.();
  renderSelection();renderList();

@@ -440,7 +440,7 @@ function forgedFillScenario(p,draft,plan,book){
 export function projectFinishedArticleMaterials(transfer,draft){
  const blocked={version:1,article:draft?.article??null,status:'needsVerification',canQuote:false,canPurchase:false,canIssue:false,canReleaseProduction:false};
  const unavailable=reason=>({...blocked,reason,rows:[],sheets:[],cuts:null});
- if(!draft||draft.forgedFrame||draft.article!=='Арт.6'||draft.hardwareSpec!=='standard'||draft.fill!=='sheet'||draft.options?.posts!==false)return unavailable('unsupportedConfiguration');
+ if(!draft||draft.patternPosition!==undefined&&draft.patternPosition!=='standard'||draft.forgedFrame||draft.article!=='Арт.6'||draft.hardwareSpec!=='standard'||draft.fill!=='sheet'||draft.options?.posts!==false)return unavailable('unsupportedConfiguration');
  const x=draft.dimensions;
  if(x?.gateWidthMm!==3400||x.gateHeightMm!==1800||x.wicketWidthMm!==1000||x.wicketHeightMm!==1800)return unavailable('nonstandardOpening');
  const spec=normalizeSheetSpec(draft.sheetSpec,'profileSheet'),purchases=finishedGateSheetPurchases(draft);
