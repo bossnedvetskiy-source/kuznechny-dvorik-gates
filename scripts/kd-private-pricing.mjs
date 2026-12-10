@@ -458,7 +458,7 @@ export function projectFinishedArticleMaterials(transfer,draft){
  if(p.status!=='scenario'||p.geometryStatus!=='standardReference')return unavailable('unverifiedArticle');
  if(p.dimensions.leafMm!==1665||p.dimensions.wicketMm!==940||p.dimensions.heightMm!==1800)return unavailable('cardGeometryMismatch');
  const sheets=purchases.map(r=>({...r,material:'profileSheet',...spec,cutLengthMm:null,status:'preliminary',canPurchase:false}));
- const missing=['approvedDrawing','paintSurfaceAndConsumables','installationSpecification',...(single?['materialCatalogBinding']:[]),...(!spec.color?['sheetColor']:[]),...(!spec.thicknessMm?['sheetThickness']:[]),...(!spec.coating?['sheetCoating']:[])];
+ const missing=['approvedDrawing','paintSurfaceAndConsumables',...(draft.options?.installation===false?[]:draft.options?.installation===true?['installationSpecification']:['installationSelection']),...(single?['materialCatalogBinding']:[]),...(!spec.color?['sheetColor']:[]),...(!spec.thicknessMm?['sheetThickness']:[]),...(!spec.coating?['sheetCoating']:[])];
  return {...blocked,status:'preliminary',cardRevision:p.cardRevision,sheetPolicy:FINISHED_GATE_SHEET_POLICY,fillSupplyPolicy:'subcontractor-fasteners-included-v1',metalKerfMm:3,product:p.product,quantity:p.quantity,hardware:p.hardware,forgeMm:p.forgeMm,hardwareOperations:p.hardwareOperations,rows:p.rows,cuts:p.cuts,sheets,missing};
 }
 
@@ -580,6 +580,6 @@ export function calculateFinishedArticlePartialScenario(transfer,draft,book,sett
  const known=lines.filter(x=>x.costKop!==null);
  let knownDirectKop=known.length?0:null;
  for(const line of known){knownDirectKop+=line.costKop;if(!Number.isSafeInteger(knownDirectKop))throw Error('Сумма превышает допустимую точность')}
- const missing=[...new Set([...unresolved,...lines.filter(x=>x.costKop===null).map(x=>x.code),...(fillPlan===undefined?['sheetRateBinding']:[]),...baseMissing,...(baseMissing.length?['finishedWageBasis']:[]),...shopScenario.missing,...paintMissing,...(draft.options?.installation?['installationRate']:[])])];
+ const missing=[...new Set([...unresolved,...lines.filter(x=>x.costKop===null).map(x=>x.code),...(fillPlan===undefined?['sheetRateBinding']:[]),...baseMissing,...(baseMissing.length?['finishedWageBasis']:[]),...shopScenario.missing,...paintMissing,...(draft.options?.installation===true?['installationRate']:[])])];
  return {...identity,status:'partialScenario',tariffRevision:book.revision,wagePolicy:'finished-weld-85-separate-fixed-fill-v2',fillSupplyPolicy:p.fillSupplyPolicy,weldingBasisKop,weldPayKop,fillPayKop,fillServiceKop:fillPayKop,fillMaterialSourceRevision,paintScenario,shopScenario,lines,missing,knownDirectKop,directKop:null,materialKop:null,wagesKop:null,profitKop:null,...blocked};
 }

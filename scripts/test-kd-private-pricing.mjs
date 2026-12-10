@@ -704,6 +704,21 @@ console.log('Finished Art.6 material projection: shared core, distinct kerf, C10
  assert.equal(q.lines.length,p.rows.length+3);assert.equal(q.weldPayKop,null);assert.equal(q.fillPayKop,null);assert.equal(q.directKop,null);assert.equal(q.profitKop,null);
  assert(!q.lines.some(r=>r.code==='forged-weld-6-set'||r.code.startsWith('forged-install-')));
  assert(q.missing.includes('finishedWageBasis'));assert(q.missing.includes('sheetRateBinding'));assert(q.missing.includes('installationRate'));assert(!q.canQuote&&!q.canPost&&!q.canReleaseProduction);
+ assert(q.missing.includes('installationSpecification'));
+ for(const installation of [false,undefined,null,'false',0]){
+  const draft={...d,options:{posts:false,installation}};
+  const projection=projectFinishedArticleMaterials(one,draft);
+  const result=calculateFinishedArticlePartialScenario(one,draft,book);
+  assert.equal(projection.status,'preliminary');
+  assert.deepEqual(projection.rows,p.rows);assert.deepEqual(projection.sheets,p.sheets);
+  assert(!projection.missing.includes('installationSpecification'));
+  assert(!result.missing.includes('installationSpecification')&&!result.missing.includes('installationRate'));
+  assert.equal(result.missing.includes('installationSelection'),installation!==false);
+  assert.deepEqual(result.lines,q.lines);assert.equal(result.knownDirectKop,q.knownDirectKop);
+  assert(result.missing.includes('approvedDrawing')&&result.missing.includes('sheetRateBinding'));
+  assert.equal(result.directKop,null);assert.equal(result.profitKop,null);
+  for(const key of ['canPurchase','canPost','canQuote','canIssue','canReleaseProduction'])assert.equal(result[key],false);
+ }
  const empty=calculateFinishedArticlePartialScenario(one,d,{...book,entries:[]});assert.equal(empty.knownDirectKop,null);assert.equal(empty.directKop,null);
  const zero=calculateFinishedArticlePartialScenario(one,d,{...book,entries:book.entries.map(r=>({...r,rateKop:0}))});assert.equal(zero.knownDirectKop,0);assert.equal(zero.directKop,null);
  assert.throws(()=>calculateFinishedArticlePartialScenario(one,d,{...book,entries:book.entries.map((r,i)=>i===0?{...r,unit:'job'}:r)}));
