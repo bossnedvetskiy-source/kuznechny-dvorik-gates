@@ -750,9 +750,12 @@ kd_setting_set('gate_excel_prices',['version'=>2,'prices'=>$prices,'standardPric
    const items=readBasket([{id:'item-1',kind:'frames',draft:{paint:true}}]);
    const scope={orderId:'approved-order',configurationRevision:2,contractRevision:1,items,operations:[{itemId:'item-1',operation:'fabrication',eligibleRole:'welder',drawingRevision:'synthetic-drawing-2'},{itemId:'item-1',operation:'painting',eligibleRole:'painter',drawingRevision:'synthetic-drawing-2'}]};
    const {items:ignoredItems,operations:ignoredOps,...identity}=scope;
-   const actual={revenue:300000,costs:{materials:100000,processing:0,overhead:10000,delivery:0,other:0},sourceRevision:'synthetic-consumed-materials-v1'};
+   const actual={revenue:300000,costs:{processing:0,overhead:10000,delivery:0,other:0},sourceRevision:'synthetic-other-costs-v1'};
    const sourceRecord={id:'item-1',kind:'frames',configurationKey:economicsConfigurationKey(items[0]),actual};
-   const facts={...identity,records:[sourceRecord]};
+   const allocation={...identity,eventId:'synthetic-consume-1',itemId:'item-1',batchId:'synthetic-batch',materialId:'synthetic-tube',offset:0,quantity:4};
+   const batch={batchId:'synthetic-batch',materialId:'synthetic-tube',receivedQuantity:10,receivedCostKop:250000};
+   const materialConsumption={...identity,sourceRevision:'synthetic-consumed-materials-v1',completeItemIds:['item-1'],batches:[batch],allocations:[allocation,{...allocation,eventId:'synthetic-other-consume',orderId:'synthetic-order',offset:4,quantity:2}]};
+   const facts={...identity,records:[sourceRecord],materialConsumption};
    const joined=projectReleasedOrderEconomics(scope,response,facts,actor);
    const noFacts=projectReleasedOrderEconomics(scope,response,null,actor);
    const rejectsJoin=(s,r,f,a=actor)=>{try{projectReleasedOrderEconomics(s,r,f,a);return false}catch{return true}};
@@ -760,6 +763,10 @@ kd_setting_set('gate_excel_prices',['version'=>2,'prices'=>$prices,'standardPric
    const rated={...response,tasks:response.tasks.map(t=>t.orderId===scope.orderId&&t.operation==='painting'?{...t,accrual:{...t.accrual,amountKop:6600,tariffRevision:'synthetic-rate-3',status:'accrued'}}:t)};
    const completed=projectReleasedOrderEconomics(scope,rated,facts,actor);
    const incomplete=projectReleasedOrderEconomics(scope,{...rated,tasks:rated.tasks.filter(t=>t.orderId!==scope.orderId||t.operation!=='painting')},facts,actor);
+   const materialVariant=patch=>projectReleasedOrderEconomics(scope,rated,{...facts,materialConsumption:{...materialConsumption,...patch}},actor);
+   const materialChecks=[materialVariant({completeItemIds:[]}),materialVariant({batches:[{...batch,receivedCostKop:null}]}),materialVariant({completeItemIds:[],allocations:[]}),materialVariant({allocations:[{...allocation,quantity:3}]})];
+   const materialRejects=[{allocations:[allocation,allocation]},{allocations:[allocation,{...allocation,eventId:'overlap',orderId:'another-order',offset:2}]},{allocations:[{...allocation,quantity:11}]},{configurationRevision:1},{allocations:[{...allocation,itemId:'foreign'}]}].map(p=>rejectsJoin(scope,rated,{...facts,materialConsumption:{...materialConsumption,...p}}));
+   materialRejects.push(rejectsJoin(scope,rated,{...facts,records:[{...sourceRecord,actual:{...actual,costs:{...actual.costs,materials:250000}}}]}));
    const joinChecks=[rejectsJoin(scope,response,{...facts,orderId:'synthetic-order'}),rejectsJoin(scope,response,{...facts,configurationRevision:1}),rejectsJoin(scope,response,{...facts,contractRevision:2}),rejectsJoin(scope,response,{...facts,records:[{...sourceRecord,actual:{...actual,costs:{...actual.costs,wages:1}}}]}),rejectsJoin(scope,response,{...facts,records:[{...sourceRecord,configurationKey:'stale'}]}),rejectsJoin(scope,{...response,tasks:response.tasks.map(t=>t.id===pilot.id?{...t,itemId:'other-item'}:t)},facts),rejectsJoin(scope,response,facts,{id:'surveyor:71',role:'welder'}),rejectsJoin(scope,{...response,tasks:[...response.tasks,{...pilot,id:'ci-duplicate-operation'}]},facts)];
    const historical={...pilot,id:'synthetic-previous-approved',configurationRevision:1,active:false};
    const versions=productionOrderAccruals({...response,tasks:[...response.tasks,historical]},actor).filter(g=>g.orderId==='approved-order');
@@ -789,7 +796,7 @@ kd_setting_set('gate_excel_prices',['version'=>2,'prices'=>$prices,'standardPric
    apply('operationPayment',payment(w,13400,'ci-balance'));
    const final=trainingPayrollAccountMonth(account,owner,month,'2026-12-10');
    const settlement=trainingPayrollAccountSettlement(account,owner).summary;
-   return {groups,versions,monthly,own,boundary,afterAdvance,final,settlement,unknownDenied,overpayDenied,invalidDateRejected,postIntegrity,joined,noFacts,completed,incomplete,joinChecks,duplicate:rejects(duplicate,actor),staff:rejects(response,{id:'surveyor:71',role:'welder'})};
+   return {groups,versions,monthly,own,boundary,afterAdvance,final,settlement,unknownDenied,overpayDenied,invalidDateRejected,postIntegrity,joined,noFacts,completed,incomplete,joinChecks,materialChecks,materialRejects,duplicate:rejects(duplicate,actor),staff:rejects(response,{id:'surveyor:71',role:'welder'})};
   },ownerSnapshot);
   const pilot=projection.groups.find(g=>g.orderId==='approved-order');
   eq([pilot.knownAccruedKop,pilot.acceptedCount,pilot.unknownCount,pilot.unacceptedCount,pilot.acceptedAccruedKop,pilot.paidKop,pilot.actualCostKop,pilot.profitKop,pilot.canPostPayment],[23400,2,1,0,null,null,null,null,false],'pilot accounting source: no invented rate, payment or profit');
@@ -798,6 +805,8 @@ kd_setting_set('gate_excel_prices',['version'=>2,'prices'=>$prices,'standardPric
   eq([projection.noFacts.production[0].materialCostKop,projection.noFacts.calculation.actual.result],[null,null],'no purchase or consumption is invented');
   eq([projection.completed.calculation.actual.cost,projection.completed.calculation.actual.result,projection.completed.canPost,projection.completed.canReleaseProduction],[140000,160000,false,false],'synthetic complete source joins existing calculation without double cost');
   eq(projection.incomplete.calculation.actual.result,null,'missing task blocks profit');
+  eq(projection.materialChecks.map(x=>[x.consumption[0].knownCostKop,x.consumption[0].costKop,x.calculation.actual.result]),[[100000,null,null],[null,null,null],[null,null,null],[75000,75000,185000]],'partial, unknown price, unused lot, reduced net consumption');
+  check(projection.materialRejects.every(Boolean),'reject duplicate or overlapping consumption even across orders, overdraw, stale source, unknown item and manual duplicate cost');
   check(projection.joinChecks.every(Boolean),'reject foreign order, stale revision, duplicate operation, manual wages and employee access');
   const previous=projection.groups.find(g=>g.orderId==='synthetic-order');
   eq([previous.wages.knownKop,previous.installation.knownKop,previous.knownAccruedKop,previous.unknownCount],[12300,45600,57900,1],'contractor and wages kept separate');
@@ -862,8 +871,9 @@ kd_setting_set('gate_excel_prices',['version'=>2,'prices'=>$prices,'standardPric
    const t=tasks[0],items=readBasket([{id:t.itemId,kind:'frames',draft:{}}]);
    const scope={orderId:t.orderId,configurationRevision:t.configurationRevision,contractRevision:t.contractRevision,items,operations:[{itemId:t.itemId,operation:t.operation,eligibleRole:t.eligibleRole,drawingRevision:t.drawingRevision}]};
    const {items:unusedItems,operations:unusedOps,...identity}=scope;
-   const record={id:t.itemId,kind:'frames',configurationKey:economicsConfigurationKey(items[0]),actual:{revenue:50000,costs:{materials:10000,overhead:1000,delivery:0,other:0},sourceRevision:'synthetic-service-material-v1'}};
-   const facts={...identity,records:[record]},projection=projectReleasedOrderEconomics(scope,response,facts,actor);
+   const record={id:t.itemId,kind:'frames',configurationKey:economicsConfigurationKey(items[0]),actual:{revenue:50000,costs:{overhead:1000,delivery:0,other:0},sourceRevision:'synthetic-service-material-v1'}};
+   const materialConsumption={...identity,sourceRevision:'synthetic-service-material-v1',completeItemIds:[t.itemId],batches:[{batchId:'service-batch',materialId:'service-material',receivedQuantity:2,receivedCostKop:20000}],allocations:[{...identity,eventId:'service-use',batchId:'service-batch',materialId:'service-material',itemId:t.itemId,offset:0,quantity:1}]};
+   const facts={...identity,records:[record],materialConsumption},projection=projectReleasedOrderEconomics(scope,response,facts,actor);
    let duplicateDenied=false;try{projectReleasedOrderEconomics(scope,response,{...facts,records:[{...record,actual:{...record.actual,costs:{...record.actual.costs,processing:7200}}}]},actor)}catch{duplicateDenied=true}
    return {group:productionOrderAccruals(own,actor)[0],month:productionMonthlyAccruals(own,{id:t.assigneeId,role:'sheather'})[0].payees[0],projection,duplicateDenied};
   },await tasks(owner));

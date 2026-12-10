@@ -178,3 +178,58 @@ export function preliminarySheetProcurement(items,reviewedLayouts=[]){
  }
  return {version:1,status:'preliminary',canPurchase:false,rows:result};
 }
+
+// Read-only consumption from the authoritative received batches and their
+// confirmed allocations. This is not a stock ledger or a posting endpoint.
+// Quantities are integer base units (e.g. pieces or millimetres).
+// Include every allocation of the supplied batches, even for other orders;
+// otherwise the caller cannot certify the batch balance.
+export function orderMaterialConsumption(scope,source,actor){
+ if(actor?.role!=='owner'||typeof actor.id!=='string'||!actor.id)throw Error('Расход материалов недоступен');
+ const id=v=>typeof v==='string'&&/^[A-Za-z0-9:_-]{1,80}$/.test(v);
+ const pos=v=>Number.isSafeInteger(v)&&v>0;
+ const natural=v=>Number.isSafeInteger(v)&&v>=0;
+ const exact=(v,fields)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===fields.length&&fields.every(k=>Object.hasOwn(v,k));
+ const add=(a,b)=>{const n=a+b;if(!natural(n))throw Error('Сумма вне диапазона');return n};
+ const identity=['orderId','configurationRevision','contractRevision'];
+ const items=readBasket(scope?.items);
+ if(!id(scope?.orderId)||!pos(scope.configurationRevision)||!pos(scope.contractRevision)||!items.length||items.length!==scope.items.length)throw Error('Нет состава заказа');
+ const empty=()=>items.map(i=>({itemId:i.id,knownCostKop:null,costKop:null,complete:false,allocations:[]}));
+ if(source===null||source===undefined)return empty();
+ if(!exact(source,[...identity,'sourceRevision','completeItemIds','batches','allocations'])||identity.some(k=>source[k]!==scope[k])||!id(source.sourceRevision)||!Array.isArray(source.completeItemIds)||!Array.isArray(source.batches)||!Array.isArray(source.allocations))throw Error('Расход относится к другой версии заказа');
+ const itemIds=new Set(items.map(i=>i.id)),complete=new Set(source.completeItemIds);
+ if(complete.size!==source.completeItemIds.length||[...complete].some(i=>!itemIds.has(i)))throw Error('Проверьте закрытие материальных затрат');
+ const batches=new Map(),eventIds=new Set();
+ for(const b of source.batches){
+  if(!exact(b,['batchId','materialId','receivedQuantity','receivedCostKop'])||!id(b.batchId)||!id(b.materialId)||batches.has(b.batchId)||!pos(b.receivedQuantity)||!(b.receivedCostKop===null||natural(b.receivedCostKop)))throw Error('Проверьте принятую партию и её стоимость');
+  batches.set(b.batchId,{...b,allocated:0});
+ }
+ const rows=new Map(items.map(i=>[i.id,{itemId:i.id,knownCostKop:null,costKop:null,complete:false,allocations:[]}]));
+ // One immutable allocation per consumed portion; returns must already have
+ // been reconciled by the authoritative stock source. Integer offsets make
+ // proportional kopeck rounding conserve the exact total for the whole lot.
+ for(const e of source.allocations){
+  if(!exact(e,['eventId','batchId','materialId','orderId','configurationRevision','contractRevision','itemId','offset','quantity'])||!id(e.eventId)||eventIds.has(e.eventId)||!id(e.orderId)||!pos(e.configurationRevision)||!pos(e.contractRevision)||!id(e.itemId)||!natural(e.offset)||!pos(e.quantity))throw Error('Повтор или неверный расход');
+  eventIds.add(e.eventId);
+  const b=batches.get(e.batchId);
+  if(!b||b.materialId!==e.materialId||add(e.offset,e.quantity)>b.receivedQuantity)throw Error('Расход превышает принятую партию');
+  (b.ranges??=[]).push([e.offset,e.offset+e.quantity]);
+  if(!identity.every(k=>e[k]===scope[k]))continue;
+  const row=rows.get(e.itemId);
+  if(!row)throw Error('Расход не соответствует позиции заказа');
+  const cumulative=n=>Number(BigInt(n)*BigInt(b.receivedCostKop)/BigInt(b.receivedQuantity));
+  const costKop=b.receivedCostKop===null?null:cumulative(e.offset+e.quantity)-cumulative(e.offset);
+  row.allocations.push({eventId:e.eventId,batchId:e.batchId,materialId:e.materialId,quantity:e.quantity,costKop});
+  if(costKop!==null)row.knownCostKop=add(row.knownCostKop??0,costKop);
+ }
+ for(const b of batches.values()){
+  const ranges=(b.ranges??[]).sort((a,b)=>a[0]-b[0]);
+  if(ranges.some((r,i)=>i>0&&r[0]<ranges[i-1][1]))throw Error('Одна часть партии учтена повторно');
+ }
+ return [...rows.values()].map(row=>{
+  // A verified closure is necessary even when there were no materials.
+  // An absent source or unknown purchase cost never means zero.
+  const closed=complete.has(row.itemId)&&row.allocations.every(e=>e.costKop!==null);
+  return {...row,complete:closed,costKop:closed?(row.knownCostKop??0):null};
+ });
+}

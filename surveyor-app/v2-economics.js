@@ -1,7 +1,7 @@
 
 import {readBasket} from './v2-basket.js';
 import {productionOrderAccruals} from './v2-production-sync.js';
-import {basketMaterialQuantities} from './v2-material-quantities.js';
+import {basketMaterialQuantities,orderMaterialConsumption} from './v2-material-quantities.js';
 import {trainingSheetLifecycle} from './v2-stock-training.js';
 import {restoreTrainingSettlement} from './v2-finance-training.js';
 import {restoreTrainingRoute,trainingRouteAccrualSnapshots} from './v2-production-training.js';
@@ -109,10 +109,14 @@ export function projectReleasedOrderEconomics(scope,response,financialSource,act
  calculateBasketEconomics(items,records);
  const existing=new Map(records.map(row=>[row.id,row]));
  const material=basketMaterialQuantities(items);
+ const consumption=orderMaterialConsumption(scope,financialSource?.materialConsumption,actor);
+ const consumedById=new Map(consumption.map(row=>[row.itemId,row]));
  const progress=[],merged=items.map(item=>{
   const row=existing.get(item.id);
   const old=normalizePeriod(row?.actual);
   if(old.costs.wages!==null||old.costs.installation!==null)throw Error('Начисления берутся из принятых заданий, не из повторного ввода');
+  if(old.costs.materials!==null)throw Error('Материалы берутся из подтверждённого расхода, не из суммы закупки или повторного ввода');
+  const consumed=consumedById.get(item.id);
   const required=[...expected.values()].filter(op=>op.itemId===item.id),tasks=required.map(op=>actualOps.get(opKey(op))??null);
   const complete=tasks.every(t=>t?.active&&t.status==='accepted'&&t.accrual?.amountKop!==null);
   // Subcontracted sheathing is a service including fasteners, not payroll.
@@ -124,13 +128,13 @@ export function projectReleasedOrderEconomics(scope,response,financialSource,act
   const knownInstallation=sum(known.filter(t=>t.operation==='installation').map(t=>t.accrual.amountKop));
   const knownSheathing=sum(known.filter(t=>t.operation==='sheathing').map(t=>t.accrual.amountKop));
   const allFor=ops=>required.filter(op=>ops.includes(op.operation)).every(op=>{const t=actualOps.get(opKey(op));return t?.active&&t.status==='accepted'&&t.accrual?.amountKop!==null});
-  const costs={...old.costs,wages:allFor(['fabrication','painting'])?knownWages:null,installation:allFor(['installation'])?knownInstallation:null};
+  const costs={...old.costs,materials:consumed.costKop,wages:allFor(['fabrication','painting'])?knownWages:null,installation:allFor(['installation'])?knownInstallation:null};
   if(hasSheathing)costs.processing=allFor(['sheathing'])?knownSheathing:null;
-  progress.push({itemId:item.id,requiredCount:required.length,acceptedCount:tasks.filter(t=>t?.status==='accepted').length,knownWagesKop:knownWages,knownInstallationKop:knownInstallation,knownProcessingKop:knownSheathing,complete,materialCostKop:old.costs.materials});
+  progress.push({itemId:item.id,requiredCount:required.length,acceptedCount:tasks.filter(t=>t?.status==='accepted').length,knownWagesKop:knownWages,knownInstallationKop:knownInstallation,knownProcessingKop:knownSheathing,complete,materialCostKop:consumed.costKop});
   return {id:item.id,kind:item.kind,configurationKey:economicsConfigurationKey(item),...(row?.planned?{planned:row.planned}:{}),actual:{revenue:old.revenue,costs,sourceRevision:old.sourceRevision??'production-projection-v1'}};
  });
  const calculation=calculateBasketEconomics(items,merged);
- return {...identity,status:'readOnlyProjection',production:progress,materials:material.lines,calculation,canPost:false,canReleaseProduction:false};
+ return {...identity,status:'readOnlyProjection',production:progress,materials:material.lines,consumption,calculation,canPost:false,canReleaseProduction:false};
 }
 
 // Only calculated public prices belong to public estimate responses; never
