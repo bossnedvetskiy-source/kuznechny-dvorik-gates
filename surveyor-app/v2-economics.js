@@ -115,17 +115,18 @@ export function projectReleasedOrderEconomics(scope,response,financialSource,act
   if(old.costs.wages!==null||old.costs.installation!==null)throw Error('Начисления берутся из принятых заданий, не из повторного ввода');
   const required=[...expected.values()].filter(op=>op.itemId===item.id),tasks=required.map(op=>actualOps.get(opKey(op))??null);
   const complete=tasks.every(t=>t?.active&&t.status==='accepted'&&t.accrual?.amountKop!==null);
-  // Current server does not yet distinguish subcontracted sheathing from wages.
-  // Never silently classify it or double-count it in processing.
-  const unclassified=required.some(op=>op.operation==='sheathing');
+  // Subcontracted sheathing is a service including fasteners, not payroll.
+  // Do not accept a second manual amount for the same cost group.
+  const hasSheathing=required.some(op=>op.operation==='sheathing');
+  if(hasSheathing&&old.costs.processing!==null)throw Error('Стоимость зашивки берётся из принятой работы, не из повторного ввода');
   const known=tasks.filter(t=>t?.status==='accepted'&&t.accrual?.amountKop!==null);
   const knownWages=sum(known.filter(t=>!['installation','sheathing'].includes(t.operation)).map(t=>t.accrual.amountKop));
   const knownInstallation=sum(known.filter(t=>t.operation==='installation').map(t=>t.accrual.amountKop));
   const knownSheathing=sum(known.filter(t=>t.operation==='sheathing').map(t=>t.accrual.amountKop));
   const allFor=ops=>required.filter(op=>ops.includes(op.operation)).every(op=>{const t=actualOps.get(opKey(op));return t?.active&&t.status==='accepted'&&t.accrual?.amountKop!==null});
-  const costs={...old.costs,wages:!unclassified&&allFor(['fabrication','painting'])?knownWages:null,installation:allFor(['installation'])?knownInstallation:null};
-  if(unclassified)costs.processing=null;
-  progress.push({itemId:item.id,requiredCount:required.length,acceptedCount:tasks.filter(t=>t?.status==='accepted').length,knownWagesKop:knownWages,knownInstallationKop:knownInstallation,knownUnclassifiedKop:knownSheathing,complete:complete&&!unclassified,materialCostKop:old.costs.materials});
+  const costs={...old.costs,wages:allFor(['fabrication','painting'])?knownWages:null,installation:allFor(['installation'])?knownInstallation:null};
+  if(hasSheathing)costs.processing=allFor(['sheathing'])?knownSheathing:null;
+  progress.push({itemId:item.id,requiredCount:required.length,acceptedCount:tasks.filter(t=>t?.status==='accepted').length,knownWagesKop:knownWages,knownInstallationKop:knownInstallation,knownProcessingKop:knownSheathing,complete,materialCostKop:old.costs.materials});
   return {id:item.id,kind:item.kind,configurationKey:economicsConfigurationKey(item),...(row?.planned?{planned:row.planned}:{}),actual:{revenue:old.revenue,costs,sourceRevision:old.sourceRevision??'production-projection-v1'}};
  });
  const calculation=calculateBasketEconomics(items,merged);

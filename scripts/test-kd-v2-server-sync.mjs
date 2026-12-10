@@ -88,7 +88,7 @@ $insert->execute(['task-old','synthetic-old','fabrication','welder','Superseded 
 $basis=$db->prepare("INSERT INTO kd_v2_release_basis (order_id,configuration_revision,contract_revision,order_number,signed_contract_ref,approved_by,approved_at,operations_json) VALUES (?,2,1,'SYN-002','synthetic-contract','synthetic-approver',UTC_TIMESTAMP(6),?)");
 $op=['itemId'=>'item-1','operation'=>'fabrication','eligibleRole'=>'welder','title'=>'Synthetic frame','drawingRevision'=>'synthetic-drawing-2','dependsOn'=>null,'tariffRevision'=>'synthetic-rate-2','amountKop'=>23400];
 $paint=['itemId'=>'item-1','operation'=>'painting','eligibleRole'=>'painter','title'=>'Synthetic finish','drawingRevision'=>'synthetic-drawing-2','dependsOn'=>'fabrication','tariffRevision'=>null,'amountKop'=>null];
-foreach(['approved-order'=>[$op,$paint],'bad-drawing'=>[array_replace($op,['drawingRevision'=>null])],'bad-order'=>[$paint,$op],'duplicate-operation'=>[$op,$op],'synthetic-old'=>[$op]] as $id=>$ops)$basis->execute([$id,json_encode($ops,JSON_THROW_ON_ERROR)]);
+foreach(['approved-order'=>[$op,$paint],'approved-sheathing'=>[array_replace($op,['operation'=>'sheathing','eligibleRole'=>'sheather','title'=>'Synthetic sheathing service','tariffRevision'=>'synthetic-service-v1','amountKop'=>7200])],'bad-drawing'=>[array_replace($op,['drawingRevision'=>null])],'bad-order'=>[$paint,$op],'duplicate-operation'=>[$op,$op],'synthetic-old'=>[$op]] as $id=>$ops)$basis->execute([$id,json_encode($ops,JSON_THROW_ON_ERROR)]);
 `;
  execFileSync('php',['-r',seed,dist,resolve('timeweb/migrations/kd-v2-production.sql')],{env,stdio:['ignore','pipe','pipe'],timeout:30000});
  // CI only: same-origin routing to the existing PHP API. Never part of a build.
@@ -841,6 +841,35 @@ kd_setting_set('gate_excel_prices',['version'=>2,'prices'=>$prices,'standardPric
  noDisclosure(await request('surveyor/production-tasks-v2',workerToken,undefined,401),'deactivation revokes worker session');
  noDisclosure(await request('surveyor/production-tasks-v2',scopedWorker,undefined,401),'deactivation revokes scoped worker session');
  check(!(await request('surveyor/production-assignees-v2',owner,undefined)).assignees.some(r=>r.id===workerId),'disabled staff absent from assignment directory');
+ // Existing disposable server: contractor sheathing is accepted once, not payroll.
+ const serviceRelease=await release(owner,'approved-sheathing');
+ const serviceIdTask=serviceRelease.taskIds[0],sheatherId=(await request('surveyor/me',sheatherToken)).user.id;
+ await action(owner,serviceIdTask,0,'assign','sheet-service-assign',{assigneeId:sheatherId,dueDate:null});
+ await action(sheatherToken,serviceIdTask,1,'start','sheet-service-start');
+ const serviceDone=await action(sheatherToken,serviceIdTask,2,'complete','sheet-service-complete');
+ eq(serviceDone.task.accrual,null,'no contractor accrual before acceptance');
+ const serviceAccepted=await action(owner,serviceIdTask,3,'accept','sheet-service-accept');
+ eq(serviceAccepted.task.accrual,{costGroup:'processing',amountKop:7200,tariffRevision:'synthetic-service-v1',status:'accrued'},'accepted contractor sheathing is processing');
+ eq((await action(owner,serviceIdTask,3,'accept','sheet-service-accept')).replayed,true,'idempotent service acceptance');
+ eq((await tasks(sheatherToken)).tasks.map(t=>t.id),[serviceIdTask],'contractor sees only own task');
+ const serviceBrowser=await chromium.launch();
+ try{const p=await serviceBrowser.newPage();await p.goto(origin+'/surveyor-app/__kd-ci-production-workspace.html');
+  const serviceProjection=await p.evaluate(async response=>{
+   const {productionOrderAccruals,productionMonthlyAccruals}=await import('/surveyor-app/v2-production-sync.js');
+   const {projectReleasedOrderEconomics,economicsConfigurationKey}=await import('/surveyor-app/v2-economics.js');
+   const {readBasket}=await import('/surveyor-app/v2-basket.js');
+   const actor={id:'admin:1',role:'owner'},tasks=response.tasks.filter(t=>t.orderId==='approved-sheathing'),own={...response,tasks};
+   const t=tasks[0],items=readBasket([{id:t.itemId,kind:'frames',draft:{}}]);
+   const scope={orderId:t.orderId,configurationRevision:t.configurationRevision,contractRevision:t.contractRevision,items,operations:[{itemId:t.itemId,operation:t.operation,eligibleRole:t.eligibleRole,drawingRevision:t.drawingRevision}]};
+   const {items:unusedItems,operations:unusedOps,...identity}=scope;
+   const record={id:t.itemId,kind:'frames',configurationKey:economicsConfigurationKey(items[0]),actual:{revenue:50000,costs:{materials:10000,overhead:1000,delivery:0,other:0},sourceRevision:'synthetic-service-material-v1'}};
+   const facts={...identity,records:[record]},projection=projectReleasedOrderEconomics(scope,response,facts,actor);
+   let duplicateDenied=false;try{projectReleasedOrderEconomics(scope,response,{...facts,records:[{...record,actual:{...record.actual,costs:{...record.actual.costs,processing:7200}}}]},actor)}catch{duplicateDenied=true}
+   return {group:productionOrderAccruals(own,actor)[0],month:productionMonthlyAccruals(own,{id:t.assigneeId,role:'sheather'})[0].payees[0],projection,duplicateDenied};
+  },await tasks(owner));
+  eq([serviceProjection.group.wages.knownKop,serviceProjection.group.processing.knownKop,serviceProjection.month.advanceDate,serviceProjection.month.finalDate],[0,7200,null,null],'service is not payroll and has no wage dates');
+  eq([serviceProjection.projection.calculation.actual.cost,serviceProjection.projection.calculation.actual.result,serviceProjection.duplicateDenied],[18200,31800,true],'service counted once in same order economics');
+ }finally{await serviceBrowser.close()}
  // A real logical backup/restore rehearsal on the existing disposable CI
  // MySQL service, never on a remote database or the original schema.
  const expectedTasks=(await tasks(owner)).tasks;

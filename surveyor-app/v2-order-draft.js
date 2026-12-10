@@ -177,7 +177,7 @@ export function orderDrawingRequirements(order,actor){
   const work=draftWorkScope(kind,d);
   // Structured identity avoids concatenation collisions and binds the prospective
   // task to exactly one order configuration. Not an issued task or payroll key.
-  for(const op of work.operations){op.operationRef={orderId:order.id,configurationRevision:order.configurationRevision,itemId:id,operation:op.operation};op.costGroup=op.operation==='installation'?'installation':'wages';}
+  for(const op of work.operations){op.operationRef={orderId:order.id,configurationRevision:order.configurationRevision,itemId:id,operation:op.operation};op.costGroup=op.operation==='installation'?'installation':op.operation==='sheathing'?'processing':'wages';}
   const material=byId.get(id);
   if(!material||material.kind!==kind)throw Error('Ведомость не соответствует позиции заказа');
   const materials={configurationRevision:order.configurationRevision,itemId:id,status:'preliminary',rows:material.rows,missing:material.missing,sheets:sheets.rows.filter(r=>r.itemId===id),complete:false,canPurchase:false};

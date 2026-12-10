@@ -4,6 +4,7 @@
 import {financeBusinessDate,payrollScheduleDates} from './v2-business-date.js';
 const roles=['owner','welder','master','painter','sheather','contractor'];
 const ops={fabrication:['welder','master'],painting:['painter'],sheathing:['sheather'],installation:['contractor']};
+const operationCostGroup=op=>op==='installation'?'installation':op==='sheathing'?'processing':'wages';
 const states=['waiting','assigned','working','completed','accepted','blocked'];
 const actions={assign:['waiting','assigned'],start:['assigned'],complete:['working'],accept:['completed'],return:['completed'],block:['working'],resume:['blocked']};
 const next={assign:'assigned',start:'working',complete:'completed',accept:'accepted',return:'assigned',block:'blocked',resume:'working'};
@@ -26,7 +27,7 @@ function cleanTask(raw,actor){
  if(actor.role!=='owner'&&(raw.assigneeId!==actor.id||raw.eligibleRole!==actor.role))throw err('Чужое серверное задание');
  const a=raw.accrual;
  if(raw.status==='accepted'){
-  if(!raw.acceptedAt||!exact(a,['costGroup','amountKop','tariffRevision','status'])||a.costGroup!==(raw.operation==='installation'?'installation':'wages')||
+  if(!raw.acceptedAt||!exact(a,['costGroup','amountKop','tariffRevision','status'])||a.costGroup!==operationCostGroup(raw.operation)||
     (a.amountKop===null?(a.tariffRevision!==null||a.status!=='awaitingRate'):(!Number.isSafeInteger(a.amountKop)||a.amountKop<0||!id(a.tariffRevision)||a.status!=='accrued')))throw err('Некорректное начисление');
   // The order and monthly projections must reject the same invalid acceptance date.
   productionAcceptanceDate(raw.acceptedAt);
@@ -58,14 +59,14 @@ function groupOrderAccruals(tasks){
   if(!groups.has(key))groups.set(key,{
    orderId:t.orderId,orderNumber:t.orderNumber,configurationRevision:t.configurationRevision,contractRevision:t.contractRevision,
    activeCount:0,acceptedCount:0,unacceptedCount:0,unknownCount:0,knownCount:0,knownAccruedKop:0,
-   wages:costGroup(),installation:costGroup(),acceptedAccruedKop:null,paidKop:null,actualCostKop:null,profitKop:null,canPostPayment:false
+   wages:costGroup(),installation:costGroup(),processing:costGroup(),acceptedAccruedKop:null,paidKop:null,actualCostKop:null,profitKop:null,canPostPayment:false
   });
   const g=groups.get(key);
   if(g.orderNumber!==t.orderNumber)throw err('Номер заказа не соответствует версии');
   if(t.active)g.activeCount++;
-  const cost=g[t.operation==='installation'?'installation':'wages'];
+  const cost=g[operationCostGroup(t.operation)];
   if(t.status!=='accepted'){if(t.active){g.unacceptedCount++;cost.unacceptedCount++}continue}
-  if(!t.assigneeId||!t.accrual||t.accrual.costGroup!==(t.operation==='installation'?'installation':'wages'))throw err('Начисление без основания');
+  if(!t.assigneeId||!t.accrual||t.accrual.costGroup!==operationCostGroup(t.operation))throw err('Начисление без основания');
   g.acceptedCount++;cost.acceptedCount++;
   if(t.accrual.amountKop===null){g.unknownCount++;cost.unknownCount++;continue}
   g.knownCount++;cost.knownCount++;

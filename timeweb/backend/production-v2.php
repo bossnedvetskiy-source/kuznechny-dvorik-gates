@@ -35,7 +35,7 @@ function kd_v2_task_view(array $t,array $session): array {
         'status'=>$t['status'],'active'=>(bool)$t['active'],'dueDate'=>$t['due_date'],
         'assigneeId'=>$t['assignee_id']===null?null:'surveyor:'.$t['assignee_id'],
         'lastReason'=>$t['last_reason'],'acceptedAt'=>$t['accepted_at'],
-        'accrual'=>$accepted?['costGroup'=>$t['operation']==='installation'?'installation':'wages',
+        'accrual'=>$accepted?['costGroup'=>match($t['operation']){'installation'=>'installation','sheathing'=>'processing',default=>'wages'},
             'amountKop'=>$money,'tariffRevision'=>$money===null?null:$t['tariff_revision'],
             'status'=>$money===null?'awaitingRate':'accrued']:null];
 }

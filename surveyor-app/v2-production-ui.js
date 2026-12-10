@@ -297,14 +297,14 @@ export function mountPersonalProductionQueue(root,{store,actor,isActive,online=(
   add(historySection,'small','Только подтверждённые наряды в доступной очереди. Не ведомость выплат и не общий остаток.');
   for(const period of view.monthlyAccruals??[]){
    // Apply the same defence-in-depth at the monthly summary boundary.
-   const payees=owner?period.payees:period.payees.filter(g=>g.payeeId===actor.id&&g.costGroup===(actor.role==='contractor'?'installation':'wages'));
+   const payees=owner?period.payees:period.payees.filter(g=>g.payeeId===actor.id&&g.costGroup===(actor.role==='contractor'?'installation':actor.role==='sheather'?'processing':'wages'));
    if(!payees.length)continue;
    const group=add(historySection,'details');group.className='kd-v2-card';group.dataset.accrualMonth=period.month;
    add(group,'summary','Начисления за '+period.month);
    for(const g of payees){
     const row=add(group,'div');row.dataset.monthlyPayee=g.payeeId;
     if(owner)add(row,'b',directoryById().get(g.payeeId)?.name||g.payeeId);
-    add(row,'p',(g.costGroup==='installation'?'Услуги монтажа: ':'Зарплата: ')+(g.knownCount?money(g.knownAccruedKop):'не определена'));
+    add(row,'p',(g.costGroup==='installation'?'Услуги монтажа: ':g.costGroup==='processing'?'Подрядная зашивка: ':'Зарплата: ')+(g.knownCount?money(g.knownAccruedKop):'не определена'));
     if(g.unknownCount)add(row,'small','Без расценки: '+g.unknownCount);
     if(g.costGroup==='wages'){
      add(row,'small','Аванс: '+g.advanceDate+' · расчёт: '+g.finalDate);
@@ -322,13 +322,14 @@ export function mountPersonalProductionQueue(root,{store,actor,isActive,online=(
    if(g.unacceptedCount)add(group,'small','Ещё не принято: '+g.unacceptedCount);
    if(g.wages.knownCount)add(group,'small','Зарплата: '+money(g.wages.knownKop));
    if(g.installation.knownCount)add(group,'small','Монтаж: '+money(g.installation.knownKop));
+   if(g.processing?.knownCount)add(group,'small','Подрядная зашивка: '+money(g.processing.knownKop));
    add(group,'small','Выплаты и полная себестоимость не подтверждены.');
   }
   for(const t of history){
    const line=add(historySection,'section');line.className='kd-v2-card';
    add(line,'b',t.orderNumber+' · '+t.title);
    const value=t.accrual?.amountKop;
-   if(owner)add(line,'small',(directoryById().get(t.assigneeId)?.name||t.assigneeId||'Исполнитель не назначен')+' · '+(t.accrual?.costGroup==='installation'?'Услуги монтажа':'Зарплата'));
+   if(owner)add(line,'small',(directoryById().get(t.assigneeId)?.name||t.assigneeId||'Исполнитель не назначен')+' · '+(t.accrual?.costGroup==='installation'?'Услуги монтажа':t.accrual?.costGroup==='processing'?'Подрядная зашивка':'Зарплата'));
    add(line,'p',Number.isSafeInteger(value)&&value>=0?money(value):'Ожидает расценки').dataset.personalConfirmedAccrual=t.id;
   }
   if(owner&&!online())add(body,'p','Без интернета: действия сохраняются на телефоне. Начисления только после подтверждения сервера.');
