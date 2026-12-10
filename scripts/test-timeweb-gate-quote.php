@@ -298,6 +298,34 @@ foreach ([
 }
 fwrite(STDOUT,"Art.6 standard kit: 5 unchanged dimensional prices, 10 incompatible configurations denied\n");
 
+// Centered ornament configuration must not silently become the standard quote
+// when an older/direct client submits it. Standard and absent stay equivalent.
+$patternChecks=0;
+foreach (['Арт.6','Арт.18','Арт.31'] as $article) foreach ([[], $standardKit] as $kit) {
+    $line=$items['items'][0];
+    $line['draft']=array_replace($line['draft'],$kit,['article'=>$article]);
+    $original=kd_surveyor_estimate_readonly_data(['items'=>[$line]],$catalog,$stored,$services);
+    $standard=$line;$standard['draft']['patternPosition']='standard';
+    $standardReply=kd_surveyor_estimate_readonly_data(['items'=>[$standard]],$catalog,$stored,$services);
+    if ($standardReply!==$original) {
+        // The quote timestamp may tick between requests; all other fields must match.
+        unset($standardReply['rows'][0]['quote']['calculatedAt'],$original['rows'][0]['quote']['calculatedAt']);
+        if ($standardReply!==$original) throw new RuntimeException('Explicit standard ornament changed pricing');
+    }
+    foreach (['center-v1',null,false,true,0,'center','bogus',[]] as $value) {
+        $blocked=$line;$blocked['draft']['patternPosition']=$value;
+        $mixed=$items;$blocked['id']='pattern-guard';$mixed['items'][]=$blocked;
+        $reply=kd_surveyor_estimate_readonly_data($mixed,$catalog,$stored,$services);
+        $row=$reply['rows'][2];
+        if ($row['id']!=='pattern-guard'||$row['status']!=='unavailable'||$row['reason']!=='configuration_not_priced'||$row['quote']!==null||
+            $reply['rows'][0]['quote']['prices']['total']!==94300||$reply['totalRub']!==null||$reply['canIssue']!==false||$reply['canReleaseProduction']!==false)
+            throw new RuntimeException('Alternate ornament accepted by standard pricing');
+        $patternChecks++;
+    }
+}
+fwrite(STDOUT,"Ornament pricing guard: {$patternChecks} blocked direct requests; explicit standard parity\n");
+
+
 
 
 

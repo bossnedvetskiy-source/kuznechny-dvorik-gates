@@ -674,6 +674,8 @@ function kd_surveyor_art_price_source(mixed $saved): array
 // Match the versioned standard-kit scope, not the price formula.
 function kd_surveyor_art_pricing_basis(array $draft): array|false|null
 {
+    // Match the editor: alternate or malformed ornament positions cannot use the standard quote.
+    if (array_key_exists('patternPosition',$draft)&&$draft['patternPosition']!=='standard') return false;
     $markers=['forgedFrame','fill','sheetSpec','paintSpec','hardwareSpec'];
     if (!array_intersect($markers,array_keys($draft))) return null;
     if (($draft['article']??null)!=='Арт.6'||array_key_exists('forgedFrame',$draft)||($draft['fill']??null)!=='sheet'||($draft['hardwareSpec']??null)!=='standard') return false;
