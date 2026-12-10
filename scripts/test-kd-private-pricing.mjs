@@ -884,3 +884,57 @@ function runArcTests(project,assert){
 }
 const {projectForgedArcInfillLayout}=await import('./kd-private-pricing.mjs');
 console.log('Arc infill review:',runArcTests(projectForgedArcInfillLayout,assert));
+
+
+// Symmetric infill and narrow-gap decoration review, synthetic dimensions.
+function runSymmetricArcTests(project,assert){
+ const input={article:'Арт.15',side:'wicket',outerWidthMm:840,innerWidthMm:780,edgeHeightMm:1600};
+ const rule={article:input.article,side:input.side,revision:'synthetic-symmetric-v1',arcType:'double',termination:'upper',referenceWidthMm:840,referenceRiseMm:120,barMm:20,gapMm:140,direction:'symmetric',arcClearGapMm:150,narrowGapDecor:'omit'};
+ const q=project(input,rule);
+ assert.equal(q.status,'reviewOnly');
+ assert.equal(q.layout.countPerLeaf,5);
+ assert.equal(q.layout.remainderMm,120);
+ assert.equal(q.layout.remainderSide,'both');
+ assert.deepEqual(q.layout.edgeGapsMm,{startMm:60,endMm:60});
+ assert.deepEqual(q.layout.startEdgesMm,[60,220,380,540,700]);
+ assert.deepEqual(q.layout.donutGapReview.map(x=>x.status),['omitNarrow','fullGapCandidate','fullGapCandidate','fullGapCandidate','fullGapCandidate','omitNarrow']);
+ assert.deepEqual(q.blankGroups.map(x=>[x.kind,x.count,x.lengthMm]),[['main',5,null],['insert',5,null]]);
+ assert.equal(project({...input,innerWidthMm:781},rule).layout.edgeGapsMm.startMm,60.5);
+ assert.equal(project(input,{...rule,firstGapMm:140}).reason,'spacingRuleMissing');
+ assert.equal(project(input,{...rule,narrowGapDecor:'invented'}).reason,'decorRuleNeedsReview');
+ assert.equal(project(input,{...rule,termination:'lower'}).layout.donutGapReview,null);
+ assert.equal(project(input,{...rule,narrowGapDecor:null}).layout.donutGapReview,null);
+ const gate={...input,side:'gate'};
+ assert.equal(project(gate,{...rule,side:'gate',firstGapMm:140}).reason,'layoutDirectionMissing');
+ const gr={...rule,side:'gate',direction:'centreToHinge',firstGapMm:140};
+ const g=project({...gate,innerWidthMm:770},gr);
+ assert.equal(g.layout.countPerLeaf,4);
+ assert.equal(g.layout.donutGapReview.filter(x=>x.status==='omitNarrow').length,1);
+ assert.equal(project(gate,gr).layout.donutGapReview.filter(x=>x.status==='omitNarrow').length,0);
+ let cases=0,accepted=0;
+ for(let width=1;width<6000;width++){
+  const result=project({...input,outerWidthMm:width+1,innerWidthMm:width},rule);
+  let n=0,occupied=0;
+  while(occupied+(n?rule.gapMm:0)+rule.barMm<width){occupied+=(n?rule.gapMm:0)+rule.barMm;n++;}
+  const edge=(width-occupied)/2,valid=n>0&&edge>0&&edge<=rule.gapMm;
+  assert.equal(result.status,valid?'reviewOnly':'needsVerification');
+  for(const key of ['canPurchase','canQuote','canIssue','canReleaseProduction'])assert.equal(result[key],false);
+  if(valid){
+   accepted++;
+   const l=result.layout;
+   assert.equal(l.countPerLeaf,n);
+   assert.equal(l.edgeGapsMm.startMm,edge);
+   assert.equal(l.edgeGapsMm.endMm,edge);
+   assert.equal(l.startEdgesMm[0],edge);
+   assert.equal(l.startEdgesMm[n-1]+rule.barMm+edge,width);
+   for(let i=0;i<n;i++)assert.equal(l.startEdgesMm[i]+l.startEdgesMm[n-1-i]+rule.barMm,width);
+   for(let i=1;i<n;i++)assert.equal(l.startEdgesMm[i]-l.startEdgesMm[i-1],rule.barMm+rule.gapMm);
+   assert.equal(l.donutGapReview.reduce((s,x)=>s+x.widthMm,0)+n*rule.barMm,width);
+   assert.equal(l.donutGapReview.filter(x=>x.status==='omitNarrow').length,edge<rule.gapMm?2:0);
+   assert.equal(result.blankGroups[0].lengthMm,null);
+  }
+  cases++;
+ }
+ return {cases,accepted,blocked:cases-accepted};
+}
+console.log('Symmetric arc infill review:',runSymmetricArcTests(projectForgedArcInfillLayout,assert));

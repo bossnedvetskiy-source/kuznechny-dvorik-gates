@@ -598,22 +598,34 @@ export function projectForgedArcInfillLayout(input,rule){
  if(!['top','double'].includes(rule.arcType))return blocked('arcContourNeedsReview');
  if(!['upper','lower'].includes(rule.termination)||rule.arcType==='top'&&rule.termination!=='upper')return blocked('verticalTerminationMissing');
  if(!integer(rule.referenceWidthMm,1,6000)||!integer(rule.referenceRiseMm,1,6000))return blocked('riseReferenceMissing');
- if(!integer(rule.barMm,1,100)||!integer(rule.gapMm,1,1000)||!integer(rule.firstGapMm,1,rule.gapMm))return blocked('spacingRuleMissing');
- if(input.side==='gate'?rule.direction!=='centreToHinge':!['lockToHinge','hingeToLock'].includes(rule.direction))return blocked('layoutDirectionMissing');
+ const symmetric=input.side==='wicket'&&rule.direction==='symmetric';
+ if(!integer(rule.barMm,1,100)||!integer(rule.gapMm,1,1000)||(!symmetric&&!integer(rule.firstGapMm,1,rule.gapMm))||(symmetric&&rule.firstGapMm!=null))return blocked('spacingRuleMissing');
+ if(input.side==='gate'?rule.direction!=='centreToHinge':!['lockToHinge','hingeToLock','symmetric'].includes(rule.direction))return blocked('layoutDirectionMissing');
  if(rule.arcType==='double'&&!integer(rule.arcClearGapMm,1,1000))return blocked('arcClearGapMissing');
+ if(rule.narrowGapDecor!=null&&rule.narrowGapDecor!=='omit')return blocked('decorRuleNeedsReview');
  const pitchMm=rule.barMm+rule.gapMm;
- const count=Math.floor((input.innerWidthMm-rule.firstGapMm+rule.gapMm)/pitchMm);
- const remainderMm=input.innerWidthMm-(rule.firstGapMm+count*rule.barMm+(count-1)*rule.gapMm);
- if(count<1||remainderMm<=0||remainderMm>rule.gapMm)return blocked('edgeGapNeedsReview');
+ // Symmetric candidate: maximize bars with positive equal end clearances.
+ // Preserve half-mm positions; do not silently round one edge.
+ const count=symmetric?Math.floor((input.innerWidthMm+rule.gapMm-1)/pitchMm):Math.floor((input.innerWidthMm-rule.firstGapMm+rule.gapMm)/pitchMm);
+ const unfilledMm=input.innerWidthMm-count*rule.barMm-(count-1)*rule.gapMm;
+ const firstGapMm=symmetric?unfilledMm/2:rule.firstGapMm;
+ const endGapMm=unfilledMm-firstGapMm;
+ if(count<1||firstGapMm<=0||endGapMm<=0||firstGapMm>rule.gapMm||endGapMm>rule.gapMm)return blocked('edgeGapNeedsReview');
  const riseMm=Math.floor((2*input.outerWidthMm*rule.referenceRiseMm+rule.referenceWidthMm)/(2*rule.referenceWidthMm));
  const maxOuterHeightMm=input.edgeHeightMm+riseMm;
  if(riseMm<=0||maxOuterHeightMm>6000)return blocked('heightNeedsReview');
- const startEdgesMm=Array.from({length:count},(_,i)=>rule.firstGapMm+i*pitchMm);
- // Gate coordinates are measured from the left inner face of each leaf.
- // Left leaf starts at the centre-facing edge and runs in reverse.
+ const startEdgesMm=Array.from({length:count},(_,i)=>firstGapMm+i*pitchMm);
+ // Gate coordinates measured from left inner face of each leaf.
  const leaves=input.side==='gate'?[{position:'left',leftEdgesMm:startEdgesMm.map(x=>input.innerWidthMm-x-rule.barMm).reverse()},{position:'right',leftEdgesMm:startEdgesMm.slice()}]:null;
  const total=count*(input.side==='gate'?2:1);
  const blankGroups=[{kind:'main',termination:rule.arcType==='double'?'lower':'upper',count:total,lengthMm:null}];
  if(rule.arcType==='double'&&rule.termination==='upper')blankGroups.push({kind:'insert',termination:'upper',count:total,lengthMm:null});
- return {version:1,...identity,status:'reviewOnly',riseMm,maxOuterHeightMm,arcType:rule.arcType,arcClearGapMm:rule.arcType==='double'?rule.arcClearGapMm:null,layout:{direction:rule.direction,innerWidthMm:input.innerWidthMm,barMm:rule.barMm,gapMm:rule.gapMm,firstGapMm:rule.firstGapMm,pitchMm,countPerLeaf:count,totalCount:total,remainderMm,remainderSide:rule.direction==='hingeToLock'?'lock':'hinge',startEdgesMm,leaves},blankGroups,missing:['verifiedBlankLengths','approvedDrawing','decorLayout'],...locks};
+ // Gap review is not a decorative BOM. Full gaps are only candidates.
+ let donutGapReview=null;
+ if(rule.narrowGapDecor==='omit'&&rule.arcType==='double'&&rule.termination==='upper'){
+  const intervals=startEdgesMm.map((x,i)=>({fromMm:i?startEdgesMm[i-1]+rule.barMm:0,toMm:x}));
+  intervals.push({fromMm:startEdgesMm[count-1]+rule.barMm,toMm:input.innerWidthMm});
+  donutGapReview=intervals.map(v=>({...v,widthMm:v.toMm-v.fromMm,status:v.toMm-v.fromMm===rule.gapMm?'fullGapCandidate':'omitNarrow'}));
+ }
+ return {version:1,...identity,status:'reviewOnly',riseMm,maxOuterHeightMm,arcType:rule.arcType,arcClearGapMm:rule.arcType==='double'?rule.arcClearGapMm:null,layout:{direction:rule.direction,innerWidthMm:input.innerWidthMm,barMm:rule.barMm,gapMm:rule.gapMm,firstGapMm,pitchMm,countPerLeaf:count,totalCount:total,remainderMm:symmetric?unfilledMm:endGapMm,remainderSide:symmetric?'both':rule.direction==='hingeToLock'?'lock':'hinge',edgeGapsMm:{startMm:firstGapMm,endMm:endGapMm},startEdgesMm,leaves,donutGapReview},blankGroups,missing:['verifiedBlankLengths','approvedDrawing','decorLayout'],...locks};
 }
