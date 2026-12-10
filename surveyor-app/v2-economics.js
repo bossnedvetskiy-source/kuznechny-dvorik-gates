@@ -1,5 +1,7 @@
 
 import {readBasket} from './v2-basket.js';
+import {productionOrderAccruals} from './v2-production-sync.js';
+import {basketMaterialQuantities} from './v2-material-quantities.js';
 import {trainingSheetLifecycle} from './v2-stock-training.js';
 import {restoreTrainingSettlement} from './v2-finance-training.js';
 import {restoreTrainingRoute,trainingRouteAccrualSnapshots} from './v2-production-training.js';
@@ -68,6 +70,68 @@ export function calculateBasketEconomics(items,records=[]){
  };
  return {version:ECONOMICS_VERSION,unit:'kopeck',status:'preliminary',lines,planned:aggregate('planned'),actual:aggregate('actual'),canIssue:false,canReleaseProduction:false};
 }
+// Owner-only read projection from a verified released scope and existing
+// financial records. No persistence, posting or authorization of release.
+// Call only with server-authorized scope, task snapshot and consumption facts.
+// The draft order UI has no such source yet and must not invent one.
+export function projectReleasedOrderEconomics(scope,response,financialSource,actor){
+ if(actor?.role!=='owner'||typeof actor.id!=='string'||!actor.id)throw Error('Экономика заказа недоступна');
+ const id=v=>typeof v==='string'&&/^[A-Za-z0-9:_-]{1,80}$/.test(v);
+ const ver=v=>Number.isSafeInteger(v)&&v>0;
+ if(!plain(scope)||!id(scope.orderId)||!ver(scope.configurationRevision)||!ver(scope.contractRevision)||!Array.isArray(scope.items)||!Array.isArray(scope.operations))throw Error('Нет подтверждённого состава заказа');
+ const items=readBasket(scope.items);
+ if(!items.length||items.length!==scope.items.length)throw Error('Проверьте позиции заказа');
+ const identity={orderId:scope.orderId,configurationRevision:scope.configurationRevision,contractRevision:scope.contractRevision};
+ const opKey=x=>JSON.stringify([x.itemId,x.operation]);
+ const itemIds=new Set(items.map(x=>x.id)),allowedOps=['fabrication','painting','sheathing','installation'];
+ const expected=new Map();
+ for(const op of scope.operations){
+  if(!plain(op)||!itemIds.has(op.itemId)||!allowedOps.includes(op.operation)||expected.has(opKey(op))||!id(op.drawingRevision))throw Error('Проверьте утверждённые операции заказа');
+  expected.set(opKey(op),op);
+ }
+ if(items.some(item=>![...expected.values()].some(op=>op.itemId===item.id)))throw Error('Нет утверждённых операций позиции');
+ // Validate the authoritative response, including duplicate operation identities
+ // and acceptance dates, using the existing production projection.
+ productionOrderAccruals(response,actor);
+ const current=response.tasks.filter(t=>Object.keys(identity).every(k=>t[k]===identity[k]));
+ const actualOps=new Map();
+ for(const task of current){
+  const op=expected.get(opKey(task));
+  if(!op||op.drawingRevision!==task.drawingRevision||op.eligibleRole!==task.eligibleRole)throw Error('Задание не соответствует утверждённой позиции');
+  actualOps.set(opKey(task),task);
+ }
+ let records=[];
+ if(financialSource!==null&&financialSource!==undefined){
+  if(!plain(financialSource)||Object.keys(identity).some(k=>financialSource[k]!==identity[k])||!Array.isArray(financialSource.records))throw Error('Финансовый источник относится к другой версии заказа');
+  records=financialSource.records;
+ }
+ // Validate all existing economics records before modifying the projection.
+ calculateBasketEconomics(items,records);
+ const existing=new Map(records.map(row=>[row.id,row]));
+ const material=basketMaterialQuantities(items);
+ const progress=[],merged=items.map(item=>{
+  const row=existing.get(item.id);
+  const old=normalizePeriod(row?.actual);
+  if(old.costs.wages!==null||old.costs.installation!==null)throw Error('Начисления берутся из принятых заданий, не из повторного ввода');
+  const required=[...expected.values()].filter(op=>op.itemId===item.id),tasks=required.map(op=>actualOps.get(opKey(op))??null);
+  const complete=tasks.every(t=>t?.active&&t.status==='accepted'&&t.accrual?.amountKop!==null);
+  // Current server does not yet distinguish subcontracted sheathing from wages.
+  // Never silently classify it or double-count it in processing.
+  const unclassified=required.some(op=>op.operation==='sheathing');
+  const known=tasks.filter(t=>t?.status==='accepted'&&t.accrual?.amountKop!==null);
+  const knownWages=sum(known.filter(t=>!['installation','sheathing'].includes(t.operation)).map(t=>t.accrual.amountKop));
+  const knownInstallation=sum(known.filter(t=>t.operation==='installation').map(t=>t.accrual.amountKop));
+  const knownSheathing=sum(known.filter(t=>t.operation==='sheathing').map(t=>t.accrual.amountKop));
+  const allFor=ops=>required.filter(op=>ops.includes(op.operation)).every(op=>{const t=actualOps.get(opKey(op));return t?.active&&t.status==='accepted'&&t.accrual?.amountKop!==null});
+  const costs={...old.costs,wages:!unclassified&&allFor(['fabrication','painting'])?knownWages:null,installation:allFor(['installation'])?knownInstallation:null};
+  if(unclassified)costs.processing=null;
+  progress.push({itemId:item.id,requiredCount:required.length,acceptedCount:tasks.filter(t=>t?.status==='accepted').length,knownWagesKop:knownWages,knownInstallationKop:knownInstallation,knownUnclassifiedKop:knownSheathing,complete:complete&&!unclassified,materialCostKop:old.costs.materials});
+  return {id:item.id,kind:item.kind,configurationKey:economicsConfigurationKey(item),...(row?.planned?{planned:row.planned}:{}),actual:{revenue:old.revenue,costs,sourceRevision:old.sourceRevision??'production-projection-v1'}};
+ });
+ const calculation=calculateBasketEconomics(items,merged);
+ return {...identity,status:'readOnlyProjection',production:progress,materials:material.lines,calculation,canPost:false,canReleaseProduction:false};
+}
+
 // Only calculated public prices belong to public estimate responses; never
 // project private records or their cost/revision fields to a surveyor.
 

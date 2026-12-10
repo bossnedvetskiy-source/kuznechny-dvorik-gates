@@ -744,6 +744,23 @@ kd_setting_set('gate_excel_prices',['version'=>2,'prices'=>$prices,'standardPric
     return rejects(invalid,actor)&&monthlyRejected;
    });
    const pilot=response.tasks.find(t=>t.orderId==='approved-order'&&t.accrual?.amountKop!==null&&t.accrual);
+   const {projectReleasedOrderEconomics,economicsConfigurationKey}=await import('/surveyor-app/v2-economics.js');
+   const {readBasket}=await import('/surveyor-app/v2-basket.js');
+   // This is the existing disposable DB's approved-order fixture, not a live contract.
+   const items=readBasket([{id:'item-1',kind:'frames',draft:{paint:true}}]);
+   const scope={orderId:'approved-order',configurationRevision:2,contractRevision:1,items,operations:[{itemId:'item-1',operation:'fabrication',eligibleRole:'welder',drawingRevision:'synthetic-drawing-2'},{itemId:'item-1',operation:'painting',eligibleRole:'painter',drawingRevision:'synthetic-drawing-2'}]};
+   const {items:ignoredItems,operations:ignoredOps,...identity}=scope;
+   const actual={revenue:300000,costs:{materials:100000,processing:0,overhead:10000,delivery:0,other:0},sourceRevision:'synthetic-consumed-materials-v1'};
+   const sourceRecord={id:'item-1',kind:'frames',configurationKey:economicsConfigurationKey(items[0]),actual};
+   const facts={...identity,records:[sourceRecord]};
+   const joined=projectReleasedOrderEconomics(scope,response,facts,actor);
+   const noFacts=projectReleasedOrderEconomics(scope,response,null,actor);
+   const rejectsJoin=(s,r,f,a=actor)=>{try{projectReleasedOrderEconomics(s,r,f,a);return false}catch{return true}};
+   // In-memory synthetic priced variant, not a change to the server's wage history.
+   const rated={...response,tasks:response.tasks.map(t=>t.orderId===scope.orderId&&t.operation==='painting'?{...t,accrual:{...t.accrual,amountKop:6600,tariffRevision:'synthetic-rate-3',status:'accrued'}}:t)};
+   const completed=projectReleasedOrderEconomics(scope,rated,facts,actor);
+   const incomplete=projectReleasedOrderEconomics(scope,{...rated,tasks:rated.tasks.filter(t=>t.orderId!==scope.orderId||t.operation!=='painting')},facts,actor);
+   const joinChecks=[rejectsJoin(scope,response,{...facts,orderId:'synthetic-order'}),rejectsJoin(scope,response,{...facts,configurationRevision:1}),rejectsJoin(scope,response,{...facts,contractRevision:2}),rejectsJoin(scope,response,{...facts,records:[{...sourceRecord,actual:{...actual,costs:{...actual.costs,wages:1}}}]}),rejectsJoin(scope,response,{...facts,records:[{...sourceRecord,configurationKey:'stale'}]}),rejectsJoin(scope,{...response,tasks:response.tasks.map(t=>t.id===pilot.id?{...t,itemId:'other-item'}:t)},facts),rejectsJoin(scope,response,facts,{id:'surveyor:71',role:'welder'}),rejectsJoin(scope,{...response,tasks:[...response.tasks,{...pilot,id:'ci-duplicate-operation'}]},facts)];
    const historical={...pilot,id:'synthetic-previous-approved',configurationRevision:1,active:false};
    const versions=productionOrderAccruals({...response,tasks:[...response.tasks,historical]},actor).filter(g=>g.orderId==='approved-order');
    // Only the disposable CI data are copied into an explicitly training-only
@@ -772,10 +789,16 @@ kd_setting_set('gate_excel_prices',['version'=>2,'prices'=>$prices,'standardPric
    apply('operationPayment',payment(w,13400,'ci-balance'));
    const final=trainingPayrollAccountMonth(account,owner,month,'2026-12-10');
    const settlement=trainingPayrollAccountSettlement(account,owner).summary;
-   return {groups,versions,monthly,own,boundary,afterAdvance,final,settlement,unknownDenied,overpayDenied,invalidDateRejected,postIntegrity,duplicate:rejects(duplicate,actor),staff:rejects(response,{id:'surveyor:71',role:'welder'})};
+   return {groups,versions,monthly,own,boundary,afterAdvance,final,settlement,unknownDenied,overpayDenied,invalidDateRejected,postIntegrity,joined,noFacts,completed,incomplete,joinChecks,duplicate:rejects(duplicate,actor),staff:rejects(response,{id:'surveyor:71',role:'welder'})};
   },ownerSnapshot);
   const pilot=projection.groups.find(g=>g.orderId==='approved-order');
   eq([pilot.knownAccruedKop,pilot.acceptedCount,pilot.unknownCount,pilot.unacceptedCount,pilot.acceptedAccruedKop,pilot.paidKop,pilot.actualCostKop,pilot.profitKop,pilot.canPostPayment],[23400,2,1,0,null,null,null,null,false],'pilot accounting source: no invented rate, payment or profit');
+  eq([projection.joined.orderId,projection.joined.configurationRevision,projection.joined.contractRevision],['approved-order',2,1],'same order and approved versions in economics');
+  eq([projection.joined.production[0].itemId,projection.joined.production[0].knownWagesKop,projection.joined.production[0].materialCostKop,projection.joined.calculation.actual.result],['item-1',23400,100000,null],'accepted work plus consumed material, unknown painter rate blocks profit');
+  eq([projection.noFacts.production[0].materialCostKop,projection.noFacts.calculation.actual.result],[null,null],'no purchase or consumption is invented');
+  eq([projection.completed.calculation.actual.cost,projection.completed.calculation.actual.result,projection.completed.canPost,projection.completed.canReleaseProduction],[140000,160000,false,false],'synthetic complete source joins existing calculation without double cost');
+  eq(projection.incomplete.calculation.actual.result,null,'missing task blocks profit');
+  check(projection.joinChecks.every(Boolean),'reject foreign order, stale revision, duplicate operation, manual wages and employee access');
   const previous=projection.groups.find(g=>g.orderId==='synthetic-order');
   eq([previous.wages.knownKop,previous.installation.knownKop,previous.knownAccruedKop,previous.unknownCount],[12300,45600,57900,1],'contractor and wages kept separate');
   check(projection.duplicate&&projection.staff,'duplicate operation and employee finance projection denied');
