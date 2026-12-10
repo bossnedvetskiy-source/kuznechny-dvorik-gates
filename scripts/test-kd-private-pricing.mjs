@@ -1071,3 +1071,42 @@ function runCenteredPatternTests(project,assert){
 }
 const {projectCenteredPatternBand}=await import('./kd-private-pricing.mjs');
 console.log('Centred pattern band review:',runCenteredPatternTests(projectCenteredPatternBand,assert));
+
+
+// Same draft and geometry source, three independent panels, no inferred symmetry.
+{
+ const {projectCenteredPatternDraft:project,calculateForgedDraftScenario:cost}=await import('./kd-private-pricing.mjs');
+ let count=0;
+ const dim={gateWidthMm:3300,gateHeightMm:1700,wicketWidthMm:900,wicketHeightMm:1600};
+ for(const article of ['Арт.6','Арт.18'])for(const product of ['set','gate','wicket'])for(const finished of product==='set'?[true,false]:[false]){
+  const draft={article,dimensions:{...dim},options:{installation:false,posts:false},patternPosition:'center-v1',...(finished?{}:{fill:'open',forgedFrame:{version:1,product,hardware:{},paint:false}})};
+  const keys=product==='set'?Object.keys(dim):Object.keys(dim).filter(k=>k.startsWith(product));
+  const dimensions=Object.fromEntries(keys.map(k=>[k,dim[k]]));
+  const ids=product==='set'?['gateLeft','gateRight','wicket']:product==='gate'?['gateLeft','gateRight']:['wicket'];
+  const panels=Object.fromEntries(ids.map((id,i)=>[id,{bottomInnerMm:25,hingeTopInnerMm:(id==='wicket'?1500:1600)-i*11,lowerFaceMm:20,upperFaceMm:30}]));
+  const e={version:1,article,product,dimensions,sourceRevision:'synthetic-source',ruleRevision:'synthetic-rule',clearGapMm:220,panels};
+  const before=JSON.stringify([draft,e]),q=project(draft,e);
+  assert.equal(q.status,'reviewOnly');assert.deepEqual(q.panels.map(p=>p.id),ids);
+  for(const p of q.panels){
+   const source=panels[p.id];assert.equal(p.centreMm,(source.bottomInnerMm+source.hingeTopInnerMm)/2);
+   assert.equal(p.band.toMm-p.band.fromMm,e.clearGapMm);assert.equal(p.band.lower.topMm,p.band.fromMm);assert.equal(p.band.upper.bottomMm,p.band.toMm);
+  }
+  assert.equal(JSON.stringify([draft,e]),before);
+  for(const key of ['canPurchase','canQuote','canIssue','canReleaseProduction'])assert.equal(q[key],false);
+  assert.equal(project(draft).reason,'patternPanelEvidenceMissing');
+  assert.equal(project({...draft,patternPosition:'standard'},e).reason,'centeredPatternNotSelected');
+  for(const k of keys)assert.equal(project({...draft,dimensions:{...dim,[k]:dim[k]+1}},e).reason,'patternEvidenceMismatch');
+  const missing={...panels};delete missing[ids[0]];
+  assert.deepEqual(project(draft,{...e,panels:missing}).panels,[]);
+  assert.equal(project(draft,{...e,panels:{...panels,[ids[0]]:{...panels[ids[0]],hingeTopInnerMm:3000}}}).reason,'patternPanelOutsideEnvelope');
+  assert.equal(project(draft,{...e,panels:{...panels,[ids[0]]:{...panels[ids[0]],hingeTopInnerMm:100}}}).reason,'patternClearanceNeedsReview');
+  assert.throws(()=>project(draft,{...e,panels:{...panels,unknown:panels[ids[0]]}}));
+  if(!finished){
+   const blocked=cost(null,draft,null,{dimensionBasis:'opening'});
+   assert.equal(blocked.reason,'centeredPatternGeometryPending');assert.equal(blocked.directKop,null);assert.equal(blocked.configuration.patternPosition,'center-v1');assert.equal(blocked.canReleaseProduction,false);
+  }
+  count++;
+ }
+ assert.equal(count,8);
+ console.log('Centered draft geometry: 8 product/article variants, exact dimension binding, individual panel evidence and no standard-cost fallback');
+}
