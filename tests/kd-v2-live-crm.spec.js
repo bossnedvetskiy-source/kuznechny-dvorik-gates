@@ -1,11 +1,21 @@
 import {test,expect} from '@playwright/test';
 const base='https://bossnedvetskiy-source.github.io/kuznechny-dvorik-gates/kd-v2/';
-const expected='481248580802ce92a6bd743783a8967261c7d40d';
+const expected='6e6f1a87ff7c6a72a653cbd57bf5ee5d022d6f21';
 test.use({viewport:{width:390,height:844},serviceWorkers:'block'});
 test('published DEV: one CRM lead supplies marketing and assistant without false revenue or duplicates',async({page,request},testInfo)=>{
  test.setTimeout(120000);
  const marker=await request.get(base+'KD-V2-TEST.txt',{headers:{'Cache-Control':'no-cache'}});
  expect(marker.ok()).toBe(true);const markerText=await marker.text();expect(markerText).toContain('Source: '+expected);expect(markerText).toContain('no server API');
+ // Verify the served build, not only the workflow log. Read-only public GETs.
+ const [shell,app,sw]=await Promise.all(['index.html','app.js','sw.js'].map(name=>request.get(base+name,{headers:{'Cache-Control':'no-cache'}})));
+ for(const response of [shell,app,sw])expect(response.ok()).toBe(true);
+ expect(await shell.text()).toContain("connect-src 'none'");
+ const appText=await app.text();
+ expect(appText).toContain("const API_ENABLED = false;");
+ expect(appText).toContain("const DB_NAME = 'kd-v2-phone-demo-v1';");
+ expect(await sw.text()).toContain('kd-v2-phone-demo-shell-'+expected);
+ console.log('LIVE ISOLATION: exact marker, no connect-src, API disabled, distinct DB and exact cache verified');
+
  await page.route('**/*',route=>{
   const req=route.request(),url=new URL(req.url());
   if(!['GET','HEAD'].includes(req.method())||url.origin!==new URL(base).origin||!url.pathname.startsWith('/kuznechny-dvorik-gates/'))return route.abort();
