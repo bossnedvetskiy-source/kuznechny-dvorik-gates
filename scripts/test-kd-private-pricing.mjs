@@ -1010,3 +1010,39 @@ function runNoInfillArcTests(project,assert){
  return {cases};
 }
 console.log('No-infill arc review:',runNoInfillArcTests(projectForgedArcInfillLayout,assert));
+
+
+// Horizontal clear-gap review, synthetic dimensions only.
+function runHorizontalStackTests(project,assert){
+ const i={article:'Арт.18',side:'gate',outerWidthMm:1500,innerWidthMm:1450,edgeHeightMm:1700};
+ const s={faceMm:20,clearGapsMm:[260,210],decorGapIndex:1,arcVerticalEnvelopeMm:40};
+ const r={article:i.article,side:i.side,revision:'synthetic-horizontal-1',arcType:'lowered',infillMode:'none',arcStartOffsetMm:120,referenceWidthMm:1500,referenceRiseMm:200,horizontalStack:s};
+ const q=project(i,r);assert.equal(q.status,'reviewOnly');
+ assert.deepEqual(q.horizontalReview.levels,[{index:0,bottomMm:0,topMm:20},{index:1,bottomMm:280,topMm:300},{index:2,bottomMm:510,topMm:530}]);
+ assert.deepEqual(q.horizontalReview.gaps,[{index:0,fromMm:20,toMm:280,clearMm:260,decorCandidate:false},{index:1,fromMm:300,toMm:510,clearMm:210,decorCandidate:true}]);
+ assert.equal(q.horizontalReview.memberCount,6);assert.equal(q.horizontalReview.memberLengthCandidateMm,1450);
+ assert.equal(q.horizontalReview.screenOnly,true);assert.equal(q.horizontalReview.clearanceMm,1010);
+ assert.equal(project({...i,edgeHeightMm:690},r).reason,'horizontalArcClearanceNeedsReview');
+ assert.equal(project({...i,edgeHeightMm:691},r).horizontalReview.clearanceMm,1);
+ assert.equal(project(i,{...r,horizontalStack:null}).horizontalReview,null);
+ assert.equal(project(i,{...r,arcType:'top'}).reason,'horizontalCombinationNeedsReview');
+ assert.equal(project(i,{...r,infillMode:'verticals',termination:'lower'}).reason,'horizontalCombinationNeedsReview');
+ for(const patch of [{faceMm:0},{clearGapsMm:[0,210]},{clearGapsMm:[]},{clearGapsMm:[260,'210']},{decorGapIndex:2},{arcVerticalEnvelopeMm:null},{unknown:true}])assert.equal(project(i,{...r,horizontalStack:{...s,...patch}}).reason,'horizontalRuleNeedsReview');
+ let cases=0,accepted=0;
+ for(const article of ['Арт.18','Арт.31'])for(const side of ['gate','wicket'])for(const face of [15,20,30])for(const w of [600,1100,1800,2500])for(const height of [500,690,691,800,1200,1800,2500]){
+  const stack={...s,faceMm:face,decorGapIndex:article==='Арт.18'?1:0};
+  const v=project({article,side,outerWidthMm:w,innerWidthMm:w-50,edgeHeightMm:height},{...r,article,side,horizontalStack:stack});
+  const total=3*face+470,clearance=height-120-40-total,valid=clearance>0;
+  assert.equal(v.status,valid?'reviewOnly':'needsVerification');
+  for(const key of ['canPurchase','canQuote','canIssue','canReleaseProduction'])assert.equal(v[key],false);
+  if(valid){accepted++;const h=v.horizontalReview;
+   assert.equal(h.levels[2].topMm,total);assert.equal(h.clearanceMm,clearance);
+   assert.equal(h.memberCount,side==='gate'?6:3);assert.equal(h.memberLengthCandidateMm,w-50);
+   assert.equal(h.gaps.find(g=>g.decorCandidate).index,stack.decorGapIndex);
+   assert.equal(h.screenOnly,true);assert.deepEqual(v.blankGroups,[]);
+  }
+  cases++;
+ }
+ return {cases,accepted,blocked:cases-accepted};
+}
+console.log('Horizontal stack review:',runHorizontalStackTests(projectForgedArcInfillLayout,assert));

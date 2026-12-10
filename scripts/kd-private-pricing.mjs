@@ -603,12 +603,31 @@ export function projectForgedArcInfillLayout(input,rule){
  const riseMm=Math.floor((2*input.outerWidthMm*rule.referenceRiseMm+rule.referenceWidthMm)/(2*rule.referenceWidthMm));
  const arcStartHeightMm=input.edgeHeightMm-(rule.arcType==='lowered'?rule.arcStartOffsetMm:0);
  const maxOuterHeightMm=arcStartHeightMm+riseMm;
+ // Optional bottom-up horizontal stack. Review only: the arc start minus a
+ // supplied vertical envelope is a screening bound, not an approved contour.
+ let horizontalReview=null;
+ if(rule.horizontalStack!=null){
+  if(!noInfill||rule.arcType!=='lowered')return blocked('horizontalCombinationNeedsReview');
+  const s=rule.horizontalStack;
+  if(!plain(s)||Object.keys(s).some(k=>!['faceMm','clearGapsMm','decorGapIndex','arcVerticalEnvelopeMm'].includes(k))||!integer(s.faceMm,1,100)||!Array.isArray(s.clearGapsMm)||s.clearGapsMm.length<1||s.clearGapsMm.length>12||!s.clearGapsMm.every(g=>integer(g,1,3000))||!integer(s.decorGapIndex,0,s.clearGapsMm.length-1)||!integer(s.arcVerticalEnvelopeMm,1,1000))return blocked('horizontalRuleNeedsReview');
+  const levels=[{index:0,bottomMm:0,topMm:s.faceMm}];
+  const gaps=[];
+  for(const [index,clearMm] of s.clearGapsMm.entries()){
+   const fromMm=levels[index].topMm,toMm=fromMm+clearMm;
+   gaps.push({index,fromMm,toMm,clearMm,decorCandidate:index===s.decorGapIndex});
+   levels.push({index:index+1,bottomMm:toMm,topMm:toMm+s.faceMm});
+  }
+  const screenLimitMm=arcStartHeightMm-s.arcVerticalEnvelopeMm;
+  const clearanceMm=screenLimitMm-levels[levels.length-1].topMm;
+  if(clearanceMm<=0)return blocked('horizontalArcClearanceNeedsReview');
+  horizontalReview={levels,gaps,screenLimitMm,clearanceMm,screenOnly:true,memberLengthCandidateMm:input.innerWidthMm,memberCount:levels.length*(input.side==='gate'?2:1)};
+ }
  // Geometry-only designs must explicitly opt out of infill. Reject mixed rules.
  if(noInfill){
   if(['barMm','gapMm','firstGapMm','direction','standardInnerWidthMm','standardCount','narrowGapDecor'].some(k=>rule[k]!=null))return blocked('infillRuleConflict');
   if(rule.arcType==='double'&&!integer(rule.arcClearGapMm,1,1000))return blocked('arcClearGapMissing');
   if(riseMm<=0||arcStartHeightMm<=0||maxOuterHeightMm>6000)return blocked('heightNeedsReview');
-  return {version:1,...identity,status:'reviewOnly',riseMm,maxOuterHeightMm,arcStartHeightMm,arcType:rule.arcType,arcClearGapMm:rule.arcType==='double'?rule.arcClearGapMm:null,layout:{direction:'none',innerWidthMm:input.innerWidthMm,countPerLeaf:0,totalCount:0,startEdgesMm:[],leaves:input.side==='gate'?[{position:'left',leftEdgesMm:[]},{position:'right',leftEdgesMm:[]}]:null,donutGapReview:null},blankGroups:[],missing:['verifiedFrameMemberLengths','approvedDrawing','decorLayout'],...locks};
+  return {version:1,...identity,status:'reviewOnly',riseMm,maxOuterHeightMm,arcStartHeightMm,arcType:rule.arcType,arcClearGapMm:rule.arcType==='double'?rule.arcClearGapMm:null,layout:{direction:'none',innerWidthMm:input.innerWidthMm,countPerLeaf:0,totalCount:0,startEdgesMm:[],leaves:input.side==='gate'?[{position:'left',leftEdgesMm:[]},{position:'right',leftEdgesMm:[]}]:null,donutGapReview:null},blankGroups:[],horizontalReview,missing:['verifiedFrameMemberLengths','approvedDrawing','decorLayout',...(horizontalReview?['verifiedArcClearance']:['horizontalStack'])],...locks};
  }
  const even=rule.direction==='even';
  const symmetric=input.side==='wicket'&&rule.direction==='symmetric';
