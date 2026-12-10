@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test';
 const base='https://bossnedvetskiy-source.github.io/kuznechny-dvorik-gates/kd-v2/';
-const expected='6e6f1a87ff7c6a72a653cbd57bf5ee5d022d6f21';
+const expected='7fe02de35ff824fa9be167a24892a153decf8bc2';
 test.use({viewport:{width:390,height:844},serviceWorkers:'block'});
 test('published DEV: one CRM lead supplies marketing and assistant without false revenue or duplicates',async({page,request},testInfo)=>{
  test.setTimeout(120000);
@@ -47,7 +47,7 @@ test('published DEV: one CRM lead supplies marketing and assistant without false
 });
 
 
-async function openPublishedRole(page,request,role){
+async function openPublishedRole(page,request,role,query=''){
  const marker=await request.get(base+'KD-V2-TEST.txt',{headers:{'Cache-Control':'no-cache'}});
  expect(marker.ok()).toBe(true);const body=await marker.text();expect(body).toContain('Source: '+expected);expect(body).toContain('no server API');
  await page.route('**/*',route=>{
@@ -55,7 +55,7 @@ async function openPublishedRole(page,request,role){
   if(!['GET','HEAD'].includes(req.method())||url.origin!==new URL(base).origin||!url.pathname.startsWith('/kuznechny-dvorik-gates/'))return route.abort();
   return route.continue();
  });
- await page.goto(base);
+ await page.goto(base+query);
  await expect(page.locator('#loginForm button[type=submit]')).toBeEnabled({timeout:20000});
  await page.locator('#loginInput').fill(role);await page.locator('#passwordInput').fill('1234');await page.locator('#loginForm button[type=submit]').click();
  const home=page.locator('#v2HomeScreen');await expect(home).toBeVisible({timeout:20000});return home;
@@ -114,4 +114,43 @@ test('published DEV: surveyor entry, local saved measurement and owner controls 
  await page.locator('.kd-v2-nav[data-screen="surveys"]').click();await page.locator('#newSurveyBtn').click();await expect(page.locator('#surveyDialog')).toBeVisible();
  await page.locator('#saveSurveyBtn').click();await expect(page.locator('#surveyDetailsDialog')).toBeVisible();await expect(page.locator('[data-owner-detail-tab="finance"]')).toHaveCount(0);
  await page.screenshot({path:testInfo.outputPath('surveyor-local-measurement.png'),fullPage:true});console.log('LIVE SURVEYOR AUDIT: exact '+expected+'; owner controls absent; synthetic local measurement saved');
+});
+
+test('published DEV: explicit Art.6 reference, saved specification and changed dimensions',async({page,request},testInfo)=>{
+ test.setTimeout(120000);
+ const home=await openPublishedRole(page,request,'zamer','?artDemo=1');
+ await home.locator('[data-v2-action="catalog"]').click();
+ await home.locator('[data-v2-action="artGates"]').click();
+ await home.locator('[data-art-article="Арт.6"]').click();
+ await expect(home.locator('[data-art-reference-notice]')).toContainText('Не коммерческое предложение');
+ await home.locator('[data-art-standard-kit]').click();
+ await home.locator('[data-art-paint-color]').fill('чёрный');
+ await home.locator('[data-sheet-spec-field="color"]').fill('шоколад');
+ const button=home.locator('[data-art-calculate]'),result=home.locator('[data-art-result]');
+ await button.click();await expect(result).toContainText('56 600');await expect(result).toContainText('Учебный эталон');
+ await home.locator('[data-art-field="gateWidthMm"]').fill('3.8');
+ await expect(result).toBeEmpty();await button.click();await expect(result).toContainText('61 300');
+ await page.screenshot({path:testInfo.outputPath('art6-explicit-kit.png'),fullPage:true});
+ await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+ const dialog=page.locator('#surveyDetailsDialog');
+ await expect(dialog).toBeVisible();await dialog.getByText('Комплектация',{exact:true}).click();
+ const proposal=dialog.locator('[data-basket-proposal]');
+ await expect(proposal).toContainText('Профиль листа: С10');
+ await expect(proposal).toContainText('Толщина листа: 0,5 мм');
+ await expect(proposal).toContainText('Цвет листа: шоколад');
+ await expect(proposal).toContainText('Стандартный комплект Excel');
+ await proposal.locator('[data-proposal-quote]').click();
+ await expect(proposal.locator('[data-proposal-price]')).toContainText('Учебный эталон: 61 300');
+ await expect(dialog).toContainText('Итог сметы не рассчитан');
+ await expect(dialog.locator('[data-owner-detail-tab="finance"]')).toHaveCount(0);
+ await page.screenshot({path:testInfo.outputPath('art6-saved-reference.png'),fullPage:true});
+ await dialog.locator('[data-restore-basket]').click();await home.locator('[data-basket-edit]').first().click();
+ await expect(home.locator('[data-sheet-spec-field="color"]')).toHaveValue('шоколад');
+ await home.locator('[data-art-field="gateWidthMm"]').fill('3.81');
+ await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+ await expect(dialog).toBeVisible();await dialog.getByText('Комплектация',{exact:true}).click();
+ await proposal.locator('[data-proposal-quote]').click();
+ await expect(proposal.locator('[data-proposal-price]')).toContainText('нет учебного эталона');
+ await expect(proposal.locator('[data-proposal-price]')).not.toContainText('61 300');
+ console.log('LIVE ART6 AUDIT: exact '+expected+'; local saved explicit kit, reference recalculated, stale price cleared, no commercial total or owner controls');
 });
