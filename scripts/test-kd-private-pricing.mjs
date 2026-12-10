@@ -938,3 +938,44 @@ function runSymmetricArcTests(project,assert){
  return {cases,accepted,blocked:cases-accepted};
 }
 console.log('Symmetric arc infill review:',runSymmetricArcTests(projectForgedArcInfillLayout,assert));
+
+
+// Lowered arc and equal maximum-gap infill review; synthetic dimensions.
+function runLoweredArcTests(project,assert){
+ const i={article:'Арт.14',side:'gate',outerWidthMm:1500,innerWidthMm:1450,edgeHeightMm:1700};
+ const r={article:i.article,side:i.side,revision:'synthetic-lowered-1',arcType:'lowered',termination:'lower',arcStartOffsetMm:120,referenceWidthMm:1500,referenceRiseMm:200,barMm:20,gapMm:140,direction:'even',standardInnerWidthMm:1450,standardCount:9};
+ const q=project(i,r);assert.equal(q.status,'reviewOnly');assert.equal(q.arcStartHeightMm,1580);assert.equal(q.maxOuterHeightMm,1780);
+ assert.equal(q.layout.countPerLeaf,9);assert.equal(q.layout.gapMm,127);
+ assert.deepEqual(q.layout.edgeGapsMm,{startMm:127,endMm:127});
+ assert.deepEqual(q.blankGroups.map(x=>[x.kind,x.termination,x.count,x.lengthMm]),[['main','lower',18,null]]);
+ assert.equal(project(i,{...r,arcStartOffsetMm:null}).reason,'arcContourNeedsReview');
+ assert.equal(project(i,{...r,termination:'upper'}).reason,'verticalTerminationMissing');
+ assert.equal(project(i,{...r,firstGapMm:140}).reason,'spacingRuleMissing');
+ assert.equal(project(i,{...r,standardCount:1}).reason,'edgeGapNeedsReview');
+ assert.equal(project(i,{...r,standardCount:null}).reason,'standardCountNeedsReview');
+ assert.equal(project({...i,edgeHeightMm:100},r).reason,'heightNeedsReview');
+ assert.equal(project({...i,outerWidthMm:1800,innerWidthMm:1750},r).maxOuterHeightMm,1820);
+ assert.equal(project({...i,side:'wicket'},{...r,side:'wicket'}).blankGroups[0].count,9);
+ let count=0,accepted=0;
+ for(let w=1;w<6000;w++){
+  const result=project({...i,outerWidthMm:w+1,innerWidthMm:w},r);
+  let n=1;
+  while((w-n*r.barMm)/(n+1)>r.gapMm)n++;
+  if(w===r.standardInnerWidthMm)n=r.standardCount;
+  const g=(w-n*r.barMm)/(n+1);
+  const valid=g>0&&g<=r.gapMm;
+  assert.equal(result.status,valid?'reviewOnly':'needsVerification');
+  for(const key of ['canPurchase','canQuote','canIssue','canReleaseProduction'])assert.equal(result[key],false);
+  if(valid){
+   accepted++;
+   const l=result.layout;
+   assert.equal(l.countPerLeaf,n);assert.equal(l.gapMm,g);assert.equal(l.edgeGapsMm.startMm,g);
+   if(Math.abs(l.startEdgesMm[n-1]+r.barMm+g-w)>1e-8)throw Error('width balance');
+   for(let j=0;j<n;j++)if(Math.abs(l.startEdgesMm[j]+l.startEdgesMm[n-1-j]+r.barMm-w)>1e-8)throw Error('symmetry');
+   assert.equal(result.blankGroups[0].lengthMm,null);
+  }
+  count++;
+ }
+ return {cases:count,accepted,blocked:count-accepted};
+}
+console.log('Lowered arc infill review:',runLoweredArcTests(projectForgedArcInfillLayout,assert));
