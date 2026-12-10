@@ -765,6 +765,16 @@ kd_setting_set('gate_excel_prices',['version'=>2,'prices'=>$prices,'standardPric
    const incomplete=projectReleasedOrderEconomics(scope,{...rated,tasks:rated.tasks.filter(t=>t.orderId!==scope.orderId||t.operation!=='painting')},facts,actor);
    const materialVariant=patch=>projectReleasedOrderEconomics(scope,rated,{...facts,materialConsumption:{...materialConsumption,...patch}},actor);
    const materialChecks=[materialVariant({completeItemIds:[]}),materialVariant({batches:[{...batch,receivedCostKop:null}]}),materialVariant({completeItemIds:[],allocations:[]}),materialVariant({allocations:[{...allocation,quantity:3}]})];
+   const {approximateMaterialBalance}=await import('/surveyor-app/v2-stock-training.js');
+   const approvedUsage={...scope,operations:scope.operations.map(op=>({...op,materialUsage:op.operation==='fabrication'?[{materialId:'synthetic-tube',quantity:4000}]:[]}))};
+   const auto=projectReleasedOrderEconomics(approvedUsage,rated,null,actor);
+   const waiting=projectReleasedOrderEconomics(approvedUsage,{...rated,tasks:rated.tasks.map(t=>t.id===pilot.id?{...t,status:'completed',acceptedAt:null,accrual:null}:t)},null,actor);
+   const unknown=projectReleasedOrderEconomics(scope,rated,null,actor);
+   const uncertain=projectReleasedOrderEconomics({...approvedUsage,operations:approvedUsage.operations.map(op=>op.operation==='fabrication'?{...op,materialUsage:[{materialId:'synthetic-tube',quantity:null}]}:op)},rated,null,actor);
+   const events=[{id:'synthetic-count',materialId:'synthetic-tube',kind:'count',quantity:10000,reason:'synthetic count',at:'2020-01-01T00:00:00.000Z'},...auto.estimatedUsage.events];
+   const balance=approximateMaterialBalance({materialId:'synthetic-tube',events,demand:null},actor);
+   let repeatedDenied=false;try{approximateMaterialBalance({materialId:'synthetic-tube',events:[...events,...auto.estimatedUsage.events],demand:null},actor)}catch{repeatedDenied=true}
+   const automaticUsage={auto:auto.estimatedUsage,waiting:waiting.estimatedUsage,unknown:unknown.estimatedUsage,uncertain:uncertain.estimatedUsage,balance,repeatedDenied,actualCost:auto.calculation.actual.cost,profit:auto.calculation.actual.result,replay:JSON.stringify(auto.estimatedUsage)===JSON.stringify(projectReleasedOrderEconomics(approvedUsage,rated,null,actor).estimatedUsage)};
    const materialRejects=[{allocations:[allocation,allocation]},{allocations:[allocation,{...allocation,eventId:'overlap',orderId:'another-order',offset:2}]},{allocations:[{...allocation,quantity:11}]},{configurationRevision:1},{allocations:[{...allocation,itemId:'foreign'}]}].map(p=>rejectsJoin(scope,rated,{...facts,materialConsumption:{...materialConsumption,...p}}));
    materialRejects.push(rejectsJoin(scope,rated,{...facts,records:[{...sourceRecord,actual:{...actual,costs:{...actual.costs,materials:250000}}}]}));
    const joinChecks=[rejectsJoin(scope,response,{...facts,orderId:'synthetic-order'}),rejectsJoin(scope,response,{...facts,configurationRevision:1}),rejectsJoin(scope,response,{...facts,contractRevision:2}),rejectsJoin(scope,response,{...facts,records:[{...sourceRecord,actual:{...actual,costs:{...actual.costs,wages:1}}}]}),rejectsJoin(scope,response,{...facts,records:[{...sourceRecord,configurationKey:'stale'}]}),rejectsJoin(scope,{...response,tasks:response.tasks.map(t=>t.id===pilot.id?{...t,itemId:'other-item'}:t)},facts),rejectsJoin(scope,response,facts,{id:'surveyor:71',role:'welder'}),rejectsJoin(scope,{...response,tasks:[...response.tasks,{...pilot,id:'ci-duplicate-operation'}]},facts)];
@@ -796,7 +806,7 @@ kd_setting_set('gate_excel_prices',['version'=>2,'prices'=>$prices,'standardPric
    apply('operationPayment',payment(w,13400,'ci-balance'));
    const final=trainingPayrollAccountMonth(account,owner,month,'2026-12-10');
    const settlement=trainingPayrollAccountSettlement(account,owner).summary;
-   return {groups,versions,monthly,own,boundary,afterAdvance,final,settlement,unknownDenied,overpayDenied,invalidDateRejected,postIntegrity,joined,noFacts,completed,incomplete,joinChecks,materialChecks,materialRejects,duplicate:rejects(duplicate,actor),staff:rejects(response,{id:'surveyor:71',role:'welder'})};
+   return {groups,versions,monthly,own,boundary,afterAdvance,final,settlement,unknownDenied,overpayDenied,invalidDateRejected,postIntegrity,joined,noFacts,completed,incomplete,joinChecks,materialChecks,materialRejects,automaticUsage,duplicate:rejects(duplicate,actor),staff:rejects(response,{id:'surveyor:71',role:'welder'})};
   },ownerSnapshot);
   const pilot=projection.groups.find(g=>g.orderId==='approved-order');
   eq([pilot.knownAccruedKop,pilot.acceptedCount,pilot.unknownCount,pilot.unacceptedCount,pilot.acceptedAccruedKop,pilot.paidKop,pilot.actualCostKop,pilot.profitKop,pilot.canPostPayment],[23400,2,1,0,null,null,null,null,false],'pilot accounting source: no invented rate, payment or profit');
@@ -807,6 +817,10 @@ kd_setting_set('gate_excel_prices',['version'=>2,'prices'=>$prices,'standardPric
   eq(projection.incomplete.calculation.actual.result,null,'missing task blocks profit');
   eq(projection.materialChecks.map(x=>[x.consumption[0].knownCostKop,x.consumption[0].costKop,x.calculation.actual.result]),[[100000,null,null],[null,null,null],[null,null,null],[75000,75000,185000]],'partial, unknown price, unused lot, reduced net consumption');
   check(projection.materialRejects.every(Boolean),'reject duplicate or overlapping consumption even across orders, overdraw, stale source, unknown item and manual duplicate cost');
+  const autoUsage=projection.automaticUsage;
+  eq([autoUsage.auto.complete,autoUsage.auto.events.length,autoUsage.auto.events[0].quantity,autoUsage.balance.estimatedBalance,autoUsage.waiting.events.length],[true,1,4000,6000,0],'accepted operation consumes approved quantity once in existing balance projection');
+  eq([autoUsage.unknown.complete,autoUsage.unknown.missing.length,autoUsage.uncertain.complete,autoUsage.uncertain.events[0].quantity,autoUsage.actualCost,autoUsage.profit],[false,2,false,null,null,null],'missing norms stay unknown; estimated consumption never implies actual cost');
+  check(autoUsage.replay&&autoUsage.repeatedDenied,'automatic consumption deterministic replay and duplicate detection');
   check(projection.joinChecks.every(Boolean),'reject foreign order, stale revision, duplicate operation, manual wages and employee access');
   const previous=projection.groups.find(g=>g.orderId==='synthetic-order');
   eq([previous.wages.knownKop,previous.installation.knownKop,previous.knownAccruedKop,previous.unknownCount],[12300,45600,57900,1],'contractor and wages kept separate');

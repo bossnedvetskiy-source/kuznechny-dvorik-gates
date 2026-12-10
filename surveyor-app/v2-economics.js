@@ -109,6 +109,25 @@ export function projectReleasedOrderEconomics(scope,response,financialSource,act
  calculateBasketEconomics(items,records);
  const existing=new Map(records.map(row=>[row.id,row]));
  const material=basketMaterialQuantities(items);
+ // The authorized released scope may carry approved consumption norms per
+ // operation in the material catalogue's integer base unit. Missing norms
+ // are unknown, not zero. No draft BOM, purchase count or cost enters here.
+ const usageEvents=[],missingUsage=[];
+ const stockId=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(v);
+ for(const op of expected.values()){
+  const norm=op.materialUsage;
+  if(norm!==undefined){
+   if(!Array.isArray(norm)||new Set(norm.map(n=>n?.materialId)).size!==norm.length||norm.some(n=>!plain(n)||Object.keys(n).length!==2||!stockId(n.materialId)||!(n.quantity===null||Number.isSafeInteger(n.quantity)&&n.quantity>0)))throw Error('Проверьте утверждённые нормы расхода');
+  }
+  const task=actualOps.get(opKey(op));
+  if(task?.status!=='accepted')continue;
+  if(norm===undefined){missingUsage.push({itemId:op.itemId,operation:op.operation,taskId:task.id});continue}
+  if(!stockId(task.id))throw Error('Неоднозначный идентификатор расхода');
+  const at=new Date(task.acceptedAt.replace(' ','T').replace(/\.(\d{3})\d{3}$/,' .$1'.trim())+(task.acceptedAt.includes(' ')?'Z':'')).toISOString();
+  for(const n of norm)usageEvents.push({id:task.id,sourceId:task.id,materialId:n.materialId,kind:'consumption',quantity:n.quantity,at});
+ }
+ usageEvents.sort((a,b)=>a.at.localeCompare(b.at)||a.id.localeCompare(b.id)||a.materialId.localeCompare(b.materialId));
+ const estimatedUsage={status:'calculatedFromAcceptedOperations',complete:missingUsage.length===0&&usageEvents.every(e=>e.quantity!==null),events:usageEvents,missing:missingUsage,canPost:false};
  const consumption=orderMaterialConsumption(scope,financialSource?.materialConsumption,actor);
  const consumedById=new Map(consumption.map(row=>[row.itemId,row]));
  const progress=[],merged=items.map(item=>{
@@ -134,7 +153,7 @@ export function projectReleasedOrderEconomics(scope,response,financialSource,act
   return {id:item.id,kind:item.kind,configurationKey:economicsConfigurationKey(item),...(row?.planned?{planned:row.planned}:{}),actual:{revenue:old.revenue,costs,sourceRevision:old.sourceRevision??'production-projection-v1'}};
  });
  const calculation=calculateBasketEconomics(items,merged);
- return {...identity,status:'readOnlyProjection',production:progress,materials:material.lines,consumption,calculation,canPost:false,canReleaseProduction:false};
+ return {...identity,status:'readOnlyProjection',production:progress,materials:material.lines,estimatedUsage,consumption,calculation,canPost:false,canReleaseProduction:false};
 }
 
 // Only calculated public prices belong to public estimate responses; never
