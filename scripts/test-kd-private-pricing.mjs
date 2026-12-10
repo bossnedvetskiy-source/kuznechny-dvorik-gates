@@ -1075,7 +1075,7 @@ console.log('Centred pattern band review:',runCenteredPatternTests(projectCenter
 
 // Same draft and geometry source, three independent panels, no inferred symmetry.
 {
- const {projectCenteredPatternDraft:project,calculateForgedDraftScenario:cost}=await import('./kd-private-pricing.mjs');
+ const {projectCenteredPatternDraft:project,calculateForgedDraftScenario:cost,centeredPatternConstructionKey:key}=await import('./kd-private-pricing.mjs');
  let count=0;
  const dim={gateWidthMm:3300,gateHeightMm:1700,wicketWidthMm:900,wicketHeightMm:1600};
  for(const article of ['Арт.6','Арт.18'])for(const product of ['set','gate','wicket'])for(const finished of product==='set'?[true,false]:[false]){
@@ -1084,7 +1084,7 @@ console.log('Centred pattern band review:',runCenteredPatternTests(projectCenter
   const dimensions=Object.fromEntries(keys.map(k=>[k,dim[k]]));
   const ids=product==='set'?['gateLeft','gateRight','wicket']:product==='gate'?['gateLeft','gateRight']:['wicket'];
   const panels=Object.fromEntries(ids.map((id,i)=>[id,{bottomInnerMm:25,hingeTopInnerMm:(id==='wicket'?1500:1600)-i*11,lowerFaceMm:20,upperFaceMm:30}]));
-  const e={version:1,article,product,dimensions,sourceRevision:'synthetic-source',ruleRevision:'synthetic-rule',clearGapMm:220,panels};
+  const e={version:1,article,product,dimensions,sourceRevision:'synthetic-source',ruleRevision:'synthetic-rule',clearGapMm:220,panels,constructionKey:key(draft)};
   const before=JSON.stringify([draft,e]),q=project(draft,e);
   assert.equal(q.status,'reviewOnly');assert.deepEqual(q.panels.map(p=>p.id),ids);
   for(const p of q.panels){
@@ -1094,6 +1094,15 @@ console.log('Centred pattern band review:',runCenteredPatternTests(projectCenter
   assert.equal(JSON.stringify([draft,e]),before);
   for(const key of ['canPurchase','canQuote','canIssue','canReleaseProduction'])assert.equal(q[key],false);
   assert.equal(project(draft).reason,'patternPanelEvidenceMissing');
+  assert.equal(project(draft,{...e,constructionKey:undefined}).reason,'patternEvidenceMismatch');
+  assert.equal(project({...draft,options:{...draft.options,posts:true}},e).reason,'patternEvidenceMismatch');
+  assert.equal(project({...draft,options:{...draft.options,installation:true}},e).reason,'patternEvidenceMismatch');
+  if(finished)assert.equal(project({...draft,hardwareSpec:'standard'},e).reason,'patternEvidenceMismatch');
+  else{
+   const hinge=product==='wicket'?'wicketHinges':'gateHinges';
+   assert.equal(project({...draft,forgedFrame:{...draft.forgedFrame,hardware:{[hinge]:'installed'}}},e).reason,'patternEvidenceMismatch');
+   if(product==='set'){const other={...draft};delete other.forgedFrame;delete other.fill;assert.equal(project(other,e).reason,'patternEvidenceMismatch');}
+  }
   assert.equal(project({...draft,patternPosition:'standard'},e).reason,'centeredPatternNotSelected');
   for(const k of keys)assert.equal(project({...draft,dimensions:{...dim,[k]:dim[k]+1}},e).reason,'patternEvidenceMismatch');
   const missing={...panels};delete missing[ids[0]];

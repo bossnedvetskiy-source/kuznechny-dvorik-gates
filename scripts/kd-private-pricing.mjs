@@ -682,6 +682,15 @@ export function projectCenteredPatternBand(input){
 }
 
 
+// Bind geometry evidence to the exact construction scope, not dimensions alone.
+// The key is an identity check, not a signature or authorization.
+export function centeredPatternConstructionKey(draft){
+ const frame=Object.hasOwn(draft,'forgedFrame')?normalizeForgedFrame(draft.forgedFrame):null;
+ if(!frame&&draft.hardwareSpec!==undefined&&draft.hardwareSpec!=='standard')throw Error('Проверьте фурнитуру');
+ const q=artGateRequest(draft.article,draft.dimensions,draft.options);
+ return JSON.stringify([1,frame?'forgedFrame':'finished',frame?.product??'set',frame?.hardware??draft.hardwareSpec??null,q.installation,q.posts]);
+}
+
 // Private adapter: bind independently reviewed hinge-side surfaces to the exact
 // selected opening and panel. Never derive them from catalogue photos or a
 // nominal height; never use the standard cut list for an alternate ornament.
@@ -702,10 +711,11 @@ export function projectCenteredPatternDraft(draft,evidence){
  }
  artGateRequest(draft.article,dimensions,draft.options);
  const ids=product==='set'?['gateLeft','gateRight','wicket']:product==='gate'?['gateLeft','gateRight']:['wicket'];
+ const constructionKey=centeredPatternConstructionKey(draft);
  if(evidence===undefined||evidence===null)return unavailable('patternPanelEvidenceMissing');
  const code=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(v);
- if(!plain(evidence)||Object.keys(evidence).some(k=>!['version','article','product','dimensions','sourceRevision','ruleRevision','clearGapMm','panels'].includes(k))||evidence.version!==1||!code(evidence.sourceRevision)||!code(evidence.ruleRevision)||!plain(evidence.dimensions)||!plain(evidence.panels))throw Error('Проверьте источник геометрии');
- if(evidence.article!==draft.article||evidence.product!==product||Object.keys(evidence.dimensions).length!==Object.keys(dimensions).length||Object.keys(dimensions).some(k=>evidence.dimensions[k]!==dimensions[k]))return unavailable('patternEvidenceMismatch');
+ if(!plain(evidence)||Object.keys(evidence).some(k=>!['version','article','product','dimensions','sourceRevision','ruleRevision','clearGapMm','panels','constructionKey'].includes(k))||evidence.version!==1||!code(evidence.sourceRevision)||!code(evidence.ruleRevision)||!plain(evidence.dimensions)||!plain(evidence.panels))throw Error('Проверьте источник геометрии');
+ if(evidence.constructionKey!==constructionKey||evidence.article!==draft.article||evidence.product!==product||Object.keys(evidence.dimensions).length!==Object.keys(dimensions).length||Object.keys(dimensions).some(k=>evidence.dimensions[k]!==dimensions[k]))return unavailable('patternEvidenceMismatch');
  if(Object.keys(evidence.panels).some(k=>!ids.includes(k)))throw Error('Лишнее полотно');
  if(ids.some(id=>!Object.hasOwn(evidence.panels,id)))return unavailable('patternPanelEvidenceMissing');
  const panels=[];
@@ -719,5 +729,5 @@ export function projectCenteredPatternDraft(draft,evidence){
   if(q.status!=='reviewOnly')return unavailable(q.reason);
   panels.push({id,side,...q});
  }
- return {version:1,status:'reviewOnly',article:draft.article,product,patternPosition:pattern,dimensions,sourceRevision:evidence.sourceRevision,ruleRevision:evidence.ruleRevision,panels,missing:['articleMemberMapping','hardwareClearance','approvedDrawing','verifiedBlankLengths'],...locks};
+ return {version:1,status:'reviewOnly',article:draft.article,product,patternPosition:pattern,dimensions,constructionKey,sourceRevision:evidence.sourceRevision,ruleRevision:evidence.ruleRevision,panels,missing:['articleMemberMapping','hardwareClearance','approvedDrawing','verifiedBlankLengths'],...locks};
 }
