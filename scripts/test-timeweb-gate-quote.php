@@ -282,6 +282,9 @@ foreach ([[],['gateWidthMm'=>3400],['gateHeightMm'=>2000],['wicketWidthMm'=>1100
     $line['draft']=array_merge($line['draft'],$standardKit);
     $actual=kd_surveyor_estimate_readonly_data(['items'=>[$line]],$catalog,$stored,$services)['rows'][0];
     if($actual['status']!=='calculated'||$actual['quote']['prices']!==$dimensionOnly['quote']['prices']||$actual['pricingBasis']!==['policy'=>'art6-standard-v1',...$standardKit])throw new RuntimeException('Standard Art.6 selected kit changed the Excel price');
+    $line['draft']['patternPosition']='center-v1';
+    $center=kd_surveyor_estimate_readonly_data(['items'=>[$line]],$catalog,$stored,$services);
+    if($center['rows'][0]['status']!=='calculated'||$center['rows'][0]['quote']['prices']!==$actual['quote']['prices']||$center['rows'][0]['pricingBasis']!==[...$actual['pricingBasis'],'patternPosition'=>'center-v1']||$center['totalRub']!==null||$center['canIssue']!==false||$center['canReleaseProduction']!==false)throw new RuntimeException('Centered Art.6 price or release boundary changed');
 }
 foreach ([
  ['article'=>'Арт.18'],['fill'=>'open'],['hardwareSpec'=>null],
@@ -298,8 +301,8 @@ foreach ([
 }
 fwrite(STDOUT,"Art.6 standard kit: 5 unchanged dimensional prices, 10 incompatible configurations denied\n");
 
-// Centered ornament configuration must not silently become the standard quote
-// when an older/direct client submits it. Standard and absent stay equivalent.
+// Centered Art.6 requires the exact kit; other or malformed configurations
+// stay blocked. Standard and absent stay equivalent.
 $patternChecks=0;
 foreach (['Арт.6','Арт.18','Арт.31'] as $article) foreach ([[], $standardKit] as $kit) {
     $line=$items['items'][0];
@@ -313,17 +316,18 @@ foreach (['Арт.6','Арт.18','Арт.31'] as $article) foreach ([[], $standa
         if ($standardReply!==$original) throw new RuntimeException('Explicit standard ornament changed pricing');
     }
     foreach (['center-v1',null,false,true,0,'center','bogus',[]] as $value) {
+        if($value==='center-v1'&&$article==='Арт.6'&&$kit===$standardKit)continue; // Covered by the positive parity matrix above.
         $blocked=$line;$blocked['draft']['patternPosition']=$value;
         $mixed=$items;$blocked['id']='pattern-guard';$mixed['items'][]=$blocked;
         $reply=kd_surveyor_estimate_readonly_data($mixed,$catalog,$stored,$services);
         $row=$reply['rows'][2];
         if ($row['id']!=='pattern-guard'||$row['status']!=='unavailable'||$row['reason']!=='configuration_not_priced'||$row['quote']!==null||
             $reply['rows'][0]['quote']['prices']['total']!==94300||$reply['totalRub']!==null||$reply['canIssue']!==false||$reply['canReleaseProduction']!==false)
-            throw new RuntimeException('Alternate ornament accepted by standard pricing');
+            throw new RuntimeException('Unsupported ornament accepted by standard pricing');
         $patternChecks++;
     }
 }
-fwrite(STDOUT,"Ornament pricing guard: {$patternChecks} blocked direct requests; explicit standard parity\n");
+fwrite(STDOUT,"Ornament pricing guard: {$patternChecks} blocked direct requests; 5 centered Art.6 price parity cases; explicit standard parity\n");
 
 
 

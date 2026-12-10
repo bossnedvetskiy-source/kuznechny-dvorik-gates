@@ -674,17 +674,18 @@ function kd_surveyor_art_price_source(mixed $saved): array
 // Match the versioned standard-kit scope, not the price formula.
 function kd_surveyor_art_pricing_basis(array $draft): array|false|null
 {
-    // Match the editor: alternate or malformed ornament positions cannot use the standard quote.
-    if (array_key_exists('patternPosition',$draft)&&$draft['patternPosition']!=='standard') return false;
+    // Centered Art.6 keeps its approved kit price but requires separate drawing review.
+    $centered=($draft['patternPosition']??null)==='center-v1'&&($draft['article']??null)==='Арт.6';
+    if (array_key_exists('patternPosition',$draft)&&$draft['patternPosition']!=='standard'&&!$centered) return false;
     $markers=['forgedFrame','fill','sheetSpec','paintSpec','hardwareSpec'];
-    if (!array_intersect($markers,array_keys($draft))) return null;
+    if (!array_intersect($markers,array_keys($draft))) return $centered?false:null;
     if (($draft['article']??null)!=='Арт.6'||array_key_exists('forgedFrame',$draft)||($draft['fill']??null)!=='sheet'||($draft['hardwareSpec']??null)!=='standard') return false;
     $s=$draft['sheetSpec']??null;$p=$draft['paintSpec']??null;
     if (!is_array($s)||array_diff(array_keys($s),['material','profile','thicknessMm','color'])||($s['material']??null)!=='profileSheet'||!is_string($s['profile']??null)||!preg_match('/^[СC]10$/iuD',$s['profile'])||(!is_int($s['thicknessMm']??null)&&!is_float($s['thicknessMm']??null))||(float)$s['thicknessMm']!==0.5) return false;
     if (array_key_exists('color',$s)&&(!is_string($s['color'])||!preg_match('/^шоколад$/iuD',$s['color']))) return false;
     if (!is_array($p)||array_diff(array_keys($p),['mode','color'])||($p['mode']??null)!=='lacquer') return false;
     if (array_key_exists('color',$p)&&(!is_string($p['color'])||!preg_match('/^(?:ч[её]рный|шоколад)$/iuD',$p['color']))) return false;
-    return ['policy'=>'art6-standard-v1','fill'=>'sheet','sheetSpec'=>$s,'paintSpec'=>$p,'hardwareSpec'=>'standard'];
+    return ['policy'=>'art6-standard-v1','fill'=>'sheet','sheetSpec'=>$s,'paintSpec'=>$p,'hardwareSpec'=>'standard',...($centered?['patternPosition'=>'center-v1']:[])];
 }
 function kd_surveyor_estimate_readonly_data(array $body, array $catalog, mixed $saved, mixed $serviceRates): array
 {

@@ -233,7 +233,33 @@ console.log('Forged frame matrix: '+frameChecks+' scenarios across '+ART_GATE_CA
  }
  for(const article of ART_GATE_CATALOG.map(x=>x.article).filter(a=>!['Арт.6','Арт.18'].includes(a)))assert.throws(()=>normalizePatternPosition(article,'center-v1'));
  for(const value of [null,true,'center','bogus',{}])assert.throws(()=>normalizePatternPosition('Арт.6',value));
- console.log('Centered ornament configuration: recovery, basket, drawing, proposal, legacy identity and release locks');
+ // Approved finished Art.6: price parity, exact variant binding, no release.
+ const {makeArtReferenceEstimate,requestEstimate,validateEstimateReply,createArtGateQuoteProvider}=await import('../surveyor-app/v2-estimate-quote.js');
+ const kit={article:'Арт.6',dimensions:{...ART_GATE_STANDARD},options:{posts:false,installation:false},fill:'sheet',sheetSpec:{material:'profileSheet',profile:'С10',thicknessMm:0.5},paintSpec:{mode:'lacquer'},hardwareSpec:'standard'};
+ for(const patch of [{},{gateWidthMm:3800},{wicketWidthMm:1100}]){
+  const standard=basketLine('artGates',{...kit,dimensions:{...kit.dimensions,...patch}}).draft;
+  const centered=basketLine('artGates',{...standard,patternPosition:'center-v1'}).draft;
+  const row=draft=>({id:'art6-price',kind:'artGates',draft});
+  const provider=async input=>makeArtReferenceEstimate(input);
+  const old=await requestEstimate([row(standard)],provider,{referenceOnly:true});
+  const next=await requestEstimate([row(centered)],provider,{referenceOnly:true});
+  assert.equal(next.calculatedCount,1);assert.equal(next.lines[0].priceRub,old.lines[0].priceRub);
+  assert.equal(next.lines[0].pricingBasis.patternPosition,'center-v1');
+  assert.equal(next.canIssue,false);assert.equal(next.canReleaseProduction,false);
+  const {article,dimensions,options}=centered;
+  const editor=await createArtGateQuoteProvider(provider,{referenceOnly:true})({article,...dimensions,...options},centered);
+  assert.equal(editor.quote.prices.total,next.lines[0].priceRub);
+  const wrong=makeArtReferenceEstimate({items:[row(standard)]});
+  assert.throws(()=>validateEstimateReply([row(centered)],wrong,{referenceOnly:true}));
+  assert.equal(artGateDimensionModel(centered).canReleaseProduction,false);
+  const order={id:'center-price-order',version:1,configurationRevision:1,contractStatus:'draft',productionStatus:'blocked',canIssueContract:false,canReleaseProduction:false,source:{items:[row(centered)]}};
+  assert.equal(orderDrawingRequirements(order,owner).rows[0].materials.canPurchase,false);
+  assert.equal(prepareProposal([row(centered)]).canIssue,false);
+ }
+ for(const change of [{article:'Арт.18'},{fill:'open'},{hardwareSpec:null},{patternPosition:'bogus'}]){
+  assert.equal(artGatePricingBasis({...kit,patternPosition:'center-v1',...change}),null);
+ }
+ console.log('Centered ornament configuration: recovery, basket, drawing, proposal, legacy identity, Art.6 Excel parity and release locks');
  }
 
 const correctedRegressions = [

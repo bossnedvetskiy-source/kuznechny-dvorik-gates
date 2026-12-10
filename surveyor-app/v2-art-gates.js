@@ -417,16 +417,18 @@ export function normalizePatternPosition(article,value){
 export function artGatePricingBasis(draft){
  const markers=['forgedFrame','fill','sheetSpec','paintSpec','hardwareSpec'];
  if(!draft||typeof draft!=='object'||Array.isArray(draft))return null;
- // An unreviewed alternate geometry must not be quoted as the standard drawing.
- if(draft.patternPosition!==undefined&&draft.patternPosition!=='standard')return null;
- if(!markers.some(k=>Object.hasOwn(draft,k)))return undefined;
+ // A centered ornament changes the drawing, not the approved Art.6 Excel price.
+ // Require the complete matching kit; never fall back to dimension-only pricing.
+ const centered=draft.patternPosition==='center-v1'&&draft.article==='Арт.6';
+ if(draft.patternPosition!==undefined&&draft.patternPosition!=='standard'&&!centered)return null;
+ if(!markers.some(k=>Object.hasOwn(draft,k)))return centered?null:undefined;
  if(draft.article!=='Арт.6'||Object.hasOwn(draft,'forgedFrame')||draft.fill!=='sheet'||draft.hardwareSpec!=='standard')return null;
  const s=draft.sheetSpec,p=draft.paintSpec,object=v=>v&&typeof v==='object'&&!Array.isArray(v);
  if(!object(s)||Object.keys(s).some(k=>!['material','profile','thicknessMm','color'].includes(k))||s.material!=='profileSheet'||typeof s.profile!=='string'||!/^[СC]10$/iu.test(s.profile)||s.thicknessMm!==0.5)return null;
  if(Object.hasOwn(s,'color')&&(typeof s.color!=='string'||!/^шоколад$/iu.test(s.color)))return null;
  if(!object(p)||Object.keys(p).some(k=>!['mode','color'].includes(k))||p.mode!=='lacquer')return null;
  if(Object.hasOwn(p,'color')&&(typeof p.color!=='string'||!/^(?:ч[её]рный|шоколад)$/iu.test(p.color)))return null;
- return {policy:'art6-standard-v1',fill:'sheet',sheetSpec:{material:s.material,profile:s.profile,thicknessMm:s.thicknessMm,...(Object.hasOwn(s,'color')?{color:s.color}:{})},paintSpec:{mode:p.mode,...(Object.hasOwn(p,'color')?{color:p.color}:{})},hardwareSpec:'standard'};
+ return {policy:'art6-standard-v1',fill:'sheet',sheetSpec:{material:s.material,profile:s.profile,thicknessMm:s.thicknessMm,...(Object.hasOwn(s,'color')?{color:s.color}:{})},paintSpec:{mode:p.mode,...(Object.hasOwn(p,'color')?{color:p.color}:{})},hardwareSpec:'standard',...(centered?{patternPosition:'center-v1'}:{})};
 }
 export function artGatePaintLabel(value){
  const p=normalizeArtGatePaint(value);
@@ -509,7 +511,7 @@ export function mountArtGateCatalog(root,{onBack,onLegacy,draft,onDraft,onQuote,
   const price=detail.querySelector('[data-art-price]');
   try{const q=artGateSnapshot(selected.article,dimensions);price.textContent=forged?'Цена каркаса не рассчитана: требуется утверждённая спецификация и тарифы.':q.standard?'Справочная цена: '+money(q.referenceRub)+' · не подтверждена на текущую дату':'Нестандартный размер: нужна актуальная формула расчёта. Цена не подставляется.';}
   catch(e){price.textContent=e.message;}
-  if(patternPosition==='center-v1')price.textContent+=' · Узор по центру: индивидуальный чертёж и цена требуют проверки. Формула Excel не изменена.';
+  if(patternPosition==='center-v1')price.textContent+=forged?' · Узор по центру: чертёж и себестоимость требуют проверки.':quoteAllowed()?' · Узор по центру: цена по Excel без доплаты. Чертёж требует проверки.':' · Узор по центру: подтвердите комплектацию для расчёта цены. Чертёж требует проверки.';
   const button=detail.querySelector('[data-art-calculate]');
   if(button)button.disabled=!quoteAllowed();
   detail.querySelector('[data-art-result]')?.replaceChildren();

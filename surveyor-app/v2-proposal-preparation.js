@@ -31,7 +31,7 @@ function finishedArticleDetails(d){
   if(sheets.length)rows.push(['Предварительная потребность в листах',sheets.map(r=>r.quantity+' шт. × '+measuredMetres(r.lengthMm)+' м').join('; ')+' · не заказ поставщику']);
  }
  rows.push(['Покраска металла',artGatePaintLabel(d.paintSpec)||'Уточнить'],['Фурнитура',d.hardwareSpec==='standard'?'Стандартный комплект':'Уточнить']);
- if(artGatePricingBasis(d)?.policy==='art6-standard-v1')rows.push(['Расчётная комплектация','Стандартный комплект Excel']);
+ if(artGatePricingBasis(d)?.policy==='art6-standard-v1')rows.push(['Расчётная комплектация',d.patternPosition==='center-v1'?'Стандартная цена Excel · чертёж требует проверки':'Стандартный комплект Excel']);
  rows.push(['Новые усиленные столбы',yn(d.options.posts)],['Монтаж',yn(d.options.installation)]);
  return rows;
 }
