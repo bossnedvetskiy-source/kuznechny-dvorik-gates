@@ -166,6 +166,53 @@ jobs:
       - name: Verify exact browser test coverage before distributing
         if: success() && steps.isolation.outcome == 'success'
         run: node scripts/kd-v2-ci-scope.mjs verify
+      # The private review engine is shipped as code only, never private input.
+      # git archive reads the tracked, exact commit; no working-tree rate books.
+      - name: Package exact private calculation engine for offline review
+        if: success() && steps.isolation.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          out="$RUNNER_TEMP/kd-private-engine"
+          mkdir -p "$out" "$RUNNER_TEMP/kd-private-engine-check"
+          git archive --format=tar.gz --output="$out/source.tar.gz" "$GITHUB_SHA" -- \
+            scripts/kd-private-pricing.mjs \
+            evroshtaketnik/engine.js \
+            surveyor-app/3d-gate-frame.js \
+            surveyor-app/3d-layout.js \
+            surveyor-app/3d-sliding-frame.js \
+            surveyor-app/3d-sliding-installation.js \
+            surveyor-app/simple-gate-engine.js \
+            surveyor-app/simple-gate-quote.js \
+            surveyor-app/v2-art-gates.js \
+            surveyor-app/v2-dimension-units.js \
+            surveyor-app/v2-picket-quote.js \
+            surveyor-app/v2-pickets.js \
+            surveyor-app/v2-scenario-pricing.js \
+            surveyor-app/v2-sheet-spec.js \
+            surveyor-app/v2-swing-frame.js
+          printf '%s\n' "$GITHUB_SHA" > "$out/SOURCE_SHA.txt"
+          (cd "$out" && sha256sum source.tar.gz > SHA256SUMS)
+          tar -xzf "$out/source.tar.gz" -C "$RUNNER_TEMP/kd-private-engine-check"
+          test "$(find "$RUNNER_TEMP/kd-private-engine-check" -type f | wc -l)" = 15
+          (
+            cd "$RUNNER_TEMP/kd-private-engine-check"
+            node --experimental-default-type=module --input-type=module -e "import {calculateFinishedArticlePartialScenario} from './scripts/kd-private-pricing.mjs'; if(typeof calculateFinishedArticlePartialScenario !== 'function') process.exit(1); console.log('Private review engine: isolated module import verified')"
+          )
+      - name: Store private review engine source only (no rates or customer data)
+        if: success() && steps.isolation.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: kd-private-engine-source
+          path: |
+            ${{ runner.temp }}/kd-private-engine/source.tar.gz
+            ${{ runner.temp }}/kd-private-engine/SOURCE_SHA.txt
+            ${{ runner.temp }}/kd-private-engine/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0
+
       - name: Store isolated static preview (no deployment)
         if: (success() || failure()) && steps.isolation.outcome == 'success'
         uses: actions/upload-artifact@v4
