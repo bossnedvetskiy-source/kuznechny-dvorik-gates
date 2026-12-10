@@ -705,3 +705,51 @@ test('built-in field errors identify the actual dimension and saved line describ
  await home.locator('[data-basket-add]').click();
  const line=home.locator('[data-basket-line]');await expect(line).toHaveCount(1);await expect(line).toContainText('встроенная калитка');await expect(line).toContainText('правая створка');await expect(line).toContainText('0,15 м');
 });
+
+
+test('centered ornament survives phone basket recovery and saved configuration without release',async({page})=>{
+ test.setTimeout(90000);
+ const route='/kuznechny-dvorik-gates/kd-v2/';
+ const requests=[];page.on('request',r=>requests.push({method:r.method(),url:r.url()}));
+ await page.goto(route);
+ await expect(page.locator('#loginForm button[type=submit]')).toBeEnabled({timeout:20000});
+ await page.locator('#loginInput').fill('zamer');await page.locator('#passwordInput').fill('1234');await page.locator('#loginForm button[type=submit]').click();
+ const home=page.locator('#v2HomeScreen');await expect(home).toBeVisible({timeout:20000});
+ await home.locator('[data-v2-action="catalog"]').click();await home.locator('[data-v2-action="artGates"]').click();
+ const position=home.locator('[data-art-pattern-position]');
+ await home.locator('[data-art-article="Арт.6"]').click();await expect(position).toHaveValue('standard');
+ await position.selectOption('center-v1');
+ await expect(home.locator('[data-art-calculate]')).toBeDisabled();
+ await home.locator('[data-art-live-details]>summary').click();
+ await expect(home.locator('[data-art-live-sheet]')).toContainText('По центру внутренней высоты у петель');
+ await home.locator('[data-art-article="Арт.18"]').click();await expect(position).toHaveValue('standard');
+ await position.selectOption('center-v1');await home.locator('[data-art-article="Арт.6"]').click();await expect(position).toHaveValue('standard');
+ await position.selectOption('center-v1');await home.locator('[data-basket-add]').click();
+ await expect(home.locator('[data-basket-line]')).toContainText('узор по центру');
+ await home.locator('[data-basket-back]').click();await home.locator('[data-v2-action="artGates"]').click();
+ await home.locator('[data-art-article="Арт.18"]').click();await expect(position).toHaveValue('standard');
+ await position.selectOption('center-v1');await home.locator('[data-basket-add]').click();
+ await expect(home.locator('[data-basket-line]')).toHaveCount(2);
+ await home.locator('[data-basket-edit]').last().click();await expect(position).toHaveValue('center-v1');
+ await page.reload();await expect(home).toBeVisible({timeout:20000});
+ await home.locator('.kd-v2-start [data-v2-action="measure"]').click();
+ await expect(home.locator('[data-basket-line]')).toHaveCount(2);
+ await home.locator('[data-basket-resume-edit]').click();await expect(position).toHaveValue('center-v1');
+ await home.locator('[data-basket-add]').click();await home.locator('[data-basket-save]').click();
+ const detail=page.locator('#surveyDetailsDialog');await expect(detail).toBeVisible();
+ await expect(detail.locator('[data-saved-basket-line]')).toHaveCount(2);
+ await detail.getByText('Комплектация',{exact:true}).click();
+ await expect(detail.locator('[data-proposal-quote]')).toBeDisabled();
+ await expect(detail.locator('[data-proposal-status]')).toContainText('Выпуск КП и ТЗ заблокирован');
+ const rows=await page.evaluate(async()=>{
+  const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('kd-v2-phone-demo-v1');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
+  try{return await new Promise((resolve,reject)=>{const r=db.transaction('surveys').objectStore('surveys').getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}finally{db.close()}
+ });
+ expect(rows).toHaveLength(1);
+ expect(rows[0].configuration.basketDraft.items.map(x=>[x.draft.article,x.draft.patternPosition])).toEqual([['Арт.6','center-v1'],['Арт.18','center-v1']]);
+ await detail.locator('[data-restore-basket]').click();await home.locator('[data-basket-edit]').first().click();await expect(position).toHaveValue('center-v1');
+ await position.selectOption('standard');await home.locator('[data-basket-add]').click();
+ await expect(home.locator('[data-basket-line]').first()).not.toContainText('узор по центру');
+ await expect(home.locator('[data-basket-line]').last()).toContainText('узор по центру');
+ expect(requests.filter(r=>r.method!=='GET'||/\/api\/(?:surveyor|leads)(?:[/?]|$)/.test(r.url))).toEqual([]);
+});
