@@ -979,3 +979,34 @@ function runLoweredArcTests(project,assert){
  return {cases:count,accepted,blocked:count-accepted};
 }
 console.log('Lowered arc infill review:',runLoweredArcTests(projectForgedArcInfillLayout,assert));
+
+
+// Geometry-only designs: explicit no-infill, never inferred from missing data.
+function runNoInfillArcTests(project,assert){
+ const i={article:'Арт.18',side:'gate',outerWidthMm:1500,innerWidthMm:1450,edgeHeightMm:1700};
+ const r={article:i.article,side:i.side,revision:'synthetic-no-infill-1',arcType:'lowered',infillMode:'none',arcStartOffsetMm:120,referenceWidthMm:1500,referenceRiseMm:200};
+ const q=project(i,r);
+ assert.equal(q.status,'reviewOnly');assert.equal(q.arcStartHeightMm,1580);assert.equal(q.maxOuterHeightMm,1780);
+ assert.equal(q.layout.totalCount,0);assert.deepEqual(q.blankGroups,[]);assert.deepEqual(q.layout.leaves,[{position:'left',leftEdgesMm:[]},{position:'right',leftEdgesMm:[]}]);
+ assert.equal(project(i,{...r,infillMode:null}).reason,'verticalTerminationMissing');
+ assert.equal(project(i,{...r,infillMode:'unknown'}).reason,'infillModeNeedsReview');
+ assert.equal(project(i,{...r,termination:'lower'}).reason,'verticalTerminationMissing');
+ assert.equal(project(i,{...r,gapMm:140}).reason,'infillRuleConflict');
+ assert.equal(project(i,{...r,direction:'even'}).reason,'infillRuleConflict');
+ assert.equal(project(i,{...r,arcType:'double'}).reason,'arcClearGapMissing');
+ assert.equal(project(i,{...r,arcStartOffsetMm:null}).reason,'arcContourNeedsReview');
+ assert.equal(project({...i,edgeHeightMm:120},r).reason,'heightNeedsReview');
+ assert.equal(project({...i,article:'Арт.31'},r).reason,'articleRuleMissing');
+ assert.equal(project({...i,side:'wicket'},r).reason,'articleRuleMissing');
+ let cases=0;
+ for(const article of ['Арт.18','Арт.31'])for(const side of ['gate','wicket'])for(const width of [600,601,840,1200,1500,1900,2400,3000,3500])for(const height of [1300,1700,2200,2700]){
+  const referenceWidthMm=side==='gate'?1500:840,referenceRiseMm=side==='gate'?200:110;
+  const v=project({article,side,outerWidthMm:width,innerWidthMm:width-50,edgeHeightMm:height},{...r,article,side,referenceWidthMm,referenceRiseMm});
+  assert.equal(v.status,'reviewOnly');assert.equal(v.maxOuterHeightMm,height-120+Math.round(width*referenceRiseMm/referenceWidthMm));
+  assert.equal(v.layout.totalCount,0);assert.deepEqual(v.blankGroups,[]);
+  for(const key of ['canPurchase','canQuote','canIssue','canReleaseProduction'])assert.equal(v[key],false);
+  cases++;
+ }
+ return {cases};
+}
+console.log('No-infill arc review:',runNoInfillArcTests(projectForgedArcInfillLayout,assert));

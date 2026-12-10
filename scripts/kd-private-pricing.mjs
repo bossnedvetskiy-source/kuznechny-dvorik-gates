@@ -596,8 +596,20 @@ export function projectForgedArcInfillLayout(input,rule){
  if(!plain(input)||!/^Арт\.[0-9]+(?:-[0-9]+|[А-ЯA-Z])?$/u.test(input.article)||!['gate','wicket'].includes(input.side)||Object.keys(input).some(k=>!['article','side','outerWidthMm','innerWidthMm','edgeHeightMm'].includes(k))||!integer(input.outerWidthMm,1,6000)||!integer(input.innerWidthMm,1,input.outerWidthMm-1)||!integer(input.edgeHeightMm,1,6000))throw Error('Проверьте габариты полотна');
  if(!plain(rule)||rule.article!==input.article||rule.side!==input.side||typeof rule.revision!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(rule.revision))return blocked('articleRuleMissing');
  if(!['top','double','lowered'].includes(rule.arcType)||rule.arcType==='lowered'&&!integer(rule.arcStartOffsetMm,1,1000))return blocked('arcContourNeedsReview');
- if(!['upper','lower'].includes(rule.termination)||rule.arcType==='top'&&rule.termination!=='upper'||rule.arcType==='lowered'&&rule.termination!=='lower')return blocked('verticalTerminationMissing');
+ const noInfill=rule.infillMode==='none';
+ if(rule.infillMode!=null&&!['none','verticals'].includes(rule.infillMode))return blocked('infillModeNeedsReview');
+ if(noInfill?rule.termination!=null:(!['upper','lower'].includes(rule.termination)||rule.arcType==='top'&&rule.termination!=='upper'||rule.arcType==='lowered'&&rule.termination!=='lower'))return blocked('verticalTerminationMissing');
  if(!integer(rule.referenceWidthMm,1,6000)||!integer(rule.referenceRiseMm,1,6000))return blocked('riseReferenceMissing');
+ const riseMm=Math.floor((2*input.outerWidthMm*rule.referenceRiseMm+rule.referenceWidthMm)/(2*rule.referenceWidthMm));
+ const arcStartHeightMm=input.edgeHeightMm-(rule.arcType==='lowered'?rule.arcStartOffsetMm:0);
+ const maxOuterHeightMm=arcStartHeightMm+riseMm;
+ // Geometry-only designs must explicitly opt out of infill. Reject mixed rules.
+ if(noInfill){
+  if(['barMm','gapMm','firstGapMm','direction','standardInnerWidthMm','standardCount','narrowGapDecor'].some(k=>rule[k]!=null))return blocked('infillRuleConflict');
+  if(rule.arcType==='double'&&!integer(rule.arcClearGapMm,1,1000))return blocked('arcClearGapMissing');
+  if(riseMm<=0||arcStartHeightMm<=0||maxOuterHeightMm>6000)return blocked('heightNeedsReview');
+  return {version:1,...identity,status:'reviewOnly',riseMm,maxOuterHeightMm,arcStartHeightMm,arcType:rule.arcType,arcClearGapMm:rule.arcType==='double'?rule.arcClearGapMm:null,layout:{direction:'none',innerWidthMm:input.innerWidthMm,countPerLeaf:0,totalCount:0,startEdgesMm:[],leaves:input.side==='gate'?[{position:'left',leftEdgesMm:[]},{position:'right',leftEdgesMm:[]}]:null,donutGapReview:null},blankGroups:[],missing:['verifiedFrameMemberLengths','approvedDrawing','decorLayout'],...locks};
+ }
  const even=rule.direction==='even';
  const symmetric=input.side==='wicket'&&rule.direction==='symmetric';
  if(!integer(rule.barMm,1,100)||!integer(rule.gapMm,1,1000)||(!symmetric&&!even&&!integer(rule.firstGapMm,1,rule.gapMm))||((symmetric||even)&&rule.firstGapMm!=null))return blocked('spacingRuleMissing');
@@ -616,9 +628,6 @@ export function projectForgedArcInfillLayout(input,rule){
  const firstGapMm=even?evenGap:symmetric?unfilledMm/2:rule.firstGapMm;
  const endGapMm=unfilledMm-firstGapMm;
  if(count<1||firstGapMm<=0||endGapMm<=0||firstGapMm>rule.gapMm||endGapMm>rule.gapMm)return blocked('edgeGapNeedsReview');
- const riseMm=Math.floor((2*input.outerWidthMm*rule.referenceRiseMm+rule.referenceWidthMm)/(2*rule.referenceWidthMm));
- const arcStartHeightMm=input.edgeHeightMm-(rule.arcType==='lowered'?rule.arcStartOffsetMm:0);
- const maxOuterHeightMm=arcStartHeightMm+riseMm;
  if(riseMm<=0||arcStartHeightMm<=0||maxOuterHeightMm>6000)return blocked('heightNeedsReview');
  const startEdgesMm=Array.from({length:count},(_,i)=>firstGapMm+i*pitchMm);
  // Gate coordinates measured from left inner face of each leaf.
