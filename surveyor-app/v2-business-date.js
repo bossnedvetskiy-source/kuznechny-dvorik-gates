@@ -10,3 +10,11 @@ export function payrollScheduleDates(month){
  const next=m===12?String(year+1)+'-01':String(year)+'-'+String(m+1).padStart(2,'0');
  return {advanceDate:month+'-25',finalDate:next+'-10'};
 }
+
+// Monday–Sunday is a reporting interval only, not an agreed payment due date.
+export function installationWeek(date){
+ const start=new Date(date+'T00:00:00.000Z');
+ start.setUTCDate(start.getUTCDate()-(start.getUTCDay()+6)%7);
+ const end=new Date(start);end.setUTCDate(end.getUTCDate()+6);
+ return {weekStart:start.toISOString().slice(0,10),weekEnd:end.toISOString().slice(0,10)};
+}

@@ -1,7 +1,7 @@
 // Production server adapter. Not the training store. Do not mount until a
 // separate authenticated origin and account-bound transport are available.
 // A pending transition is NOT an accepted task, an accrual or a payment.
-import {financeBusinessDate,payrollScheduleDates} from './v2-business-date.js';
+import {financeBusinessDate,payrollScheduleDates,installationWeek} from './v2-business-date.js';
 const roles=['owner','welder','master','painter','sheather','contractor'];
 const ops={fabrication:['welder','master'],painting:['painter'],sheathing:['sheather'],installation:['contractor']};
 const operationCostGroup=op=>op==='installation'?'installation':op==='sheathing'?'processing':'wages';
@@ -86,13 +86,6 @@ export function productionAcceptanceDate(at){
  const sql=/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})\.(\d{6})$/.exec(at);
  const iso=sql?sql[1]+'T'+sql[2]+'.'+sql[3].slice(0,3)+'Z':at;
  return financeBusinessDate(iso);
-}
-// Monday–Sunday is a reporting interval only, not an agreed payment due date.
-function installationWeek(date){
- const start=new Date(date+'T00:00:00.000Z');
- start.setUTCDate(start.getUTCDate()-(start.getUTCDay()+6)%7);
- const end=new Date(start);end.setUTCDate(end.getUTCDate()+6);
- return {weekStart:start.toISOString().slice(0,10),weekEnd:end.toISOString().slice(0,10)};
 }
 function groupMonthlyAccruals(tasks,weeklyInstallation=false){
  // Reuse the order projection's integrity checks, including operation identity.

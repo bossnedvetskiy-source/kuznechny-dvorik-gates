@@ -4,7 +4,7 @@ const id=v=>typeof v==='string'&&/^[a-zA-Z0-9:_-]{1,160}$/.test(v);
 const date=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
 const stamp=v=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
 const amount=v=>Number.isSafeInteger(v)&&v>0;
-import {financeBusinessDate,payrollScheduleDates} from './v2-business-date.js';
+import {financeBusinessDate,payrollScheduleDates,installationWeek} from './v2-business-date.js';
 export {financeBusinessDate} from './v2-business-date.js';
 const sum=(a,b)=>{const n=a+b;if(!Number.isSafeInteger(n))throw Error('Сумма вне допустимого диапазона');return n};
 export function draftFinanceQueue(orders,actor,today){
@@ -172,7 +172,22 @@ export function trainingSettlementPayees(raw,actor){
   const g=byPayee.get(k);g.rows.push(r);g.paidKop+=r.paidKop;
   if(r.amountKop===null)g.unknownCount++;else{g.knownAccruedKop+=r.amountKop;g.knownRemainingKop+=r.remainingKop}
  }
- const groups=[...byPayee.values()].map(g=>({...g,totalAccruedKop:g.unknownCount?null:g.knownAccruedKop,totalRemainingKop:g.unknownCount?null:g.knownRemainingKop}));
+ const groups=[...byPayee.values()].map(g=>{
+  const totals={...g,totalAccruedKop:g.unknownCount?null:g.knownAccruedKop,totalRemainingKop:g.unknownCount?null:g.knownRemainingKop};
+  if(g.costGroup!=='installation')return totals;
+  // Same validated rows, grouped by the acceptance week. Later payments
+  // reduce that week's balance, never change the cost or create a new entry.
+  const weeks=new Map();
+  for(const r of g.rows){
+   const period=installationWeek(financeBusinessDate(r.acceptedAt));
+   if(!weeks.has(period.weekStart))weeks.set(period.weekStart,{...period,rows:[],knownAccruedKop:0,paidKop:0,knownRemainingKop:0,unknownCount:0});
+   const w=weeks.get(period.weekStart);w.rows.push(r);
+   w.paidKop=sum(w.paidKop,r.paidKop);
+   if(r.amountKop===null)w.unknownCount++;
+   else{w.knownAccruedKop=sum(w.knownAccruedKop,r.amountKop);w.knownRemainingKop=sum(w.knownRemainingKop,r.remainingKop)}
+  }
+  return {...totals,weeks:[...weeks.values()].sort((a,b)=>b.weekStart.localeCompare(a.weekStart)).map(w=>({...w,totalAccruedKop:w.unknownCount?null:w.knownAccruedKop,totalRemainingKop:w.unknownCount?null:w.knownRemainingKop}))};
+ });
  return {trainingOnly:true,canAffectRealFinance:false,revision:ledger.revision,groups,summary,payments:ledger.payments,paymentHistory:trainingPaymentHistory(ledger,actor)};
 }
 

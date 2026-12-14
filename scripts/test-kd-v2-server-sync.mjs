@@ -823,7 +823,16 @@ kd_setting_set('gate_excel_prices',['version'=>2,'prices'=>$prices,'standardPric
    apply('operationPayment',payment(w,13400,'ci-balance'));
    const final=trainingPayrollAccountMonth(account,owner,month,'2026-12-10');
    const settlement=trainingPayrollAccountSettlement(account,owner).summary;
-   return {groups,versions,monthly,own,weekChecks,boundary,afterAdvance,final,settlement,unknownDenied,overpayDenied,invalidDateRejected,postIntegrity,joined,noFacts,completed,incomplete,joinChecks,materialChecks,materialRejects,automaticUsage,reconciliation,duplicate:rejects(duplicate,actor),staff:rejects(response,{id:'surveyor:71',role:'welder'})};
+   const weekView=()=>trainingPayrollAccountSettlement(account,owner);
+   const beforeInstallPay=weekView();
+   const c=snapshots[2];
+   apply('operationPayment',payment(c,20000,'ci-install-part'));
+   const partInstallPay=weekView();
+   apply('operationPayment',payment(c,25600,'ci-install-final'));
+   const finalInstallPay=weekView();
+   let extraInstallDenied=false;try{apply('operationPayment',payment(c,1,'ci-install-extra'))}catch{extraInstallDenied=true}
+   const installPayments={views:[beforeInstallPay,partInstallPay,finalInstallPay].map(v=>({cost:v.summary.knownInstallationKop,week:v.groups.find(g=>g.costGroup==='installation').weeks[0]})),extraInstallDenied};
+   return {groups,versions,monthly,own,weekChecks,boundary,afterAdvance,final,settlement,installPayments,unknownDenied,overpayDenied,invalidDateRejected,postIntegrity,joined,noFacts,completed,incomplete,joinChecks,materialChecks,materialRejects,automaticUsage,reconciliation,duplicate:rejects(duplicate,actor),staff:rejects(response,{id:'surveyor:71',role:'welder'})};
   },ownerSnapshot);
   const pilot=projection.groups.find(g=>g.orderId==='approved-order');
   eq([pilot.knownAccruedKop,pilot.acceptedCount,pilot.unknownCount,pilot.unacceptedCount,pilot.acceptedAccruedKop,pilot.paidKop,pilot.actualCostKop,pilot.profitKop,pilot.canPostPayment],[23400,2,1,0,null,null,null,null,false],'pilot accounting source: no invented rate, payment or profit');
@@ -867,6 +876,8 @@ kd_setting_set('gate_excel_prices',['version'=>2,'prices'=>$prices,'standardPric
   eq([final.knownAccruedKop,final.remainingKop],[23400,0],'synthetic settlement without changing accrual');
   eq(projection.settlement.knownProductWagesKop,23400,'payment does not repeat production cost');
   eq(projection.settlement.knownInstallationKop,45600,'separate installation cost');
+  eq(projection.installPayments.views.map(v=>[v.cost,v.week.weekStart,v.week.weekEnd,v.week.totalAccruedKop,v.week.paidKop,v.week.totalRemainingKop]),[[45600,'2026-11-16','2026-11-22',45600,0,45600],[45600,'2026-11-16','2026-11-22',45600,20000,25600],[45600,'2026-11-16','2026-11-22',45600,45600,0]],'weekly installation settlement uses original accepted work and later payments without changing cost');
+  check(projection.installPayments.extraInstallDenied,'weekly payment cannot exceed existing accepted operation balance');
   check(projection.unknownDenied&&projection.overpayDenied,'unknown rate and excess payment denied');
   await painterPage.getByRole('button',{name:'Обновить',exact:true}).click();
   await expect(paintTask).toHaveCount(0);

@@ -174,11 +174,20 @@ export function mountFinanceDeliveryBoard(dialog,{store,orderStore,actor,openOrd
   for(const g of view.groups){
    const c=add(body,'section');c.className='kd-v2-card';c.dataset.settlementPayee=g.payeeId;add(c,'h4',name(g));add(c,'small',g.costGroup==='installation'?'Услуги монтажа':g.costGroup==='processing'?'Подрядная зашивка с крепежом':'Зарплата');
    for(const [k,l] of [['totalAccruedKop','Начислено'],['paidKop','Выплачено'],['totalRemainingKop','Осталось']])add(c,'p',l+': '+money(g[k])).dataset.settlementPayeeMetric=k;
-   const d=add(c,'details');add(d,'summary','Наряды · '+g.rows.length);
-   for(const r of g.rows){
-    const row=add(d,'div');row.dataset.settlementOperation=r.operationId;
-    add(row,'b',title(r)+(r.costTarget==='stockBatch'?' · на запас':''));
-    add(row,'p',r.acceptedAt.slice(0,10)+' · экземпляр '+r.instanceId.slice(0,8)+' · начислено '+money(r.amountKop)+' · остаток '+money(r.remainingKop));
+   const periods=g.costGroup==='installation'?g.weeks:[{rows:g.rows}];
+   for(const period of periods??[]){
+    const d=add(c,'details');
+    if(period.weekStart){
+     d.dataset.settlementWeek=period.weekStart;
+     add(d,'summary',period.weekStart+' — '+period.weekEnd+' · осталось '+money(period.totalRemainingKop));
+     add(d,'p','Начислено: '+money(period.totalAccruedKop)+' · выплачено: '+money(period.paidKop));
+     if(period.unknownCount)add(d,'small','Без расценки: '+period.unknownCount+' · известный остаток '+money(period.knownRemainingKop));
+    }else add(d,'summary','Наряды · '+period.rows.length);
+    for(const r of period.rows){
+     const row=add(d,'div');row.dataset.settlementOperation=r.operationId;
+     add(row,'b',title(r)+(r.costTarget==='stockBatch'?' · на запас':''));
+     add(row,'p',r.acceptedAt.slice(0,10)+' · экземпляр '+r.instanceId.slice(0,8)+' · начислено '+money(r.amountKop)+' · остаток '+money(r.remainingKop));
+    }
    }
   }
   const eligible=s.rows.filter(r=>r.remainingKop!==null&&r.remainingKop>0);
