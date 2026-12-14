@@ -128,7 +128,22 @@ export function projectReleasedOrderEconomics(scope,response,financialSource,act
  }
  usageEvents.sort((a,b)=>a.at.localeCompare(b.at)||a.id.localeCompare(b.id)||a.materialId.localeCompare(b.materialId));
  const estimatedUsage={status:'calculatedFromAcceptedOperations',complete:missingUsage.length===0&&usageEvents.every(e=>e.quantity!==null),events:usageEvents,missing:missingUsage,canPost:false};
- const consumption=orderMaterialConsumption(scope,financialSource?.materialConsumption,actor);
+ const expectedConsumedByItem=new Map();
+ for(const op of expected.values()){
+  if(actualOps.get(opKey(op))?.status!=='accepted')continue;
+  for(const n of op.materialUsage??[]){
+   if(!expectedConsumedByItem.has(op.itemId))expectedConsumedByItem.set(op.itemId,new Set());
+   expectedConsumedByItem.get(op.itemId).add(n.materialId);
+  }
+ }
+ const consumption=orderMaterialConsumption(scope,financialSource?.materialConsumption,actor).map(row=>{
+  const allocated=new Set(row.allocations.map(a=>a.materialId));
+  const missingExpectedMaterialIds=[...(expectedConsumedByItem.get(row.itemId)??[])].filter(id=>!allocated.has(id)).sort();
+  // A closure without a matching allocation cannot prove that a required
+  // material was consumed. Preserve known partial costs; do not guess actual
+  // quantities, substitute SKUs or silently close at zero.
+  return missingExpectedMaterialIds.length?{...row,complete:false,costKop:null,missingExpectedMaterialIds}:row;
+ });
  const consumedById=new Map(consumption.map(row=>[row.itemId,row]));
  const progress=[],merged=items.map(item=>{
   const row=existing.get(item.id);

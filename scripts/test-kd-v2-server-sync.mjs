@@ -771,6 +771,10 @@ kd_setting_set('gate_excel_prices',['version'=>2,'prices'=>$prices,'standardPric
    const waiting=projectReleasedOrderEconomics(approvedUsage,{...rated,tasks:rated.tasks.map(t=>t.id===pilot.id?{...t,status:'completed',acceptedAt:null,accrual:null}:t)},null,actor);
    const unknown=projectReleasedOrderEconomics(scope,rated,null,actor);
    const uncertain=projectReleasedOrderEconomics({...approvedUsage,operations:approvedUsage.operations.map(op=>op.operation==='fabrication'?{...op,materialUsage:[{materialId:'synthetic-tube',quantity:null}]}:op)},rated,null,actor);
+   const closedWithoutUse=projectReleasedOrderEconomics(approvedUsage,rated,{...facts,materialConsumption:{...materialConsumption,allocations:[]}},actor);
+   const otherSku=projectReleasedOrderEconomics(approvedUsage,rated,{...facts,materialConsumption:{...materialConsumption,batches:[{...batch,materialId:'other-tube'}],allocations:[{...allocation,materialId:'other-tube'}]}},actor);
+   const matchedUse=projectReleasedOrderEconomics(approvedUsage,rated,facts,actor);
+   const reconciliation={empty:closedWithoutUse.consumption[0],other:otherSku.consumption[0],matched:matchedUse.consumption[0],emptyResult:closedWithoutUse.calculation.actual.result,otherResult:otherSku.calculation.actual.result,matchedResult:matchedUse.calculation.actual.result};
    const events=[{id:'synthetic-count',materialId:'synthetic-tube',kind:'count',quantity:10000,reason:'synthetic count',at:'2020-01-01T00:00:00.000Z'},...auto.estimatedUsage.events];
    const balance=approximateMaterialBalance({materialId:'synthetic-tube',events,demand:null},actor);
    let repeatedDenied=false;try{approximateMaterialBalance({materialId:'synthetic-tube',events:[...events,...auto.estimatedUsage.events],demand:null},actor)}catch{repeatedDenied=true}
@@ -806,7 +810,7 @@ kd_setting_set('gate_excel_prices',['version'=>2,'prices'=>$prices,'standardPric
    apply('operationPayment',payment(w,13400,'ci-balance'));
    const final=trainingPayrollAccountMonth(account,owner,month,'2026-12-10');
    const settlement=trainingPayrollAccountSettlement(account,owner).summary;
-   return {groups,versions,monthly,own,boundary,afterAdvance,final,settlement,unknownDenied,overpayDenied,invalidDateRejected,postIntegrity,joined,noFacts,completed,incomplete,joinChecks,materialChecks,materialRejects,automaticUsage,duplicate:rejects(duplicate,actor),staff:rejects(response,{id:'surveyor:71',role:'welder'})};
+   return {groups,versions,monthly,own,boundary,afterAdvance,final,settlement,unknownDenied,overpayDenied,invalidDateRejected,postIntegrity,joined,noFacts,completed,incomplete,joinChecks,materialChecks,materialRejects,automaticUsage,reconciliation,duplicate:rejects(duplicate,actor),staff:rejects(response,{id:'surveyor:71',role:'welder'})};
   },ownerSnapshot);
   const pilot=projection.groups.find(g=>g.orderId==='approved-order');
   eq([pilot.knownAccruedKop,pilot.acceptedCount,pilot.unknownCount,pilot.unacceptedCount,pilot.acceptedAccruedKop,pilot.paidKop,pilot.actualCostKop,pilot.profitKop,pilot.canPostPayment],[23400,2,1,0,null,null,null,null,false],'pilot accounting source: no invented rate, payment or profit');
@@ -821,6 +825,10 @@ kd_setting_set('gate_excel_prices',['version'=>2,'prices'=>$prices,'standardPric
   eq([autoUsage.auto.complete,autoUsage.auto.events.length,autoUsage.auto.events[0].quantity,autoUsage.balance.estimatedBalance,autoUsage.waiting.events.length],[true,1,4000,6000,0],'accepted operation consumes approved quantity once in existing balance projection');
   eq([autoUsage.unknown.complete,autoUsage.unknown.missing.length,autoUsage.uncertain.complete,autoUsage.uncertain.events[0].quantity,autoUsage.actualCost,autoUsage.profit],[false,2,false,null,null,null],'missing norms stay unknown; estimated consumption never implies actual cost');
   check(autoUsage.replay&&autoUsage.repeatedDenied,'automatic consumption deterministic replay and duplicate detection');
+  const reconciled=projection.reconciliation;
+  eq([reconciled.empty.complete,reconciled.empty.costKop,reconciled.empty.missingExpectedMaterialIds,reconciled.emptyResult],[false,null,['synthetic-tube'],null],'declared closure without allocation of expected material cannot create zero cost');
+  eq([reconciled.other.complete,reconciled.other.knownCostKop,reconciled.other.costKop,reconciled.other.missingExpectedMaterialIds,reconciled.otherResult],[false,100000,null,['synthetic-tube'],null],'other SKU remains a known partial cost, not verified closure');
+  eq([reconciled.matched.complete,reconciled.matched.costKop,reconciled.matchedResult],[true,100000,160000],'matching confirmed allocation preserves actual quantity and price, not the estimate');
   check(projection.joinChecks.every(Boolean),'reject foreign order, stale revision, duplicate operation, manual wages and employee access');
   const previous=projection.groups.find(g=>g.orderId==='synthetic-order');
   eq([previous.wages.knownKop,previous.installation.knownKop,previous.knownAccruedKop,previous.unknownCount],[12300,45600,57900,1],'contractor and wages kept separate');
