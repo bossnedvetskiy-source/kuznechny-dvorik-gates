@@ -295,14 +295,18 @@ export function mountPersonalProductionQueue(root,{store,actor,isActive,online=(
   const historySection=add(body,'details');
   add(historySection,'summary',owner?'Подтверждённые начисления · '+history.length:actor.role==='contractor'?'Начисления за монтаж · '+history.length:'Мои начисления · '+history.length);
   add(historySection,'small','Только подтверждённые наряды в доступной очереди. Не ведомость выплат и не общий остаток.');
-  for(const period of view.monthlyAccruals??[]){
-   // Apply the same defence-in-depth at the monthly summary boundary.
-   const payees=owner?period.payees:period.payees.filter(g=>g.payeeId===actor.id&&g.costGroup===(actor.role==='contractor'?'installation':actor.role==='sheather'?'processing':'wages'));
+  const periods=[...(view.weeklyInstallationAccruals??[]),...(view.monthlyAccruals??[])];
+  for(const period of periods){
+   const weekly=typeof period.weekStart==='string';
+   // Show installation only in its weekly view; monthly reports remain
+   // available to the calculation layer but are not a second payment list.
+   const payees=period.payees.filter(g=>(weekly?g.costGroup==='installation':g.costGroup!=='installation')&&(owner||g.payeeId===actor.id&&g.costGroup===(actor.role==='contractor'?'installation':actor.role==='sheather'?'processing':'wages')));
    if(!payees.length)continue;
-   const group=add(historySection,'details');group.className='kd-v2-card';group.dataset.accrualMonth=period.month;
-   add(group,'summary','Начисления за '+period.month);
+   const group=add(historySection,'details');group.className='kd-v2-card';
+   if(weekly)group.dataset.accrualWeek=period.weekStart;else group.dataset.accrualMonth=period.month;
+   add(group,'summary',weekly?'Монтаж за '+period.weekStart+' — '+period.weekEnd:'Начисления за '+period.month);
    for(const g of payees){
-    const row=add(group,'div');row.dataset.monthlyPayee=g.payeeId;
+    const row=add(group,'div');if(weekly)row.dataset.weeklyPayee=g.payeeId;else row.dataset.monthlyPayee=g.payeeId;
     if(owner)add(row,'b',directoryById().get(g.payeeId)?.name||g.payeeId);
     add(row,'p',(g.costGroup==='installation'?'Услуги монтажа: ':g.costGroup==='processing'?'Подрядная зашивка: ':'Зарплата: ')+(g.knownCount?money(g.knownAccruedKop):'не определена'));
     if(g.unknownCount)add(row,'small','Без расценки: '+g.unknownCount);

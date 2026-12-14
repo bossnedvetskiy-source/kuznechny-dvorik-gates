@@ -87,13 +87,23 @@ export function productionAcceptanceDate(at){
  const iso=sql?sql[1]+'T'+sql[2]+'.'+sql[3].slice(0,3)+'Z':at;
  return financeBusinessDate(iso);
 }
-function groupMonthlyAccruals(tasks){
+// Monday–Sunday is a reporting interval only, not an agreed payment due date.
+function installationWeek(date){
+ const start=new Date(date+'T00:00:00.000Z');
+ start.setUTCDate(start.getUTCDate()-(start.getUTCDay()+6)%7);
+ const end=new Date(start);end.setUTCDate(end.getUTCDate()+6);
+ return {weekStart:start.toISOString().slice(0,10),weekEnd:end.toISOString().slice(0,10)};
+}
+function groupMonthlyAccruals(tasks,weeklyInstallation=false){
  // Reuse the order projection's integrity checks, including operation identity.
  groupOrderAccruals(tasks);
  const months=new Map();
  for(const t of tasks){
   if(t.status!=='accepted')continue;
-  const month=productionAcceptanceDate(t.acceptedAt).slice(0,7),costGroup=t.accrual.costGroup;
+  const costGroup=t.accrual.costGroup;
+  if(weeklyInstallation&&costGroup!=='installation')continue;
+  const date=productionAcceptanceDate(t.acceptedAt);
+  const month=weeklyInstallation?installationWeek(date).weekStart:date.slice(0,7);
   if(!months.has(month))months.set(month,new Map());
   const groups=months.get(month),key=JSON.stringify([t.assigneeId,costGroup]);
   if(!groups.has(key))groups.set(key,{payeeId:t.assigneeId,costGroup,acceptedCount:0,knownCount:0,unknownCount:0,knownAccruedKop:0,...(costGroup==='wages'?payrollScheduleDates(month):{advanceDate:null,finalDate:null}),paidKop:null,remainingKop:null,canPostPayment:false});
@@ -102,11 +112,15 @@ function groupMonthlyAccruals(tasks){
   if(amount===null)g.unknownCount++;
   else{g.knownCount++;g.knownAccruedKop+=amount;if(!Number.isSafeInteger(g.knownAccruedKop))throw err('Сумма превышает допустимую точность')}
  }
- return [...months.entries()].sort(([a],[b])=>b.localeCompare(a)).map(([month,groups])=>({month,payees:[...groups.values()].map(g=>({...g,totalAccruedKop:g.unknownCount?null:g.knownAccruedKop}))}));
+ return [...months.entries()].sort(([a],[b])=>b.localeCompare(a)).map(([month,groups])=>({...(weeklyInstallation?installationWeek(month):{month}),payees:[...groups.values()].map(g=>({...g,totalAccruedKop:g.unknownCount?null:g.knownAccruedKop}))}));
 }
 export function productionMonthlyAccruals(response,actor){
  if(!validActor(actor))throw err('Расчёты недоступны');
  return groupMonthlyAccruals(cleanList(response,actor));
+}
+export function productionWeeklyInstallationAccruals(response,actor){
+ if(!validActor(actor))throw err('Расчёты недоступны');
+ return groupMonthlyAccruals(cleanList(response,actor),true);
 }
 function empty(){return {version:1,serial:0,verifiedAt:null,lastClock:null,locked:false,tasks:[],assignees:[],pending:[],conflict:null}}
 function usable(s,now){return !s.locked&&Number.isSafeInteger(s.verifiedAt)&&now>=s.verifiedAt&&now>=s.lastClock&&now-s.verifiedAt<=leaseMs}
@@ -124,7 +138,7 @@ function project(s,actor,now){
   }
   return {...t,localStatus,localRevision,localAssigneeId,pendingCount:pending.length,hasConflict:s.conflict?.taskId===t.id};
  }):[];
- return {tasks,assignees:allowed&&actor.role==='owner'?structuredClone(s.assignees??[]):[],...(actor.role==='owner'?{orderAccruals:allowed?groupOrderAccruals(s.tasks):[]}:{}),monthlyAccruals:allowed?groupMonthlyAccruals(s.tasks):[],pendingCount:s.pending.length,conflict:allowed?structuredClone(s.conflict):null,locked:!allowed,verifiedAt:allowed?s.verifiedAt:null};
+ return {tasks,assignees:allowed&&actor.role==='owner'?structuredClone(s.assignees??[]):[],...(actor.role==='owner'?{orderAccruals:allowed?groupOrderAccruals(s.tasks):[]}:{}),monthlyAccruals:allowed?groupMonthlyAccruals(s.tasks):[],weeklyInstallationAccruals:allowed?groupMonthlyAccruals(s.tasks,true):[],pendingCount:s.pending.length,conflict:allowed?structuredClone(s.conflict):null,locked:!allowed,verifiedAt:allowed?s.verifiedAt:null};
 }
 // Optional encrypted persistence for the future separately authenticated
 // workspace. This protects stored bytes, NOT a server login or trusted clock.

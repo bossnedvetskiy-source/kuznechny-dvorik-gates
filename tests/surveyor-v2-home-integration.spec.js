@@ -5118,7 +5118,7 @@ test('all personal production roles hide foreign monthly accruals and incompatib
    const wrongRole=role==='welder'?'master':'welder';
    const group={payeeId:actor.id,costGroup,knownCount:1,knownAccruedKop:12300,unknownCount:0,advanceDate:costGroup==='wages'?'2026-12-25':null,finalDate:costGroup==='wages'?'2027-01-10':null};
    const other={...group,payeeId:foreign,knownAccruedKop:9876500},wrongCost={...group,costGroup:costGroup==='wages'?'installation':'wages',knownAccruedKop:8765400};
-   const state={tasks:[own,accepted,{...own,id:'foreign-active',assigneeId:foreign,title:'ЧУЖАЯ РАБОТА'},{...accepted,id:'foreign-accepted',assigneeId:foreign,title:'ЧУЖОЕ НАЧИСЛЕНИЕ'},{...own,id:'wrong-operation',operation:wrongOperation,title:'НЕСОВМЕСТИМАЯ ОПЕРАЦИЯ'},{...own,id:'wrong-role',eligibleRole:wrongRole,title:'НЕСОВМЕСТИМАЯ РОЛЬ'}],monthlyAccruals:[{month:'2026-12',payees:[group,other,wrongCost]},{month:'2026-11',payees:[other]}],pendingCount:0,locked:false,conflict:null};
+   const state={tasks:[own,accepted,{...own,id:'foreign-active',assigneeId:foreign,title:'ЧУЖАЯ РАБОТА'},{...accepted,id:'foreign-accepted',assigneeId:foreign,title:'ЧУЖОЕ НАЧИСЛЕНИЕ'},{...own,id:'wrong-operation',operation:wrongOperation,title:'НЕСОВМЕСТИМАЯ ОПЕРАЦИЯ'},{...own,id:'wrong-role',eligibleRole:wrongRole,title:'НЕСОВМЕСТИМАЯ РОЛЬ'}],monthlyAccruals:[{month:'2026-12',payees:[group,other,wrongCost]},{month:'2026-11',payees:[other]}],weeklyInstallationAccruals:[{weekStart:'2026-11-30',weekEnd:'2026-12-06',payees:[group,other,wrongCost]},{weekStart:'2026-11-23',weekEnd:'2026-11-29',payees:[other]}],pendingCount:0,locked:false,conflict:null};
    const store={load:async()=>structuredClone(state),flush:async()=>structuredClone(state)};
    const view=mountPersonalProductionQueue(root,{store,actor,isActive:()=>true,online:()=>false});
    window.__scopeProductionCleanup=()=>{view.destroy();root.remove()};
@@ -5131,13 +5131,16 @@ test('all personal production roles hide foreign monthly accruals and incompatib
    await root.locator('summary').first().click();
    await expect(root.locator('[data-personal-confirmed-accrual]')).toHaveCount(1);
    await expect(root.locator('[data-personal-confirmed-accrual="task-accepted"]')).toContainText('123');
-   await expect(root.locator('[data-accrual-month]')).toHaveCount(1);
-   await root.locator('[data-accrual-month="2026-12"]>summary').click();
-   await expect(root.locator('[data-monthly-payee]')).toHaveCount(1);
-   await expect(root.locator('[data-monthly-payee]')).toHaveAttribute('data-monthly-payee','surveyor:71');
-   await expect(root.locator('[data-monthly-payee]')).toContainText(role==='contractor'?'Услуги монтажа:':role==='sheather'?'Подрядная зашивка:':'Зарплата:');
-   if(['contractor','sheather'].includes(role)){await expect(root.locator('[data-monthly-payee]')).not.toContainText('Аванс:');await expect(root.locator('[data-monthly-payee]')).toContainText(role==='contractor'?'Расчёт раз в неделю':'Расчёт ежемесячно');}
-   else await expect(root.locator('[data-monthly-payee]')).toContainText('Аванс: 2026-12-25');
+   const weekly=role==='contractor';
+   await expect(root.locator('[data-accrual-month]')).toHaveCount(weekly?0:1);
+   await expect(root.locator('[data-accrual-week]')).toHaveCount(weekly?1:0);
+   await root.locator(weekly?'[data-accrual-week="2026-11-30"]>summary':'[data-accrual-month="2026-12"]>summary').click();
+   const payee=root.locator(weekly?'[data-weekly-payee]':'[data-monthly-payee]');
+   await expect(payee).toHaveCount(1);
+   await expect(payee).toHaveAttribute(weekly?'data-weekly-payee':'data-monthly-payee','surveyor:71');
+   await expect(payee).toContainText(weekly?'Услуги монтажа:':role==='sheather'?'Подрядная зашивка:':'Зарплата:');
+   if(['contractor','sheather'].includes(role)){await expect(payee).not.toContainText('Аванс:');await expect(payee).toContainText(weekly?'Расчёт раз в неделю':'Расчёт ежемесячно');}
+   else await expect(payee).toContainText('Аванс: 2026-12-25');
    await expect(root).not.toContainText(/ЧУЖАЯ РАБОТА|ЧУЖОЕ НАЧИСЛЕНИЕ|НЕСОВМЕСТИМАЯ ОПЕРАЦИЯ|НЕСОВМЕСТИМАЯ РОЛЬ/);
   }finally{await page.evaluate(()=>window.__scopeProductionCleanup())}
  }

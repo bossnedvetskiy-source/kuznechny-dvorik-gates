@@ -706,7 +706,7 @@ kd_setting_set('gate_excel_prices',['version'=>2,'prices'=>$prices,'standardPric
   await ownerPage.setViewportSize({width:390,height:844});
   const ownerSnapshot=await tasks(owner);
   const projection=await ownerPage.evaluate(async response=>{
-   const {productionOrderAccruals,productionMonthlyAccruals,productionAcceptanceDate,createProductionSyncStore}=await import('/surveyor-app/v2-production-sync.js');
+   const {productionOrderAccruals,productionMonthlyAccruals,productionWeeklyInstallationAccruals,productionAcceptanceDate,createProductionSyncStore}=await import('/surveyor-app/v2-production-sync.js');
    const actor={id:'admin:1',role:'owner'};
    const groups=productionOrderAccruals(response,actor);
    const rejects=(input,who)=>{try{productionOrderAccruals(input,who);return false}catch{return true}};
@@ -794,6 +794,19 @@ kd_setting_set('gate_excel_prices',['version'=>2,'prices'=>$prices,'standardPric
    const source=[worker,{...paint,acceptedAt:'2026-11-20 10:00:00.000000'},{...contractor,acceptedAt:'2026-11-21 10:00:00.000000'}];
    const synthetic={...response,tasks:source};
    const monthly=productionMonthlyAccruals(synthetic,actor);
+   const install=(id,acceptedAt,unknown=false)=>({...contractor,id,itemId:id,acceptedAt,...(unknown?{accrual:{costGroup:'installation',amountKop:null,tariffRevision:null,status:'awaitingRate'}}:{})});
+   const sunday=install('synthetic-week-sun','2026-11-29 18:59:59.999999');
+   const monday=install('synthetic-week-mon','2026-11-29 19:00:00.000000');
+   const unknownWeek=install('synthetic-week-unknown','2026-12-01 10:00:00.000000',true);
+   const year=install('synthetic-week-year','2026-12-31 19:00:00.000000');
+   const unfinished={...install('synthetic-week-wait','2026-12-01 10:00:00.000000'),status:'completed',acceptedAt:null,accrual:null};
+   const installTasks=[sunday,monday,unknownWeek,year,unfinished];
+   const weekly=productionWeeklyInstallationAccruals({...synthetic,tasks:[worker,...installTasks]},actor);
+   const ownWeek=productionWeeklyInstallationAccruals({...synthetic,tasks:installTasks},{id:contractor.assigneeId,role:'contractor'});
+   let duplicateWeekDenied=false,foreignWeekDenied=false;
+   try{productionWeeklyInstallationAccruals({...synthetic,tasks:[sunday,{...sunday,id:'synthetic-week-duplicate'}]},actor)}catch{duplicateWeekDenied=true}
+   try{productionWeeklyInstallationAccruals({...synthetic,tasks:[sunday]},{id:worker.assigneeId,role:worker.eligibleRole})}catch{foreignWeekDenied=true}
+   const weekChecks={weekly,ownWeek,duplicateWeekDenied,foreignWeekDenied,replay:JSON.stringify(weekly)===JSON.stringify(productionWeeklyInstallationAccruals({...synthetic,tasks:[worker,...installTasks]},actor))};
    const own=productionMonthlyAccruals({...synthetic,tasks:[worker]},{id:worker.assigneeId,role:worker.eligibleRole});
    const boundary=[productionAcceptanceDate('2026-11-30 18:59:59.999999'),productionAcceptanceDate('2026-11-30 19:00:00.000000'),productionAcceptanceDate('2026-12-31 19:00:00.000000')];
    const snapshots=source.map(t=>({trainingOnly:true,instanceId:'ci-production-bridge',operationId:t.id,payeeId:t.operation==='installation'?'training-contractor':t.operation==='painting'?'training-painter':'training-welder',targetId:t.orderId,costGroup:t.accrual.costGroup,costTarget:'product',acceptedAt:t.acceptedAt.replace(' ','T').slice(0,23)+'Z',tariffRevision:t.accrual.tariffRevision,amountKop:t.accrual.amountKop}));
@@ -810,7 +823,7 @@ kd_setting_set('gate_excel_prices',['version'=>2,'prices'=>$prices,'standardPric
    apply('operationPayment',payment(w,13400,'ci-balance'));
    const final=trainingPayrollAccountMonth(account,owner,month,'2026-12-10');
    const settlement=trainingPayrollAccountSettlement(account,owner).summary;
-   return {groups,versions,monthly,own,boundary,afterAdvance,final,settlement,unknownDenied,overpayDenied,invalidDateRejected,postIntegrity,joined,noFacts,completed,incomplete,joinChecks,materialChecks,materialRejects,automaticUsage,reconciliation,duplicate:rejects(duplicate,actor),staff:rejects(response,{id:'surveyor:71',role:'welder'})};
+   return {groups,versions,monthly,own,weekChecks,boundary,afterAdvance,final,settlement,unknownDenied,overpayDenied,invalidDateRejected,postIntegrity,joined,noFacts,completed,incomplete,joinChecks,materialChecks,materialRejects,automaticUsage,reconciliation,duplicate:rejects(duplicate,actor),staff:rejects(response,{id:'surveyor:71',role:'welder'})};
   },ownerSnapshot);
   const pilot=projection.groups.find(g=>g.orderId==='approved-order');
   eq([pilot.knownAccruedKop,pilot.acceptedCount,pilot.unknownCount,pilot.unacceptedCount,pilot.acceptedAccruedKop,pilot.paidKop,pilot.actualCostKop,pilot.profitKop,pilot.canPostPayment],[23400,2,1,0,null,null,null,null,false],'pilot accounting source: no invented rate, payment or profit');
@@ -842,6 +855,11 @@ kd_setting_set('gate_excel_prices',['version'=>2,'prices'=>$prices,'standardPric
   eq(monthRows.filter(g=>g.costGroup==='wages').map(g=>[g.advanceDate,g.finalDate]),[['2026-11-25','2026-12-10'],['2026-11-25','2026-12-10']],'one wage calendar');
   eq(monthRows.find(g=>g.costGroup==='installation').finalDate,null,'contractor excluded from wage calendar');
   eq(projection.own[0].payees.length,1,'personal month contains only assigned employee');
+  const weeks=projection.weekChecks;
+  eq(weeks.weekly.map(w=>[w.weekStart,w.weekEnd,w.payees[0].acceptedCount,w.payees[0].unknownCount,w.payees[0].knownAccruedKop,w.payees[0].totalAccruedKop]),[['2026-12-28','2027-01-03',1,0,45600,45600],['2026-11-30','2026-12-06',2,1,45600,null],['2026-11-23','2026-11-29',1,0,45600,45600]],'installation accruals grouped by business weeks across month and year boundaries');
+  eq(weeks.ownWeek,weeks.weekly,'contractor sees only own accepted installation');
+  check(weeks.weekly.every(w=>w.payees.every(g=>g.costGroup==='installation'&&g.advanceDate===null&&g.finalDate===null&&g.paidKop===null&&g.remainingKop===null&&!g.canPostPayment)),'weekly accruals are not payments or due dates');
+  check(weeks.duplicateWeekDenied&&weeks.foreignWeekDenied&&weeks.replay,'weekly projection denies duplicates and foreign access; deterministic replay');
   eq(projection.own[0].payees[0].paidKop,null,'unconnected payments are unknown');
   const advance=projection.afterAdvance.payees.find(x=>x.payeeId==='training-welder');
   eq([advance.knownAccruedKop,advance.remainingKop],[23400,13400],'synthetic accepted work minus advance');
