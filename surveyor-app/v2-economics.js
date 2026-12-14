@@ -214,7 +214,7 @@ export function trainingOrderEconomics({link,sheets,route,settlement,sheetUse,pl
  }
  const otherMaterials=actualInputs.otherMaterials??null;
  const processingTasks=production.tasks.filter(t=>groupForTask(t)==='processing');
- const processingCost=processingTasks.length?(completeGroup('processing')&&actualInputs.processing!==null?sum([actualInputs.processing,knownProcessing]):null):actualInputs.processing??null;
+ const processingCost=processingTasks.length?(completeGroup('processing')&&actualInputs.processing!=null?sum([actualInputs.processing,knownProcessing]):null):actualInputs.processing??null;
  const knownProcessingKop=processingTasks.length?(completeGroup('processing')?knownProcessing:null):0;
  const actual=totals(normalizePeriod({
   revenue:actualInputs.revenue??null,

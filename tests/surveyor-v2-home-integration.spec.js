@@ -4091,6 +4091,29 @@ test('owner linked economics reads existing training sources and refreshes offli
   await board.locator('[data-linked-economics-use]').check();
   page.once('dialog',d=>d.accept());await board.locator('[data-linked-economics-save]').click();
   await expect(metric('cost')).toHaveText(rub(22579));await expect(metric('result')).toHaveText(rub(33421));await expect(metric('processing')).toHaveText(rub(543));await expect(board).toContainText('Подрядная зашивка');
+  // Existing isolated order, same accepted contractor operation and payment.
+  // Read the week offline, then return to the same linked cost projection.
+  await board.locator('[data-finance-tab="settlement"]').click();
+  const contractorWeek=board.locator('[data-settlement-payee="training-contractor"] [data-settlement-week="2026-11-30"]');
+  await expect(contractorWeek).toHaveCount(1);
+  await expect(contractorWeek.locator('summary')).toContainText(rub(688));
+  await contractorWeek.locator('summary').click();
+  await expect(contractorWeek).toContainText('Начислено: '+rub(888));
+  await expect(contractorWeek).toContainText('выплачено: '+rub(200));
+  await expect(contractorWeek.locator('[data-settlement-operation]')).toHaveCount(1);
+  await board.locator('[data-finance-tab="economics"]').click();
+  await expect(metric('cost')).toHaveText(rub(22579));
+  await expect(metric('installation')).toHaveText(rub(888));
+  const missingProcessing=await page.evaluate(async()=>{
+   const t=window.trainingEconomicsTest,v=await t.finance.loadEconomics(),sheets=await t.stock.loadSheetTraining(),settlement=await t.finance.loadSettlement();
+   const {trainingOrderEconomics}=await import('./v2-economics.js');
+   const {processing,...actualInputs}=v.actualInputs;
+   const link={trainingOnly:true,orderId:'training-economics-order',sheetLineId:'training-profile',sheetInstanceId:sheets.instanceId,routeInstanceId:t.route.instanceId,configurationRevision:sheets.rows[0].configurationRevision};
+   const sheetUse={trainingOnly:true,configurationRevision:link.configurationRevision,batchIds:sheets.rows[0].batches.map(b=>b.id),usedQuantity:sheets.rows[0].spec.quantity};
+   const p=trainingOrderEconomics({link,sheets,route:t.route,settlement,sheetUse,planned:v.planned,actualInputs},t.actor);
+   return [p.actual.costs.processing,p.actual.cost,p.actual.result,p.knownProcessingKop];
+  });
+  expect(missingProcessing).toEqual([null,null,null,54300]);
   await page.evaluate(async()=>{const t=window.trainingEconomicsTest;await t.step('correction','actualCost',{batchId:'batch',totalKop:684000,reason:'Учебная корректировка'})});
   await board.locator('[data-linked-economics-refresh]').click();await expect(metric('cost')).toHaveText(rub(22459));
   const result=await page.evaluate(async()=>{
