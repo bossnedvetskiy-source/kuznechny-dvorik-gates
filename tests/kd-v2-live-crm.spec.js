@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test';
 const base='https://bossnedvetskiy-source.github.io/kuznechny-dvorik-gates/kd-v2/';
-const expected='7fe02de35ff824fa9be167a24892a153decf8bc2';
+const expected='edb757959888d28014e2309393cb2a552481b7eb';
 test.use({viewport:{width:390,height:844},serviceWorkers:'block'});
 test('published DEV: one CRM lead supplies marketing and assistant without false revenue or duplicates',async({page,request},testInfo)=>{
  test.setTimeout(120000);
