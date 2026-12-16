@@ -3095,6 +3095,10 @@ test('production drawing requirements follow saved article and geometry sources 
  const check=queue.locator('[data-production-drawing-check]');await check.locator(':scope > summary').click();
  await expect(check.locator('[data-production-drawing-item]')).toHaveCount(8);
  await expect(check.locator('[data-production-drawing-item="f"]')).toContainText('Чертёж из базы по артикулу');
+ await expect(check.locator('[data-production-drawing-item="g"]')).toContainText('Загрузите чертёж дизайна в базу');
+ await expect(check.locator('[data-production-drawing-item="g"]')).toContainText('Отдельная деталировка не нужна');
+ await expect(check.locator('[data-production-materials="g"]')).toContainText('не обязательное приложение к заданию сварщику');
+ await expect(check.locator('[data-production-drawing-item="plain"]')).not.toContainText('Отдельная деталировка не нужна');
  await expect(check.locator('[data-production-drawing-item="plain"]')).toContainText('2D из расчётного ядра');
  const materials=check.locator('[data-production-materials="plain"]');await materials.locator(':scope > summary').click();
  await expect(materials.locator('[data-production-material-row]').first()).toBeVisible();
